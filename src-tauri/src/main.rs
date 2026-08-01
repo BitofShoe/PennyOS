@@ -167,7 +167,15 @@ fn dev_penny_root() -> Option<PathBuf> {
 }
 
 fn penny_url(port: u16) -> String {
-    format!("http://127.0.0.1:{port}/")
+    let mut url = format!("http://127.0.0.1:{port}/");
+    if let Ok(query) = env::var("PENNY_TAURI_FEATURE_QUERY") {
+        let query = query.trim().trim_start_matches('?');
+        if !query.is_empty() && !query.contains('#') {
+            url.push('?');
+            url.push_str(query);
+        }
+    }
+    url
 }
 
 fn tauri_log_path(root: &Path) -> PathBuf {

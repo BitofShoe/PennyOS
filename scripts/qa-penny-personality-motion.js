@@ -10,7 +10,11 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_ROOT = path.join(ROOT, 'public');
 const PLAYWRIGHT_PATH = path.join(ROOT, '.qa-pw', 'node_modules', 'playwright');
-const OUT = path.join(ROOT, 'output', 'agent-runs', '2026-08-01-penny-animation-dependency-free-slices-8-14', 'slice-13', 'evidence');
+function parseArg(name, fallback = '') {
+  const index = process.argv.indexOf(name);
+  return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
+}
+const OUT = path.resolve(parseArg('--out', path.join(ROOT, 'output', 'agent-runs', '2026-08-01-penny-animation-dependency-free-slices-8-14', 'slice-13', 'evidence')));
 const FIXTURE_ROOT = path.join(OUT, 'fixtures');
 const RAW_ROOT = path.join(OUT, 'raw');
 const VIDEO_ROOT = path.join(OUT, 'video');

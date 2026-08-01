@@ -54,6 +54,15 @@ test('package exposes Tauri desktop scripts and ships the wrapper scaffold in so
   assert.ok(!packageJson.files.includes('public/'));
   assert.ok(packageJson.files.includes('public/sprites/packs/penny-2d25d-v1.4/'));
   assert.ok(packageJson.files.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/'));
+  for (const pack of [
+    'public/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/',
+    'public/sprites/packs/penny-2d25d-all-mood-idle-m5.2-v1/',
+    'public/sprites/packs/penny-2d25d-all-mood-mouth-vocabulary-m5.3-v1/',
+    'public/sprites/packs/penny-2d25d-all-mood-audio-aligned-visemes-m5.5-v1/',
+    'public/sprites/packs/penny-2d25d-personality-motion-m5.6-v1/',
+  ]) {
+    assert.ok(packageJson.files.includes(pack), `npm package must include ${pack}`);
+  }
   assert.ok(!packageJson.files.includes('public/sprites/packs/penny-2d25d-v1.2/'));
 
   const npmIgnore = readText('.npmignore');
@@ -181,6 +190,15 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(targets.includes('public/js/penny-runtime-voice.mjs'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-v1.4/manifest.json'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json'));
+  for (const manifest of [
+    'public/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json',
+    'public/sprites/packs/penny-2d25d-all-mood-idle-m5.2-v1/manifest.json',
+    'public/sprites/packs/penny-2d25d-all-mood-mouth-vocabulary-m5.3-v1/manifest.json',
+    'public/sprites/packs/penny-2d25d-all-mood-audio-aligned-visemes-m5.5-v1/manifest.json',
+    'public/sprites/packs/penny-2d25d-personality-motion-m5.6-v1/manifest.json',
+  ]) {
+    assert.ok(targets.includes(manifest), `Tauri runtime must stage ${manifest}`);
+  }
   assert.equal(targets.filter((target) => target.startsWith('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/')).length, 15);
   assert.ok(!targets.some((target) => target.startsWith('public/sprites/packs/penny-2d25d-v1.2/')));
   assert.ok(targets.includes('lib/penny-runtime-voice.js'));
