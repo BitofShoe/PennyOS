@@ -18,6 +18,7 @@ const REQUIRED = [
   'public/index.html',
   'public/sprites/packs/penny-2d25d-v1.4/manifest.json',
   'public/sprites/packs/penny-2d25d-v1.4/integrity.json',
+  'public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json',
   'docs/penny-public/README.md',
   'docs/penny-public/penny-mental-model.md',
   'docs/penny-public/pennyos-user-guide.md',
@@ -33,6 +34,9 @@ const REQUIRED = [
   'scripts/eval-penny-p0-fixture-pack.js',
   'scripts/check-penny-expression-assets.js',
   'test/penny-expression-assets.test.js',
+  'scripts/check-penny-avatar-motion-assets.js',
+  'scripts/qa-penny-avatar-motion.js',
+  'test/penny-avatar-motion.test.js',
   'test/penny-p0-eval-pack.test.js',
 ];
 

@@ -62,6 +62,12 @@ import {
   createAmbientChromeRuntime,
 } from './penny-ambient-chrome.mjs';
 import {
+  createRegisteredLayeredMotionController,
+  isRegisteredLayeredFeatureEnabled,
+  loadRegisteredLayeredMotionPack,
+  shouldUseRegisteredLayeredMotion,
+} from './penny-avatar-motion.mjs';
+import {
   createRuntimeVoiceController,
 } from './penny-runtime-voice.mjs';
 import {
@@ -367,6 +373,8 @@ function applyExpressionDecision({
 }
 
 let activeExpressionPack = createDefaultExpressionPackRuntime();
+let activeLayeredMotionPack = null;
+const layeredMotionControllers = new Map();
 const expressionPackRuntime = createExpressionPackRuntime({
   fetchImpl: (...args) => fetch(...args),
   manifestUrl: DEFAULT_EXPRESSION_PACK_URL_RUNTIME,
@@ -377,6 +385,17 @@ const expressionPackRuntime = createExpressionPackRuntime({
 async function loadExpressionPackManifest() {
   activeExpressionPack = await expressionPackRuntime.load();
   return activeExpressionPack;
+}
+
+async function loadLayeredMotionPackIfEnabled() {
+  activeLayeredMotionPack = null;
+  if (!isRegisteredLayeredFeatureEnabled(window)) return null;
+  try {
+    activeLayeredMotionPack = await loadRegisteredLayeredMotionPack({ fetchFn: (...args) => fetch(...args) });
+  } catch {
+    activeLayeredMotionPack = null;
+  }
+  return activeLayeredMotionPack;
 }
 
 function appendMessageDecor(item, decorSeed, role) {
@@ -405,13 +424,14 @@ function getCurrentMoodPresentationProfile(mood) {
   });
 }
 
-function companionFaceHtml(mood, profile = null) {
+function companionFaceHtml(mood, profile = null, layeredMotionPack = null) {
   const presentationProfile = profile || getCurrentMoodPresentationProfile(mood);
   return buildCompanionFaceHtmlRuntime({
     pack: activeExpressionPack,
     mood,
     variantIndex: presentationProfile.variantIndex,
     presentationProfile,
+    layeredMotionPack,
     escapeHtmlFn: escapeHtml,
   });
 }
@@ -425,6 +445,46 @@ function applyCompanionArtFallback(container) {
 
 function applyCompanionArtFallbacks(containers = []) {
   for (const container of containers) applyCompanionArtFallback(container);
+}
+
+function destroyLayeredMotionControllers(containers = []) {
+  for (const container of containers) {
+    const controller = layeredMotionControllers.get(container);
+    controller?.destroy?.();
+    layeredMotionControllers.delete(container);
+    const root = container?.querySelector?.('.penny-registered-layered');
+    if (root) delete root.__pennyLayeredMotionController;
+  }
+}
+
+function attachLayeredMotionControllers(containers = []) {
+  for (const container of containers) {
+    const root = container?.querySelector?.('.penny-registered-layered');
+    if (!root) continue;
+    if (!activeLayeredMotionPack) {
+      root.dataset.layeredState = 'fallback';
+      root.dataset.layeredFallbackReason = 'motion-pack-unavailable';
+      continue;
+    }
+    try {
+      const controller = createRegisteredLayeredMotionController(root, {
+        windowRef: window,
+        documentRef: document,
+        motionPack: activeLayeredMotionPack,
+        onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
+      });
+      if (!controller) {
+        root.dataset.layeredState = 'fallback';
+        root.dataset.layeredFallbackReason ||= 'controller-precondition';
+        continue;
+      }
+      root.__pennyLayeredMotionController = controller;
+      layeredMotionControllers.set(container, controller);
+    } catch (error) {
+      root.dataset.layeredState = 'fallback';
+      root.dataset.layeredFallbackReason = `controller-error:${error?.message || 'unknown'}`;
+    }
+  }
 }
 
 const ambientChrome = createAmbientChromeRuntime({
@@ -489,12 +549,22 @@ function renderSprite(mood, palette) {
   const intensity = getIntensity();
   const profile = getCurrentMoodPresentationProfile(mood);
   const variant = getMoodSpriteVariantRuntime(activeExpressionPack, mood, profile.variantIndex);
-  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}`;
+  const useLayeredCore = shouldUseRegisteredLayeredMotion({
+    windowRef: window,
+    documentRef: document,
+    motionPack: activeLayeredMotionPack,
+    mood,
+  });
+  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${useLayeredCore ? 'layered' : 'static'}`;
   const hasMissingSprite = containers.some((container) => !container.querySelector('.penny-display'));
   if (spriteKey === _lastSpriteKey && !hasMissingSprite) return;
   const transitionGeneration = ++_spriteTransitionGeneration;
 
-  const html = companionFaceHtml(mood, profile);
+  const htmlForContainer = (container) => companionFaceHtml(
+    mood,
+    profile,
+    useLayeredCore && container === els.coreFace ? activeLayeredMotionPack : null,
+  );
   const isFirstRender = hasMissingSprite;
   const reducedMotion = prefersReducedMotion();
   const fadeOutMs = reducedMotion ? 0 : Number(profile.fadeOutMs || 100);
@@ -504,11 +574,13 @@ function renderSprite(mood, palette) {
 
   if (isFirstRender) {
     for (const container of containers) {
-      container.innerHTML = html;
+      destroyLayeredMotionControllers([container]);
+      container.innerHTML = htmlForContainer(container);
       container.style.transition = '';
       container.style.opacity = '1';
     }
     applyCompanionArtFallbacks(containers);
+    attachLayeredMotionControllers(containers);
     _lastSpriteKey = spriteKey;
     _lastRenderedMood = mood;
     _lastPresentationProfile = profile;
@@ -528,9 +600,11 @@ function renderSprite(mood, palette) {
   _spriteTimer = setTimeout(() => {
     if (transitionGeneration !== _spriteTransitionGeneration) return;
     for (const container of containers) {
-      container.innerHTML = html;
+      destroyLayeredMotionControllers([container]);
+      container.innerHTML = htmlForContainer(container);
     }
     applyCompanionArtFallbacks(containers);
+    attachLayeredMotionControllers(containers);
     applyIntensityClass();
     for (const container of containers) {
       container.style.transition = `opacity ${fadeInMs}ms ease-in`;
@@ -1678,10 +1752,12 @@ refreshRuntimeVoiceStatus();
 async function initializeExpressionPack() {
   try {
     await loadExpressionPackManifest();
+    await loadLayeredMotionPackIfEnabled();
     _lastSpriteKey = '';
     _lastRenderedMood = '';
     _lastPresentationProfile = null;
     for (const container of [els.coreFace, els.mobileCoreFace].filter(Boolean)) {
+      destroyLayeredMotionControllers([container]);
       container.replaceChildren();
     }
     if (!state.loading) renderMessages();

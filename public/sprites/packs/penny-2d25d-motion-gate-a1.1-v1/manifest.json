@@ -1,0 +1,58 @@
+{
+  "id": "penny-registered-layered-motion-gate-a1.1-v1",
+  "schemaVersion": 1,
+  "renderMode": "registered-layered",
+  "defaultEnabled": false,
+  "desktopVessel": "D",
+  "canvas": { "width": 1024, "height": 1024, "origin": [0, 0], "color": "RGBA" },
+  "sources": {
+    "gateA11": {
+      "archive": "Penny-2D25D-Preproduction-Gate-A1.1-v1.zip",
+      "sha256": "708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217",
+      "role": "registered physical layers and approved blink/gaze controls"
+    },
+    "eightMoodV14": {
+      "archive": "Penny-2D25D-Eight-Mood-Assets-v1.4.zip",
+      "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7",
+      "role": "final calm mood overlay and composite fallback"
+    }
+  },
+  "fallback": {
+    "composite": "/sprites/packs/penny-2d25d-v1.4/composites/calm.png",
+    "legacy": "/sprites/decor/chibi-avatar-calm.png"
+  },
+  "layerOrder": [
+    "back-hair",
+    "torso",
+    "head-face",
+    "calm-overlay",
+    "eyes",
+    "gaze",
+    "neck-headphones-choker",
+    "front-hair"
+  ],
+  "assets": [
+    { "id": "back-hair", "role": "physical-layer", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/layers/01_back_hair_mass.png", "bytes": 177182, "sha256": "b259c23e74b45193c401e6279a7fbbf3d1f88cccdbd05b69993452e4d6ec05e4" },
+    { "id": "torso", "role": "physical-layer", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/layers/02_torso_jacket_base.png", "bytes": 225122, "sha256": "e70709d99386967dc87fd8d4eb8abfa04942ebccdd214f49fc9fc42fbf396929" },
+    { "id": "head-face", "role": "physical-layer", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/layers/03_head_face_base.png", "bytes": 106084, "sha256": "a27b4dae614693d860ddbabf4bedb3f77566547bc6f3dd9eabfdfd2db69ec202" },
+    { "id": "neck-headphones-choker", "role": "physical-layer", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/layers/04_neck_headphones_choker.png", "bytes": 102039, "sha256": "e00641a517db727af17f6a5515bed6847d4e723aacbca959d588b1bff3fb8c11" },
+    { "id": "front-hair", "role": "physical-layer", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/layers/05_front_hair_tufts_clip.png", "bytes": 388875, "sha256": "74d16dcd384c8250ee178aef147b9277c205f1cf69f4b7cccc75a2ace98b60c2" },
+    { "id": "calm-overlay", "role": "v1.4-mood-overlay", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/overlays/calm.png", "bytes": 8104, "sha256": "8fc1faf68639d335b74f39901e50aa40209eaf2b82912e40e1af8145d0b5faef" },
+    { "id": "eyes-open", "role": "blink-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/eyes_open.png", "bytes": 57331, "sha256": "4646fa46a109e83ee5a902a057cc511abd723c92da1fe0a350b4ce5f40f6feeb" },
+    { "id": "eyes-half", "role": "blink-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/eyes_half.png", "bytes": 26946, "sha256": "b79096332b1a61d01076367bc121a6acbd9cc425b4f47030874d62f8efd6b665" },
+    { "id": "eyes-closed", "role": "blink-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/eyes_closed.png", "bytes": 30076, "sha256": "fa6591b96acbeacc4d2ea38240e620487f1e363391664cdb459b464f302cd537" },
+    { "id": "gaze-center", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_center.png", "bytes": 41686, "sha256": "4561b846e0cd127369efb2cbae66310c203c3f03075ccbd350c8396a8c9df870" },
+    { "id": "gaze-left", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_left.png", "bytes": 37778, "sha256": "177b9f563b0b249832c6751524a949ea5e92f8650ba500443949a31d8e1af7d4" },
+    { "id": "gaze-right", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_right.png", "bytes": 37579, "sha256": "4d623cc772deddac33a25e9b645627ce51684d1686798ebda9554cdb8ece4d6c" }
+  ],
+  "motion": {
+    "breath": { "periodMs": 4000, "amplitudeYCssPx": 2 },
+    "rearHair": { "amplitudeXCssPx": 2, "amplitudeYCssPx": 1, "lagMs": 100 },
+    "blink": { "intervalMinMs": 3800, "intervalMaxMs": 7200, "halfCloseMs": 65, "closedMs": 75, "halfOpenMs": 75, "openSettleMs": 65 },
+    "gaze": { "offsetXCssPx": 4, "offsetYCssPx": 1, "transitionMs": 200, "holdMinMs": 700, "holdMaxMs": 1800 }
+  },
+  "scope": {
+    "approvedMood": "calm",
+    "explicitlyExcluded": ["mouth-animation", "lip-sync", "eight-mood-face-policy", "mesh-deformation", "webcam-tracking"]
+  }
+}

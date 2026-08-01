@@ -1,3 +1,5 @@
+import { REGISTERED_LAYERED_RENDER_MODE } from './penny-avatar-motion.mjs';
+
 /**
  * Penny expression/runtime helpers for mood, sprite, theme, and idle decor behavior.
  * The main app can import these helpers without inheriting the current monolith.
@@ -21,7 +23,7 @@ export const LEGACY_EXPRESSION_PACK_URL = '/sprites/packs/default/manifest.json'
 // companion face while their animation direction is experimental.
 export const DEFAULT_EXPRESSION_PACK_URL = LEGACY_EXPRESSION_PACK_URL;
 export const EXPRESSION_DECISION_VERSION = 'penny-expression-decision.v1';
-export const EXPRESSION_RENDER_MODES = Object.freeze(['legacy-chibi', 'registered-composite']);
+export const EXPRESSION_RENDER_MODES = Object.freeze(['legacy-chibi', 'registered-composite', REGISTERED_LAYERED_RENDER_MODE]);
 export const EXPRESSION_TRANSITION_MODES = Object.freeze(['atomic-fade-swap']);
 
 export const CHIBI_AVATARS = {
@@ -675,6 +677,7 @@ export function buildCompanionFaceHtml({
   mood,
   variantIndex = 0,
   presentationProfile = null,
+  layeredMotionPack = null,
   rng = Math.random,
   escapeHtmlFn = escapeHtml,
 } = {}) {
@@ -693,16 +696,20 @@ export function buildCompanionFaceHtml({
   const shot = normalizeSpriteShot(assetFraming.shot ?? variant?.shot ?? avatar?.shot, 'wide');
   const packId = escapeHtmlFn(pack?.id || 'default');
   const safeMood = escapeHtmlFn(mood || 'calm');
-  const renderMode = normalizeExpressionRenderMode(
-    variant?.renderMode || entry.renderMode || pack?.renderMode,
-    'legacy-chibi',
-  );
+  const renderMode = layeredMotionPack?.renderMode === REGISTERED_LAYERED_RENDER_MODE
+    ? REGISTERED_LAYERED_RENDER_MODE
+    : normalizeExpressionRenderMode(
+      variant?.renderMode || entry.renderMode || pack?.renderMode,
+      'legacy-chibi',
+    );
   const transitionMode = normalizeExpressionTransitionMode(
     variant?.transitionMode || entry.transitionMode || pack?.transitionMode,
     'atomic-fade-swap',
   );
-  const wrapperClass = renderMode === 'registered-composite'
-    ? 'penny-display penny-chibi penny-registered-composite'
+  const wrapperClass = renderMode === REGISTERED_LAYERED_RENDER_MODE
+    ? 'penny-display penny-chibi penny-registered-composite penny-registered-layered'
+    : renderMode === 'registered-composite'
+      ? 'penny-display penny-chibi penny-registered-composite'
     : 'penny-display penny-chibi';
   const imageClass = renderMode === 'registered-composite'
     ? 'penny-art penny-art-registered-composite'
@@ -711,6 +718,31 @@ export function buildCompanionFaceHtml({
   const profile = presentationProfile && typeof presentationProfile === 'object'
     ? presentationProfile
     : getMoodPresentationProfile({ mood, intensity: 0 });
+  if (renderMode === REGISTERED_LAYERED_RENDER_MODE) {
+    const asset = (id) => escapeHtmlFn(layeredMotionPack.assets[id].src);
+    const fallbackComposite = escapeHtmlFn(layeredMotionPack.fallback.composite || src);
+    const fallbackLegacy = escapeHtmlFn(layeredMotionPack.fallback.legacy || fallbackSrc);
+    return `
+      <div class="${wrapperClass} penny-${safeMood}" data-variant="${variant?.index ?? 0}" data-expression-pack="${packId}" data-expression-render-mode="${renderMode}" data-expression-transition="${transitionMode}" data-expression-scene="${escapeHtmlFn(entry.sceneHint || '')}" data-expression-background="${escapeHtmlFn(entry.backgroundHint || '')}" data-expression-secondary-count="${variant?.secondaryVariantCount ?? 0}" data-expression-profile="${escapeHtmlFn(profile.profile || String(mood || 'calm'))}" data-expression-impact="${escapeHtmlFn(profile.impact || 'soft')}" data-expression-closeup="${profile.closeUp ? '1' : '0'}" data-expression-intensity="${Number(profile.intensity || 0)}" data-layered-ready="0" data-layered-state="loading">
+        <div class="penny-layered-stack" aria-hidden="true">
+          <img class="penny-layer penny-motion-back-hair" data-motion-asset="back-hair" src="${asset('back-hair')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer penny-motion-torso" data-motion-asset="torso" src="${asset('torso')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer" data-motion-asset="head-face" src="${asset('head-face')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer" data-motion-asset="calm-overlay" src="${asset('calm-overlay')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer penny-motion-eyes" data-motion-asset="eyes" data-motion-slot="eyes" src="${asset('eyes-open')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer penny-motion-gaze" data-motion-asset="gaze" data-motion-slot="gaze" src="${asset('gaze-center')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer" data-motion-asset="neck-headphones-choker" src="${asset('neck-headphones-choker')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer" data-motion-asset="front-hair" src="${asset('front-hair')}" alt="" decoding="async" draggable="false" />
+        </div>
+        <img src="${fallbackComposite}" data-fallback-src="${fallbackLegacy}" data-expression-render-mode="registered-composite" data-expression-transition="${transitionMode}" class="penny-art penny-art-registered-composite penny-layered-fallback" style="object-position:50% 50%" alt="${escapeHtmlFn(alt)}" decoding="async" draggable="false" />
+        <div class="penny-hud">
+          <span class="penny-hud-left">PENNY.EXE</span>
+          <span class="penny-hud-right">${escapeHtmlFn(label)}</span>
+        </div>
+        <div class="penny-hud-bottom">${escapeHtmlFn(String(mood || 'calm').toUpperCase())}</div>
+      </div>
+    `;
+  }
   return `
     <div class="${wrapperClass} penny-${safeMood}" data-variant="${variant?.index ?? 0}" data-expression-pack="${packId}" data-expression-render-mode="${renderMode}" data-expression-transition="${transitionMode}" data-expression-scene="${escapeHtmlFn(entry.sceneHint || '')}" data-expression-background="${escapeHtmlFn(entry.backgroundHint || '')}" data-expression-secondary-count="${variant?.secondaryVariantCount ?? 0}" data-expression-profile="${escapeHtmlFn(profile.profile || String(mood || 'calm'))}" data-expression-impact="${escapeHtmlFn(profile.impact || 'soft')}" data-expression-closeup="${profile.closeUp ? '1' : '0'}" data-expression-intensity="${Number(profile.intensity || 0)}" data-expression-shot="${shot}" data-expression-sprite-scale="${scale}">
       <img src="${escapeHtmlFn(src)}" data-fallback-src="${escapeHtmlFn(fallbackSrc)}" data-expression-render-mode="${renderMode}" data-expression-transition="${transitionMode}" class="${imageClass}" style="object-position:${escapeHtmlFn(pos)};--penny-chibi-scale:${scale}" alt="${escapeHtmlFn(alt)}" decoding="async" draggable="false" />

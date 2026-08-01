@@ -53,6 +53,7 @@ test('package exposes Tauri desktop scripts and ships the wrapper scaffold in so
   assert.match(packageJson.scripts['tauri:build'], /tauri:sidecar:build/);
   assert.ok(!packageJson.files.includes('public/'));
   assert.ok(packageJson.files.includes('public/sprites/packs/penny-2d25d-v1.4/'));
+  assert.ok(packageJson.files.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/'));
   assert.ok(!packageJson.files.includes('public/sprites/packs/penny-2d25d-v1.2/'));
 
   const npmIgnore = readText('.npmignore');
@@ -179,6 +180,8 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(targets.includes('public/index.html'));
   assert.ok(targets.includes('public/js/penny-runtime-voice.mjs'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-v1.4/manifest.json'));
+  assert.ok(targets.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json'));
+  assert.equal(targets.filter((target) => target.startsWith('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/')).length, 13);
   assert.ok(!targets.some((target) => target.startsWith('public/sprites/packs/penny-2d25d-v1.2/')));
   assert.ok(targets.includes('lib/penny-runtime-voice.js'));
   assert.ok(targets.includes('data/penny-memory.seed.json'));
