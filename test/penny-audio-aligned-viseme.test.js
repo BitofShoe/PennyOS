@@ -46,18 +46,20 @@ function buildDocument() {
   };
 }
 
-test('M5.5 manifest is hidden, default-off, bounded, and preserves M5.3 ownership', async () => {
+test('M5.5 manifest is default-on for desktop, bounded, and preserves M5.3 ownership', async () => {
   const api = await apiPromise;
   const pack = api.normalizeAudioAlignedVisemePack(manifest());
   assert.equal(pack.id, api.PENNY_AUDIO_ALIGNED_VISEMES_PACK_ID);
   assert.equal(pack.timing.frameMs, 20);
   assert.equal(pack.scope.manualMouthOwnershipPreserved, true);
-  assert.equal(api.isAudioAlignedVisemesFeatureEnabled({ location: { search: '' } }), false);
+  assert.equal(pack.scope.normalDesktopDefaultOn, true);
+  assert.equal(api.isAudioAlignedVisemesFeatureEnabled({ location: { search: '' } }), true);
+  assert.equal(api.isAudioAlignedVisemesFeatureEnabled({ location: { search: '?pennyAudioAlignedVisemes=0' } }), false);
   assert.equal(api.isAudioAlignedVisemesFeatureEnabled({ location: { search: '?pennyAudioAlignedVisemes=1' } }), true);
   assert.equal(api.shouldUseAudioAlignedVisemes({
     windowRef: { location: { search: '?pennyAudioAlignedVisemes=1' }, matchMedia: () => ({ matches: true }) },
     documentRef: { documentElement: { dataset: { vesselFit: 'D' } } },
-    compositionPack: { normalized: true }, idlePack: { normalized: true }, mouthVocabularyPack: { normalized: true }, audioAlignedVisemePack: pack, mood: 'flirty', motionMode: 'full',
+    compositionPack: { normalized: true, defaultEnabled: true }, idlePack: { normalized: true, defaultEnabled: true }, mouthVocabularyPack: { normalized: true, defaultEnabled: true }, audioAlignedVisemePack: pack, mood: 'flirty', motionMode: 'full',
   }), true);
 });
 
@@ -127,4 +129,22 @@ test('M5.5 controller delegates energy to the existing base fallback when native
   assert.equal(controller.setVoicePlayback({ type: 'energy', generationId: 4, energy: 0.2 }), 'small');
   assert.ok(events.includes('energy'));
   assert.equal(controller.getDiagnostics().nativeActive, false);
+});
+
+test('M5.5 decorated controller preserves manual mouth control and base diagnostics', async () => {
+  const api = await apiPromise;
+  const { root } = buildDom();
+  const { windowRef } = buildWindow();
+  const documentRef = buildDocument();
+  const baseController = {
+    setMouthPose(pose) { root.dataset.mouthPose = pose; return pose; },
+    getDiagnostics() { return { mouth: { pose: root.dataset.mouthPose || 'rest' } }; },
+    setVoicePlayback() { return 'rest'; },
+    destroy() {},
+  };
+  const controller = api.createAudioAlignedVisemeController(root, { windowRef, documentRef, audioAlignedVisemePack: manifest(), baseController });
+  assert.equal(controller.setMouthPose('round'), 'round');
+  assert.equal(root.dataset.nativeMouthPose, 'round');
+  assert.equal(controller.getDiagnostics().baseDiagnostics.mouth.pose, 'round');
+  controller.destroy();
 });

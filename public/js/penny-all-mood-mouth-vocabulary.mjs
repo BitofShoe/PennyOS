@@ -1,6 +1,7 @@
-/** Hidden M5.3 art gate. It owns manually selected mouth poses only, never voice, text, or timing. */
+/** M5.3 mouth vocabulary. It owns manually selected mouth poses only, never voice, text, or timing. */
 import { ALL_MOOD_PUBLIC, ALL_MOOD_COMPOSITION_PACK_ID, normalizeAllMoodCompositionPack } from './penny-all-mood-composition.mjs';
 import { ALL_MOOD_IDLE_PACK_ID, normalizeAllMoodIdlePack, createAllMoodIdleController } from './penny-all-mood-idle.mjs';
+import { isPennyAnimationFeatureEnabled } from './penny-animation-policy.mjs';
 
 export const ALL_MOOD_MOUTH_VOCABULARY_PACK_URL = '/sprites/packs/penny-2d25d-all-mood-mouth-vocabulary-m5.3-v1/manifest.json';
 export const ALL_MOOD_MOUTH_VOCABULARY_PACK_ID = 'penny-registered-layered-all-mood-mouth-vocabulary-m5.3-v1';
@@ -13,14 +14,13 @@ function validHash(value) { return /^[a-f0-9]{64}$/i.test(value || ''); }
 function desktop(windowRef) { return windowRef?.matchMedia ? windowRef.matchMedia('(min-width: 1121px)').matches : Number(windowRef?.innerWidth || 0) >= 1121; }
 
 export function isAllMoodMouthVocabularyFeatureEnabled(windowRef = globalThis.window) {
-  if (windowRef?.__PENNY_ENABLE_ALL_MOOD_MOUTH_VOCABULARY__ === true) return true;
-  try { const query = new URLSearchParams(windowRef?.location?.search || ''); return query.get(ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM) === '1' || query.get('pennyPersonalityMotion') === '1'; } catch { return false; }
+  return isPennyAnimationFeatureEnabled(windowRef, ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM, { globalFlag: '__PENNY_ENABLE_ALL_MOOD_MOUTH_VOCABULARY__', aliases: ['pennyPersonalityMotion'] });
 }
 
 export function normalizeAllMoodMouthVocabularyPack(value, compositionPack, idlePack) {
   const composition = compositionPack?.normalized ? compositionPack : normalizeAllMoodCompositionPack(compositionPack);
   const idle = idlePack?.normalized ? idlePack : normalizeAllMoodIdlePack(idlePack, composition);
-  if (!value || value.id !== ALL_MOOD_MOUTH_VOCABULARY_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== false || value.desktopVessel !== 'D') throw new Error('Unexpected all-mood mouth vocabulary pack');
+  if (!value || value.id !== ALL_MOOD_MOUTH_VOCABULARY_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== true || value.desktopVessel !== 'D') throw new Error('Unexpected all-mood mouth vocabulary pack');
   if (value.compositionPack?.id !== ALL_MOOD_COMPOSITION_PACK_ID || value.compositionPack?.assetRoot !== CONTROL_ROOT || value.idlePack?.id !== ALL_MOOD_IDLE_PACK_ID || value.sources?.gateA11?.sha256 !== '708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217' || value.sources?.eightMoodV14?.sha256 !== 'f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7' || value.sources?.expressionSheet3dPreproductionV11?.sha256 !== 'b7aa79c032eb911b1074c4faa2766d2aae2405eebc2c6d20a271e115282f7fb9') throw new Error('All-mood mouth vocabulary source receipt differs');
   const poses = {};
   for (const entry of value.poses || []) {
@@ -34,8 +34,8 @@ export function normalizeAllMoodMouthVocabularyPack(value, compositionPack, idle
     if (!policy || policy.restSource !== composition.moods[mood]?.restMouth || JSON.stringify(policy.poses) !== JSON.stringify(POSES)) throw new Error(`Unsafe mouth vocabulary policy: ${mood}`);
     moodPolicy[mood] = Object.freeze({ restSource: policy.restSource, poses: Object.freeze([...policy.poses]) });
   }
-  if (Object.keys(value.moodPolicy || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.tier !== 'M5.3' || value.scope?.hiddenArtGateOnly !== true || value.scope?.staticRestFallback !== true || value.scope?.exactRestRestoration !== true || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('All-mood mouth vocabulary scope differs');
-  return Object.freeze({ normalized: true, id: value.id, poses: Object.freeze(poses), moodPolicy: Object.freeze(moodPolicy), composition, idle });
+  if (Object.keys(value.moodPolicy || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.tier !== 'M5.3' || value.scope?.normalDesktopDefaultOn !== true || value.scope?.staticRestFallback !== true || value.scope?.exactRestRestoration !== true || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('All-mood mouth vocabulary scope differs');
+  return Object.freeze({ normalized: true, id: value.id, defaultEnabled: value.defaultEnabled, poses: Object.freeze(poses), moodPolicy: Object.freeze(moodPolicy), composition, idle, scope: Object.freeze({ ...value.scope }) });
 }
 
 export async function loadAllMoodMouthVocabularyPack({ fetchFn = globalThis.fetch, url = ALL_MOOD_MOUTH_VOCABULARY_PACK_URL, compositionPack, idlePack } = {}) {
@@ -46,7 +46,7 @@ export async function loadAllMoodMouthVocabularyPack({ fetchFn = globalThis.fetc
 }
 
 export function shouldUseAllMoodMouthVocabulary({ windowRef = globalThis.window, documentRef = globalThis.document, compositionPack = null, idlePack = null, mouthVocabularyPack = null, mood = '', motionMode = 'full' } = {}) {
-  return Boolean(compositionPack?.normalized && idlePack?.normalized && mouthVocabularyPack?.normalized && ALL_MOOD_PUBLIC.includes(mood) && motionMode !== 'off' && isAllMoodMouthVocabularyFeatureEnabled(windowRef) && desktop(windowRef) && documentRef?.documentElement?.dataset?.vesselFit === 'D');
+  return Boolean(compositionPack?.normalized && compositionPack.defaultEnabled === true && idlePack?.normalized && idlePack.defaultEnabled === true && mouthVocabularyPack?.normalized && mouthVocabularyPack.defaultEnabled === true && ALL_MOOD_PUBLIC.includes(mood) && motionMode !== 'off' && isAllMoodMouthVocabularyFeatureEnabled(windowRef) && desktop(windowRef) && documentRef?.documentElement?.dataset?.vesselFit === 'D');
 }
 
 export function createAllMoodMouthVocabularyController(root, { windowRef = globalThis.window, documentRef = globalThis.document, compositionPack, idlePack, mouthVocabularyPack, motionMode = 'full', onFallback = null } = {}) {

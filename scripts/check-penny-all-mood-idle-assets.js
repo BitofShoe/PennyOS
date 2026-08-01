@@ -13,7 +13,7 @@ function safe(value) { return typeof value === 'string' && !value.includes('\\')
 function checkAllMoodIdlePack({ idleRoot = IDLE_ROOT, compositionRoot = COMPOSITION_ROOT } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(idleRoot, 'manifest.json'), 'utf8'));
   assert(manifest.id === 'penny-registered-layered-all-mood-idle-m5.2-v1' && manifest.schemaVersion === 1, 'Unexpected all-mood idle manifest');
-  assert(manifest.defaultEnabled === false && manifest.desktopVessel === 'D' && manifest.scope?.tier === 'M5.2' && manifest.scope?.autonomousIdleOnly === true && manifest.scope?.staticRestFallback === true, 'All-mood idle must remain hidden, desktop-only, and autonomous-idle-only');
+  assert(manifest.defaultEnabled === true && manifest.desktopVessel === 'D' && manifest.scope?.tier === 'M5.2' && manifest.scope?.autonomousIdleOnly === true && manifest.scope?.staticRestFallback === true && manifest.scope?.normalDesktopDefaultOn === true, 'All-mood idle must remain default-on, desktop-only, and autonomous-idle-only');
   assert(manifest.compositionPack?.id === 'penny-registered-layered-all-mood-composition-m5.1-v1' && manifest.compositionPack?.assetRoot === '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/', 'M5.1 composition fallback receipt differs');
   assert(manifest.sources?.gateA11?.sha256 === '708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217' && manifest.sources?.eightMoodV14?.sha256 === 'f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7', 'All-mood idle source receipt differs');
   const controls = new Set();

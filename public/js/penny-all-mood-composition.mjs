@@ -1,4 +1,5 @@
-/** Exact, opt-in all-mood rest composition. Slice 8 deliberately has no animation or voice ownership. */
+/** Exact all-mood rest composition. This layer has no animation or voice ownership. */
+import { isPennyAnimationFeatureEnabled } from './penny-animation-policy.mjs';
 export const ALL_MOOD_COMPOSITION_PACK_URL = '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json';
 export const ALL_MOOD_COMPOSITION_FEATURE_PARAM = 'pennyAllMoodComposition';
 export const ALL_MOOD_IDLE_FEATURE_PARAM = 'pennyAllMoodIdle';
@@ -12,20 +13,19 @@ function safePath(value = '') {
   return typeof value === 'string' && value.startsWith(ROOT) && !value.includes('\\') && !/[?#]/.test(value) && !decodeURIComponent(value).split('/').some((part) => part === '.' || part === '..');
 }
 function feature(windowRef) {
-  if (windowRef?.__PENNY_ENABLE_ALL_MOOD_COMPOSITION__ === true || windowRef?.__PENNY_ENABLE_AUDIO_ALIGNED_VISEMES__ === true) return true;
-  try {
-    const query = new URLSearchParams(windowRef?.location?.search || '');
-    return query.get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM) === '1' || query.get('pennyAudioAlignedVisemes') === '1' || query.get('pennyPersonalityMotion') === '1';
-  } catch { return false; }
+  return isPennyAnimationFeatureEnabled(windowRef, ALL_MOOD_COMPOSITION_FEATURE_PARAM, {
+    globalFlag: '__PENNY_ENABLE_ALL_MOOD_COMPOSITION__',
+    aliases: [ALL_MOOD_IDLE_FEATURE_PARAM, ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM, 'pennyAudioAlignedVisemes', 'pennyPersonalityMotion'],
+  });
 }
 export function isAllMoodCompositionFeatureEnabled(windowRef = globalThis.window) { return feature(windowRef); }
 export function shouldUseAllMoodComposition({ windowRef = globalThis.window, documentRef = globalThis.document, compositionPack = null, mood = '' } = {}) {
   const desktop = windowRef?.matchMedia ? windowRef.matchMedia('(min-width: 1121px)').matches : Number(windowRef?.innerWidth || 0) >= 1121;
-  return Boolean(compositionPack?.normalized && ALL_MOOD_PUBLIC.includes(mood) && feature(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
+  return Boolean(compositionPack?.normalized && compositionPack.defaultEnabled === true && ALL_MOOD_PUBLIC.includes(mood) && feature(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
 }
 export function normalizeAllMoodCompositionPack(value) {
   if (!value || value.id !== ALL_MOOD_COMPOSITION_PACK_ID || Number(value.schemaVersion) !== 1 || value.renderMode !== 'registered-layered') throw new Error('Unexpected all-mood composition pack');
-  if (value.defaultEnabled !== false || value.desktopVessel !== 'D' || value.canvas?.width !== 1024 || value.canvas?.height !== 1024 || JSON.stringify(value.canvas?.origin) !== '[0,0]' || value.canvas?.color !== 'RGBA') throw new Error('All-mood composition registration differs');
+  if (value.defaultEnabled !== true || value.desktopVessel !== 'D' || value.canvas?.width !== 1024 || value.canvas?.height !== 1024 || JSON.stringify(value.canvas?.origin) !== '[0,0]' || value.canvas?.color !== 'RGBA') throw new Error('All-mood composition registration differs');
   if (value.sources?.gateA11?.sha256 !== '708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217' || value.sources?.eightMoodV14?.sha256 !== 'f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7') throw new Error('All-mood source receipt differs');
   if (value.assetRoot !== ROOT || !Array.isArray(value.assets) || value.assets.length !== 13) throw new Error('All-mood asset receipt count differs');
   const assets = {};
@@ -47,8 +47,8 @@ export function normalizeAllMoodCompositionPack(value) {
     if (!entry || JSON.stringify(entry.restLayerOrder) !== JSON.stringify(expected) || !assets[`overlay-${mood}`] || !Array.isArray(entry.controlsBackToFront) || !entry.controlsBackToFront.length || !entry.controlsBackToFront.every((id) => normalizedControls[id]) || !entry.controlsBackToFront.includes(entry.restMouth) || entry.fallback !== `/sprites/packs/penny-2d25d-v1.4/composites/${mood}.png`) throw new Error(`Unsafe all-mood composition: ${mood}`);
     moods[mood] = Object.freeze({ ...entry, restLayerOrder: Object.freeze([...entry.restLayerOrder]), controlsBackToFront: Object.freeze([...entry.controlsBackToFront]) });
   }
-  if (Object.keys(value.moods || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.staticRestOnly !== true) throw new Error('Unexpected all-mood composition policy');
-  return Object.freeze({ normalized: true, id: value.id, renderMode: value.renderMode, assets: Object.freeze(assets), controls: Object.freeze(normalizedControls), moods: Object.freeze(moods) });
+  if (Object.keys(value.moods || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.staticRestOnly !== true || value.scope?.normalDesktopDefaultOn !== true) throw new Error('Unexpected all-mood composition policy');
+  return Object.freeze({ normalized: true, id: value.id, defaultEnabled: value.defaultEnabled, renderMode: value.renderMode, assets: Object.freeze(assets), controls: Object.freeze(normalizedControls), moods: Object.freeze(moods), scope: Object.freeze({ ...value.scope }) });
 }
 export async function loadAllMoodCompositionPack({ fetchFn = globalThis.fetch, url = ALL_MOOD_COMPOSITION_PACK_URL } = {}) {
   if (typeof fetchFn !== 'function') throw new Error('Composition manifest fetch is unavailable');

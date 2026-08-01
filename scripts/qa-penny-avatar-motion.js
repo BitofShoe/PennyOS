@@ -32,6 +32,7 @@ const LONG_PROFILE_DURATION_MS = (() => {
   }
   return Math.round(duration);
 })();
+const PUBLIC_MOODS = ['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed'];
 
 function ensureDir(dir) { fs.mkdirSync(dir, { recursive: true }); }
 
@@ -122,6 +123,11 @@ function storageSnapshot() {
   };
 }
 
+function isExpectedMotionRequestCancellation(request) {
+  return request.failure()?.errorText === 'net::ERR_ABORTED'
+    && /penny-2d25d-motion-gate-a1\.1-v1\/controls\/eyes_(?:open|half|closed)\.png$/.test(request.url());
+}
+
 async function createQaPage(browser, {
   viewport = { width: 1280, height: 860 }, reducedMotion = 'no-preference', colorScheme = 'dark', recordVideo = false, randomValue = null, motionMode = 'full', disableWebAudio = false,
 } = {}) {
@@ -148,13 +154,18 @@ async function createQaPage(browser, {
   page.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning') consoleEvents.push({ type: message.type(), text: message.text() });
   });
-  page.on('requestfailed', (request) => failedRequests.push({ url: request.url(), error: request.failure()?.errorText || 'request failed' }));
+  page.on('requestfailed', (request) => {
+    if (!isExpectedMotionRequestCancellation(request)) failedRequests.push({ url: request.url(), error: request.failure()?.errorText || 'request failed' });
+  });
   return { context, page, consoleEvents, failedRequests };
 }
 
-async function openApp(page, baseUrl, { layered = false, vesselFit = 'D' } = {}) {
+async function openApp(page, baseUrl, { layered = false, fullStack = false, vesselFit = 'D' } = {}) {
   const params = new URLSearchParams({ debug: '1', vesselFit });
-  if (layered) params.set('pennyLayeredMotion', '1');
+  if (!fullStack) {
+    for (const feature of ['pennyLayeredMotion', 'pennyAllMoodComposition', 'pennyAllMoodIdle', 'pennyAllMoodMouth', 'pennyAudioAlignedVisemes', 'pennyPersonalityMotion']) params.set(feature, '0');
+    if (layered) params.set('pennyLayeredMotion', '1');
+  }
   await page.goto(`${baseUrl}/?${params}`, { waitUntil: 'domcontentloaded', timeout: 10000 });
   await page.waitForFunction(() => !document.documentElement.classList.contains('expression-loading') && !!document.documentElement.dataset.expressionReady, null, { timeout: 5000 });
   await page.waitForSelector('#bootOverlay', { state: 'detached', timeout: 4500 });
@@ -370,6 +381,115 @@ async function runLongMotionProfile(page, durationMs) {
     noOverflow: samples.every((sample) => !sample.overflowX && !sample.overflowY),
     heapBounded: heap.available && heap.endGrowthBytes <= 64 * 1024 * 1024 && heap.peakGrowthBytes <= 96 * 1024 * 1024,
   };
+}
+
+async function runLongDefaultOnProfile(browser, baseUrl, durationMs) {
+  const qa = await createQaPage(browser);
+  try {
+    await openApp(qa.page, baseUrl, { fullStack: true });
+    await qa.page.waitForFunction(() => {
+      const root = document.querySelector('#coreFace .penny-registered-layered');
+      return root?.dataset.layeredReady === '1' && root.dataset.personalityReady === '1' && root.dataset.personalityState !== 'fallback';
+    }, null, { timeout: 10000 });
+    await qa.page.evaluate(() => {
+      const prior = window.__pennyLongDefaultOnProfile;
+      prior?.stop?.();
+      const samples = [];
+      let active = true;
+      let previous = performance.now();
+      const tick = (now) => {
+        const delta = now - previous;
+        previous = now;
+        if (delta > 0 && delta < 1000) samples.push(delta);
+        if (active) requestAnimationFrame(tick);
+      };
+      window.__pennyLongDefaultOnProfile = { samples, stop() { active = false; } };
+      requestAnimationFrame(tick);
+    });
+    const started = Date.now();
+    const samples = [];
+    let previousMood = '';
+    while (Date.now() - started < durationMs) {
+      const elapsed = Date.now() - started;
+      const mood = PUBLIC_MOODS[Math.floor(elapsed / 30000) % PUBLIC_MOODS.length];
+      if (mood !== previousMood) {
+        await qa.page.evaluate((next) => window.__pennyDebug(next, 0), mood);
+        previousMood = mood;
+      }
+      samples.push(await qa.page.evaluate((atMs) => {
+        const root = document.querySelector('#coreFace .penny-registered-layered');
+        const controller = root?.__pennyLayeredMotionController;
+        const diagnostics = controller?.getDiagnostics?.() || null;
+        const images = Array.from(root?.querySelectorAll('img') || []);
+        const heapUsedBytes = Number.isFinite(performance.memory?.usedJSHeapSize) ? performance.memory.usedJSHeapSize : null;
+        return {
+          atMs,
+          mood: root?.dataset.compositionMood || '',
+          layeredReady: root?.dataset.layeredReady || '',
+          personalityState: root?.dataset.personalityState || '',
+          controllerRunning: diagnostics?.running === true,
+          nodeCount: images.length,
+          sourceCount: new Set(images.map((image) => image.getAttribute('src') || '')).size,
+          eventCount: diagnostics?.eventCount || 0,
+          sampleCount: diagnostics?.sampleCount || 0,
+          baseEventCount: diagnostics?.baseDiagnostics?.eventCount || 0,
+          baseLandmarkCount: diagnostics?.baseDiagnostics?.landmarkCount || 0,
+          overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+          overflowY: document.documentElement.scrollHeight > document.documentElement.clientHeight + 1,
+          heapUsedBytes,
+        };
+      }, elapsed));
+      const remaining = durationMs - (Date.now() - started);
+      if (remaining > 0) await qa.page.waitForTimeout(Math.min(5000, remaining));
+    }
+    const frameDistribution = await qa.page.evaluate(() => {
+      const profile = window.__pennyLongDefaultOnProfile;
+      profile?.stop?.();
+      const values = [...(profile?.samples || [])].sort((left, right) => left - right);
+      const percentile = (ratio) => values.length ? values[Math.min(values.length - 1, Math.floor((values.length - 1) * ratio))] : null;
+      const sum = values.reduce((total, value) => total + value, 0);
+      return {
+        frameCount: values.length,
+        meanMs: values.length ? Number((sum / values.length).toFixed(3)) : null,
+        minMs: values.length ? Number(values[0].toFixed(3)) : null,
+        p50Ms: values.length ? Number(percentile(0.5).toFixed(3)) : null,
+        p95Ms: values.length ? Number(percentile(0.95).toFixed(3)) : null,
+        p99Ms: values.length ? Number(percentile(0.99).toFixed(3)) : null,
+        maxMs: values.length ? Number(values[values.length - 1].toFixed(3)) : null,
+        over50Ms: values.filter((value) => value > 50).length,
+      };
+    });
+    const heapSamples = samples.map((sample) => sample.heapUsedBytes).filter((value) => Number.isFinite(value));
+    const heap = heapSamples.length
+      ? { available: true, startBytes: heapSamples[0], endBytes: heapSamples[heapSamples.length - 1], maxBytes: Math.max(...heapSamples), endGrowthBytes: heapSamples[heapSamples.length - 1] - heapSamples[0], peakGrowthBytes: Math.max(...heapSamples) - heapSamples[0] }
+      : { available: false };
+    const first = samples[0];
+    const nodeStability = Object.fromEntries(PUBLIC_MOODS.map((mood) => {
+      const moodSamples = samples.filter((sample) => sample.mood === mood);
+      return [mood, { nodeCounts: [...new Set(moodSamples.map((sample) => sample.nodeCount))], sourceCounts: [...new Set(moodSamples.map((sample) => sample.sourceCount))] }];
+    }));
+    const nodeStable = PUBLIC_MOODS.every((mood) => nodeStability[mood].nodeCounts.length === 1 && nodeStability[mood].sourceCounts.length === 1);
+    return {
+      path: 'fresh no-query Full desktop default',
+      durationMs: Date.now() - started,
+      sampleIntervalMs: 5000,
+      moodCount: new Set(samples.map((sample) => sample.mood)).size,
+      moods: [...new Set(samples.map((sample) => sample.mood))],
+      samples,
+      frameDistribution,
+      heap,
+      nodeStable: Boolean(first) && nodeStable,
+      nodeStability,
+      rendererStable: samples.every((sample) => sample.layeredReady === '1' && sample.personalityState === 'running' && sample.controllerRunning),
+      diagnosticsBounded: samples.every((sample) => sample.eventCount <= 128 && sample.sampleCount <= 320 && sample.baseEventCount <= 128 && sample.baseLandmarkCount <= 320),
+      noOverflow: samples.every((sample) => !sample.overflowX && !sample.overflowY),
+      heapBounded: !heap.available || (heap.endGrowthBytes <= 64 * 1024 * 1024 && heap.peakGrowthBytes <= 96 * 1024 * 1024),
+      consoleEvents: qa.consoleEvents,
+      failedRequests: qa.failedRequests,
+    };
+  } finally {
+    await qa.context.close();
+  }
 }
 
 function checkFactory(report) {
@@ -623,7 +743,7 @@ async function main() {
     const defaultQa = await createQaPage(browser);
     await openApp(defaultQa.page, baseUrl, { layered: false });
     const defaultState = await runtimeState(defaultQa.page);
-    check('feature flag is default-off and keeps desktop calm on registered composite', !defaultState.coreLayered && defaultState.coreMode === 'registered-composite', defaultState);
+    check('explicit animation opt-outs keep the base desktop registered composite calm', !defaultState.coreLayered && defaultState.coreMode === 'registered-composite', defaultState);
     await defaultQa.context.close();
 
     naturalQa = await createQaPage(browser, { recordVideo: true });
@@ -694,14 +814,18 @@ async function main() {
     check('calm blink sequence and sparse gaze occur without adding layer nodes', events.some((event) => event.type === 'blink-start') && events.some((event) => event.type === 'blink-complete') && events.some((event) => event.type === 'gaze-state' && event.state !== 'center') && naturalState.layerNodeCount === 10, report.motionEnvelope);
     check('layered natural run has no viewport overflow', !naturalState.pageOverflowX && !naturalState.pageOverflowY, naturalState);
     if (LONG_PROFILE_DURATION_MS) {
-      const longRunProfile = await runLongMotionProfile(naturalQa.page, LONG_PROFILE_DURATION_MS);
+      const longRunProfile = await runLongDefaultOnProfile(browser, baseUrl, LONG_PROFILE_DURATION_MS);
       report.longRunProfile = longRunProfile;
-      check('10-15 minute layered profile keeps rAF active, nodes and sources stable, heap bounded, and layout clear', longRunProfile.durationMs >= LONG_PROFILE_DURATION_MS
+      check('10-15 minute unflagged Full profile keeps rAF active, all moods, nodes and sources stable, diagnostics and heap bounded, and layout clear', longRunProfile.durationMs >= LONG_PROFILE_DURATION_MS
+        && longRunProfile.moodCount === 8
         && longRunProfile.frameDistribution.frameCount >= Math.floor(LONG_PROFILE_DURATION_MS / 1000) * 10
         && longRunProfile.nodeStable
         && longRunProfile.rendererStable
+        && longRunProfile.diagnosticsBounded
         && longRunProfile.noOverflow
-        && longRunProfile.heapBounded, longRunProfile);
+        && longRunProfile.heapBounded
+        && longRunProfile.consoleEvents.length === 0
+        && longRunProfile.failedRequests.length === 0, longRunProfile);
     }
     check('normal layered run has no console warnings/errors or failed requests', naturalQa.consoleEvents.length === 0 && naturalQa.failedRequests.length === 0, { console: naturalQa.consoleEvents, failedRequests: naturalQa.failedRequests });
 

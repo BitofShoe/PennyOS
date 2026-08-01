@@ -1,7 +1,7 @@
 {
   "id": "penny-registered-layered-all-mood-mouth-vocabulary-m5.3-v1",
   "schemaVersion": 1,
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "desktopVessel": "D",
   "compositionPack": {
     "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
@@ -34,9 +34,9 @@
   },
   "scope": {
     "tier": "M5.3",
-    "hiddenArtGateOnly": true,
+    "normalDesktopDefaultOn": true,
     "staticRestFallback": true,
     "exactRestRestoration": true,
-    "explicitlyExcluded": ["voice-ownership", "text-cues", "audio-alignment", "lip-sync-claim", "default-on", "framework-dependency", "full-face-repaint", "fv-pose"]
+    "explicitlyExcluded": ["voice-ownership", "text-cues", "audio-alignment", "lip-sync-claim", "framework-dependency", "full-face-repaint", "fv-pose"]
   }
 }

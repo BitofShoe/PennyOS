@@ -61,7 +61,7 @@ function buildAllMoodIdleDom({ failControl = '' } = {}) {
   return { root, images, documentRef, visibilityListeners };
 }
 
-test('all-mood idle pack is receipted, hidden, and policy-explicit without mouth or voice ownership', async () => {
+test('all-mood idle pack is receipted, default-on for desktop, and policy-explicit without mouth or voice ownership', async () => {
   const result = checkAllMoodIdlePack();
   assert.equal(result.ok, true);
   assert.equal(result.controlCount, 6);
@@ -72,7 +72,11 @@ test('all-mood idle pack is receipted, hidden, and policy-explicit without mouth
   assert.equal(idlePack.moodPolicy.flirty.accent, 'wink-rest-locked');
   assert.equal(idlePack.moodPolicy.excited.accent, 'sparkle');
   assert.equal(idlePack.moodPolicy.surprised.blink, false);
+  assert.equal(idlePack.defaultEnabled, true);
+  assert.equal(idle.isAllMoodIdleFeatureEnabled({ location: { search: '' } }), true);
+  assert.equal(idle.isAllMoodIdleFeatureEnabled({ location: { search: '?pennyAllMoodIdle=0' } }), false);
   assert.equal(idle.shouldUseAllMoodIdle({ windowRef: { location: { search: '?pennyAllMoodIdle=1' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack, idlePack, mood: 'happy' }), true);
+  assert.equal(idle.shouldUseAllMoodIdle({ windowRef: { location: { search: '' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack, idlePack, mood: 'happy' }), true);
   assert.equal(idle.shouldUseAllMoodIdle({ windowRef: { location: { search: '?pennyAllMoodIdle=1' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack, idlePack, mood: 'happy', motionMode: 'off' }), false);
 });
 
@@ -126,7 +130,7 @@ test('registered layered motion checker fails closed on a temporary asset mutati
   assert.throws(() => checkMotionPack({ packRoot }), /torso sha256 differs/);
 });
 
-test('layered motion manifest stays default-off, calm-only, and Vessel-D desktop-gated', async () => {
+test('layered motion manifest stays default-on, calm-only, and Vessel-D desktop-gated', async () => {
   const helpers = await motionHelpers;
   const manifest = JSON.parse(fs.readFileSync(path.join(DEFAULT_PACK_ROOT, 'manifest.json'), 'utf8'));
   const pack = helpers.normalizeRegisteredLayeredMotionPack(manifest);
@@ -136,11 +140,14 @@ test('layered motion manifest stays default-off, calm-only, and Vessel-D desktop
   assert.equal(pack.moodPolicy.calm.mouth, true);
   assert.equal(pack.moodPolicy.flirty.renderer, 'registered-composite');
   assert.equal(pack.moodPolicy.flirty.mouth, false);
-  assert.equal(helpers.isRegisteredLayeredFeatureEnabled({ location: { search: '' } }), false);
+  assert.equal(pack.defaultEnabled, true);
+  assert.equal(helpers.isRegisteredLayeredFeatureEnabled({ location: { search: '' } }), true);
+  assert.equal(helpers.isRegisteredLayeredFeatureEnabled({ location: { search: '?pennyLayeredMotion=0' } }), false);
   const enabledWindow = { location: { search: '?pennyLayeredMotion=1' }, matchMedia: () => ({ matches: true }) };
   const vesselD = { documentElement: { dataset: { vesselFit: 'D' } } };
   const vesselB = { documentElement: { dataset: { vesselFit: 'B' } } };
   assert.equal(helpers.shouldUseRegisteredLayeredMotion({ windowRef: enabledWindow, documentRef: vesselD, motionPack: pack, mood: 'calm' }), true);
+  assert.equal(helpers.shouldUseRegisteredLayeredMotion({ windowRef: { location: { search: '' }, matchMedia: () => ({ matches: true }) }, documentRef: vesselD, motionPack: pack, mood: 'calm' }), true);
   assert.equal(helpers.shouldUseRegisteredLayeredMotion({ windowRef: enabledWindow, documentRef: vesselB, motionPack: pack, mood: 'calm' }), false);
   assert.equal(helpers.shouldUseRegisteredLayeredMotion({ windowRef: enabledWindow, documentRef: vesselD, motionPack: pack, mood: 'happy' }), false);
   assert.equal(helpers.shouldUseRegisteredLayeredMotion({ windowRef: enabledWindow, documentRef: vesselD, motionPack: pack, mood: 'calm', motionMode: 'off' }), false);

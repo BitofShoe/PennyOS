@@ -56,13 +56,14 @@ function buildDom(mood = 'flirty') {
   return { root, images, documentRef, visibilityListeners };
 }
 
-test('M5.6 manifest is hidden, existing-control-only, and explicit for all eight moods', async () => {
+test('M5.6 manifest is default-on for desktop, existing-control-only, and explicit for all eight moods', async () => {
   const compositionApi = await compositionHelpers;
   const personalityApi = await personalityHelpers;
   const raw = values();
   const composition = compositionApi.normalizeAllMoodCompositionPack(raw.composition);
   const personality = personalityApi.normalizePersonalityMotionPack(raw.personality, composition);
   assert.equal(personality.id, 'penny-registered-layered-personality-motion-m5.6-v1');
+  assert.equal(personality.scope.defaultOn, true);
   assert.equal(personality.scope.existingControlsOnly, true);
   assert.deepEqual(Object.keys(personality.moodPolicy), ['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed']);
   assert.equal(personality.moodPolicy.flirty.wink, 'wink_flirty');
@@ -70,7 +71,9 @@ test('M5.6 manifest is hidden, existing-control-only, and explicit for all eight
   const vesselD = { documentElement: { dataset: { vesselFit: 'D' } } };
   const enabled = { location: { search: '?pennyPersonalityMotion=1' }, matchMedia: () => ({ matches: true }) };
   assert.equal(personalityApi.shouldUsePersonalityMotion({ windowRef: enabled, documentRef: vesselD, compositionPack: composition, personalityPack: personality, mood: 'happy' }), true);
-  assert.equal(personalityApi.shouldUsePersonalityMotion({ windowRef: { location: { search: '' }, matchMedia: () => ({ matches: true }) }, documentRef: vesselD, compositionPack: composition, personalityPack: personality, mood: 'happy' }), false);
+  assert.equal(personalityApi.isPersonalityMotionFeatureEnabled({ location: { search: '' } }), true);
+  assert.equal(personalityApi.isPersonalityMotionFeatureEnabled({ location: { search: '?pennyPersonalityMotion=0' } }), false);
+  assert.equal(personalityApi.shouldUsePersonalityMotion({ windowRef: { location: { search: '' }, matchMedia: () => ({ matches: true }) }, documentRef: vesselD, compositionPack: composition, personalityPack: personality, mood: 'happy' }), true);
   const broken = structuredClone(raw.personality); broken.moodPolicy.happy.brows = 'unknown';
   assert.throws(() => personalityApi.normalizePersonalityMotionPack(broken, composition), /Unsafe personality happy brows control/);
 });

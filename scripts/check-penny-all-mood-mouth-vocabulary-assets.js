@@ -13,7 +13,7 @@ function safe(value) { return typeof value === 'string' && !value.includes('\\')
 function checkAllMoodMouthVocabularyPack({ packRoot = PACK_ROOT, controlRoot = CONTROL_ROOT } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(packRoot, 'manifest.json'), 'utf8'));
   assert(manifest.id === 'penny-registered-layered-all-mood-mouth-vocabulary-m5.3-v1' && manifest.schemaVersion === 1, 'Unexpected all-mood mouth vocabulary manifest');
-  assert(manifest.defaultEnabled === false && manifest.desktopVessel === 'D' && manifest.scope?.tier === 'M5.3' && manifest.scope?.hiddenArtGateOnly === true && manifest.scope?.staticRestFallback === true && manifest.scope?.exactRestRestoration === true, 'Mouth vocabulary must remain hidden, desktop-only, and rest-safe');
+  assert(manifest.defaultEnabled === true && manifest.desktopVessel === 'D' && manifest.scope?.tier === 'M5.3' && manifest.scope?.normalDesktopDefaultOn === true && manifest.scope?.staticRestFallback === true && manifest.scope?.exactRestRestoration === true, 'Mouth vocabulary must remain default-on, desktop-only, and rest-safe');
   assert(manifest.compositionPack?.id === 'penny-registered-layered-all-mood-composition-m5.1-v1' && manifest.compositionPack?.assetRoot === '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/' && manifest.idlePack?.id === 'penny-registered-layered-all-mood-idle-m5.2-v1', 'Mouth vocabulary dependency receipt differs');
   assert(manifest.sources?.expressionSheet3dPreproductionV11?.file === 'PENNY_EIGHT_MOOD_EXPRESSION_SHEET.png' && manifest.sources.expressionSheet3dPreproductionV11.sha256 === 'b7aa79c032eb911b1074c4faa2766d2aae2405eebc2c6d20a271e115282f7fb9', 'Mouth vocabulary fang reference receipt differs');
   const poses = new Map();

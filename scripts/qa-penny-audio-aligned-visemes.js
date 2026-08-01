@@ -159,8 +159,8 @@ async function createQaPage(browser, { native = false, reducedMotion = 'no-prefe
 }
 
 async function openApp(page, baseUrl, { native = false } = {}) {
-  const params = new URLSearchParams({ debug: '1', vesselFit: 'D', pennyLayeredMotion: '1' });
-  if (native) params.set('pennyAudioAlignedVisemes', '1');
+  const params = new URLSearchParams({ debug: '1', vesselFit: 'D' });
+  if (!native) params.set('pennyAudioAlignedVisemes', '0');
   await page.goto(`${baseUrl}/?${params}`, { waitUntil: 'domcontentloaded', timeout: 10000 });
   await page.waitForFunction(() => !document.documentElement.classList.contains('expression-loading') && !!document.documentElement.dataset.expressionReady, null, { timeout: 7000 });
   await page.waitForSelector('#bootOverlay', { state: 'detached', timeout: 4500 });
@@ -443,7 +443,7 @@ async function main() {
   fs.writeFileSync(path.join(AUDIT_ROOT, 'rms-versus-native-comparison.md'), [
     '# Slice 12 RMS versus native comparison receipt',
     '',
-    'This is an evidence index, not a pass claim. The same deterministic WAV case IDs were exercised through the existing RMS lane and the hidden M5.5 native lane.',
+    'This is an evidence index, not a pass claim. The same deterministic WAV case IDs were exercised through the explicit RMS fallback lane and the unflagged default-on native lane.',
     '',
     '| Case | RMS raw/reel | Native raw/reel | Landmark files |',
     '| --- | --- | --- | --- |',

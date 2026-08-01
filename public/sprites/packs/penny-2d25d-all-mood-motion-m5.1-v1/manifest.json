@@ -2,7 +2,7 @@
   "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
   "schemaVersion": 1,
   "renderMode": "registered-layered",
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "desktopVessel": "D",
   "canvas": { "width": 1024, "height": 1024, "origin": [0, 0], "color": "RGBA" },
   "sources": {
@@ -41,5 +41,5 @@
     "smug": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-smug"], "controlsBackToFront": ["gaze_right", "brows_smug", "mouth_smug"], "restMouth": "mouth_smug", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/smug.png" },
     "annoyed": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-annoyed"], "controlsBackToFront": ["gaze_right", "brows_annoyed", "mouth_annoyed"], "restMouth": "mouth_annoyed", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/annoyed.png" }
   },
-  "scope": { "tier": "M5.1", "staticRestOnly": true, "explicitlyExcluded": ["animation", "voice", "viseme", "default-on", "framework-dependency"] }
+  "scope": { "tier": "M5.1", "staticRestOnly": true, "normalDesktopDefaultOn": true, "explicitlyExcluded": ["animation", "voice", "viseme", "framework-dependency"] }
 }

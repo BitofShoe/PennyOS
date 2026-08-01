@@ -2,6 +2,7 @@ import {
   PENNY_NATIVE_VISEME_TIMELINE_VERSION,
   poseAtNativeVisemeAudioTime,
 } from './penny-viseme-timeline.mjs';
+import { isPennyAnimationFeatureEnabled } from './penny-animation-policy.mjs';
 
 export const PENNY_AUDIO_ALIGNED_VISEMES_FEATURE_PARAM = 'pennyAudioAlignedVisemes';
 export const PENNY_AUDIO_ALIGNED_VISEMES_PACK_URL = '/sprites/packs/penny-2d25d-all-mood-audio-aligned-visemes-m5.5-v1/manifest.json';
@@ -19,18 +20,17 @@ function raf(windowRef, callback) { return typeof windowRef?.requestAnimationFra
 function cancelRaf(windowRef, id) { if (!id) return; if (typeof windowRef?.cancelAnimationFrame === 'function') windowRef.cancelAnimationFrame(id); else windowRef?.clearTimeout?.(id); }
 
 export function isAudioAlignedVisemesFeatureEnabled(windowRef = globalThis.window) {
-  if (windowRef?.__PENNY_ENABLE_AUDIO_ALIGNED_VISEMES__ === true || windowRef?.__PENNY_ENABLE_PERSONALITY_MOTION__ === true) return true;
-  try { const query = new URLSearchParams(windowRef?.location?.search || ''); return query.get(PENNY_AUDIO_ALIGNED_VISEMES_FEATURE_PARAM) === '1' || query.get('pennyPersonalityMotion') === '1'; } catch { return false; }
+  return isPennyAnimationFeatureEnabled(windowRef, PENNY_AUDIO_ALIGNED_VISEMES_FEATURE_PARAM, { globalFlag: '__PENNY_ENABLE_AUDIO_ALIGNED_VISEMES__', aliases: ['pennyPersonalityMotion'] });
 }
 
 export function normalizeAudioAlignedVisemePack(value) {
-  if (!value || value.id !== PENNY_AUDIO_ALIGNED_VISEMES_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== false || value.desktopVessel !== 'D') {
+  if (!value || value.id !== PENNY_AUDIO_ALIGNED_VISEMES_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== true || value.desktopVessel !== 'D') {
     throw new Error('Unexpected audio-aligned viseme pack');
   }
   if (value.featureParam !== PENNY_AUDIO_ALIGNED_VISEMES_FEATURE_PARAM
     || value.controller !== PENNY_AUDIO_ALIGNED_VISEMES_CONTROLLER_VERSION
     || value.scope?.tier !== 'M5.5'
-    || value.scope?.hiddenDefaultOff !== true
+    || value.scope?.normalDesktopDefaultOn !== true
     || value.scope?.audioClock !== 'audio.currentTime'
     || value.scope?.staticRestFallback !== true
     || value.scope?.manualMouthOwnershipPreserved !== true
@@ -50,6 +50,7 @@ export function normalizeAudioAlignedVisemePack(value) {
   return Object.freeze({
     normalized: true,
     id: value.id,
+    defaultEnabled: value.defaultEnabled,
     featureParam: value.featureParam,
     controller: value.controller,
     timing: Object.freeze({ frameMs, maxDurationMs, maxCueCount }),
@@ -68,7 +69,7 @@ export async function loadAudioAlignedVisemePack({ fetchFn = globalThis.fetch, u
 
 export function shouldUseAudioAlignedVisemes({ windowRef = globalThis.window, documentRef = globalThis.document, compositionPack = null, idlePack = null, mouthVocabularyPack = null, audioAlignedVisemePack = null, mood = '', motionMode = 'full' } = {}) {
   const desktop = windowRef?.matchMedia ? windowRef.matchMedia('(min-width: 1121px)').matches : Number(windowRef?.innerWidth || 0) >= 1121;
-  return Boolean(compositionPack?.normalized && idlePack?.normalized && mouthVocabularyPack?.normalized && audioAlignedVisemePack?.normalized && PUBLIC_MOODS.includes(mood) && mode(motionMode) !== 'off' && isAudioAlignedVisemesFeatureEnabled(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
+  return Boolean(compositionPack?.normalized && compositionPack.defaultEnabled === true && idlePack?.normalized && idlePack.defaultEnabled === true && mouthVocabularyPack?.normalized && mouthVocabularyPack.defaultEnabled === true && audioAlignedVisemePack?.normalized && audioAlignedVisemePack.defaultEnabled === true && PUBLIC_MOODS.includes(mood) && mode(motionMode) !== 'off' && isAudioAlignedVisemesFeatureEnabled(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
 }
 
 function renderCalmPose(nodes, pose) {
@@ -188,6 +189,9 @@ export function createAudioAlignedVisemeController(root, {
   documentRef?.addEventListener?.('visibilitychange', onVisibility);
 
   const controller = {
+    setMouthPose(pose = 'rest') {
+      return setPose(pose, 'manual');
+    },
     setVoicePlayback(event = {}) {
       if (!state.alive) return 'rest';
       const type = text(event.type).toLowerCase();
@@ -261,7 +265,9 @@ export function createAudioAlignedVisemeController(root, {
     },
     handleResize() { report('resize', { generationId: state.generationId }); },
     getDiagnostics() {
+      const baseDiagnostics = baseController?.getDiagnostics?.() || null;
       return {
+        ...(baseDiagnostics || {}),
         state: root.dataset.layeredState,
         generationId: state.generationId,
         activeAudio: Boolean(state.activeAudio),
@@ -277,6 +283,7 @@ export function createAudioAlignedVisemeController(root, {
         events: [...state.events],
         landmarks: [...state.landmarks],
         phrasePersisted: false,
+        baseDiagnostics,
       };
     },
   };

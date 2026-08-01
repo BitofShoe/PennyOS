@@ -2,7 +2,7 @@
   "id": "penny-registered-layered-motion-gate-a1.1-v1",
   "schemaVersion": 1,
   "renderMode": "registered-layered",
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "desktopVessel": "D",
   "canvas": { "width": 1024, "height": 1024, "origin": [0, 0], "color": "RGBA" },
   "sources": {

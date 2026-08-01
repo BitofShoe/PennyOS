@@ -1,4 +1,5 @@
 import { ALL_MOOD_PUBLIC, ALL_MOOD_COMPOSITION_PACK_ID, normalizeAllMoodCompositionPack } from './penny-all-mood-composition.mjs';
+import { isPennyAnimationFeatureEnabled } from './penny-animation-policy.mjs';
 
 export const PERSONALITY_MOTION_PACK_URL = '/sprites/packs/penny-2d25d-personality-motion-m5.6-v1/manifest.json';
 export const PERSONALITY_MOTION_PACK_ID = 'penny-registered-layered-personality-motion-m5.6-v1';
@@ -29,8 +30,7 @@ function cancelRaf(windowRef, id) { if (!id) return; if (typeof windowRef?.cance
 function boundedPush(list, item, limit) { list.push(item); if (list.length > limit) list.splice(0, list.length - limit); }
 
 export function isPersonalityMotionFeatureEnabled(windowRef = globalThis.window) {
-  if (windowRef?.__PENNY_ENABLE_PERSONALITY_MOTION__ === true) return true;
-  try { return new URLSearchParams(windowRef?.location?.search || '').get(PERSONALITY_MOTION_FEATURE_PARAM) === '1'; } catch { return false; }
+  return isPennyAnimationFeatureEnabled(windowRef, PERSONALITY_MOTION_FEATURE_PARAM, { globalFlag: '__PENNY_ENABLE_PERSONALITY_MOTION__' });
 }
 
 function controlId(value, composition, label) {
@@ -41,7 +41,7 @@ function controlId(value, composition, label) {
 
 export function normalizePersonalityMotionPack(value, compositionPack) {
   const composition = compositionPack?.normalized ? compositionPack : normalizeAllMoodCompositionPack(compositionPack);
-  if (!value || value.id !== PERSONALITY_MOTION_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== false || value.desktopVessel !== 'D') throw new Error('Unexpected personality motion pack');
+  if (!value || value.id !== PERSONALITY_MOTION_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== true || value.desktopVessel !== 'D') throw new Error('Unexpected personality motion pack');
   if (value.compositionPack?.id !== ALL_MOOD_COMPOSITION_PACK_ID || value.compositionPack?.assetRoot !== CONTROL_ROOT || value.sources?.gateA11?.sha256 !== SOURCE_RECEIPTS.gateA11 || value.sources?.eightMoodV14?.sha256 !== SOURCE_RECEIPTS.eightMoodV14) throw new Error('Personality motion source receipt differs');
   const motion = value.motion || {};
   const normalizedMotion = Object.freeze({
@@ -74,8 +74,8 @@ export function normalizePersonalityMotionPack(value, compositionPack) {
       speechAccent: entry.speechAccent,
     });
   }
-  if (Object.keys(value.moodPolicy || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.tier !== 'M5.6' || value.scope?.defaultOff !== true || value.scope?.existingControlsOnly !== true || value.scope?.speakingMouthPriority !== true || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('Personality motion scope differs');
-  return Object.freeze({ normalized: true, id: value.id, composition, motion: normalizedMotion, moodPolicy: Object.freeze(moodPolicy), scope: Object.freeze({ ...value.scope }) });
+  if (Object.keys(value.moodPolicy || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.tier !== 'M5.6' || value.scope?.defaultOn !== true || value.scope?.existingControlsOnly !== true || value.scope?.speakingMouthPriority !== true || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('Personality motion scope differs');
+  return Object.freeze({ normalized: true, id: value.id, defaultEnabled: value.defaultEnabled, composition, motion: normalizedMotion, moodPolicy: Object.freeze(moodPolicy), scope: Object.freeze({ ...value.scope }) });
 }
 
 export async function loadPersonalityMotionPack({ fetchFn = globalThis.fetch, url = PERSONALITY_MOTION_PACK_URL, compositionPack } = {}) {
@@ -87,7 +87,7 @@ export async function loadPersonalityMotionPack({ fetchFn = globalThis.fetch, ur
 
 export function shouldUsePersonalityMotion({ windowRef = globalThis.window, documentRef = globalThis.document, compositionPack = null, personalityPack = null, mood = '', motionMode = 'full' } = {}) {
   const desktop = windowRef?.matchMedia ? windowRef.matchMedia('(min-width: 1121px)').matches : Number(windowRef?.innerWidth || 0) >= 1121;
-  return Boolean(compositionPack?.normalized && personalityPack?.normalized && ALL_MOOD_PUBLIC.includes(mood) && motionMode !== 'off' && isPersonalityMotionFeatureEnabled(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
+  return Boolean(compositionPack?.normalized && compositionPack.defaultEnabled === true && personalityPack?.normalized && personalityPack.defaultEnabled === true && ALL_MOOD_PUBLIC.includes(mood) && motionMode !== 'off' && isPersonalityMotionFeatureEnabled(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
 }
 
 export function createPersonalityMotionController(root, { windowRef = globalThis.window, documentRef = globalThis.document, compositionPack, personalityPack, baseController, motionMode = 'full', randomFn = Math.random, onFallback = null } = {}) {
@@ -202,6 +202,7 @@ export function createPersonalityMotionController(root, { windowRef = globalThis
 
   return Object.freeze({
     destroy() { if (!state.alive) return; state.alive = false; reset('destroy'); for (const node of createdControls) show(node, 0); doc?.removeEventListener?.('visibilitychange', onVisibility); baseController.destroy?.(); root.dataset.personalityState = 'destroyed'; root.dataset.personalityReady = '0'; },
+    setMouthPose(pose = 'rest') { return baseController.setMouthPose?.(pose) || 'rest'; },
     setVoicePlayback(event = {}) {
       const baseResult = baseController.setVoicePlayback?.(event);
       if (!state.alive || state.failed || reduced(windowRef)) return baseResult;
@@ -214,6 +215,6 @@ export function createPersonalityMotionController(root, { windowRef = globalThis
       return baseResult;
     },
     handleResize() { baseController.handleResize?.(); report('resize'); },
-    getDiagnostics() { return { state: root.dataset.personalityState, ready: state.ready, running: state.running, failed: state.failed, mood, policy, nodeCount: allNodes.length, eventCount: state.events.length, sampleCount: state.samples.length, voiceOwnership: 'decorative-only', mouthPriority: 'base-controller-first', events: [...state.events], samples: [...state.samples] }; },
+    getDiagnostics() { const baseDiagnostics = baseController.getDiagnostics?.() || null; return { ...(baseDiagnostics || {}), state: root.dataset.personalityState, ready: state.ready, running: state.running, failed: state.failed, mood, policy, nodeCount: allNodes.length, eventCount: state.events.length, sampleCount: state.samples.length, voiceOwnership: 'decorative-only', mouthPriority: 'base-controller-first', events: [...state.events], samples: [...state.samples], baseDiagnostics }; },
   });
 }

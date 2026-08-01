@@ -43,7 +43,7 @@ function buildDom() {
   return { root, images, doc };
 }
 
-test('M5.3 mouth vocabulary is receipted, hidden, and preserves every mood-specific rest source', async () => {
+test('M5.3 mouth vocabulary is receipted, default-on for desktop, and preserves every mood-specific rest source', async () => {
   const receipt = checkAllMoodMouthVocabularyPack();
   assert.equal(receipt.ok, true);
   assert.deepEqual(receipt.poses, ['closed', 'narrow', 'open', 'round']);
@@ -60,9 +60,12 @@ test('M5.3 mouth vocabulary is receipted, hidden, and preserves every mood-speci
   assert.equal(mouth.moodPolicy.flirty.restSource, 'mouth_flirty');
   assert.equal(mouth.moodPolicy.annoyed.restSource, 'mouth_annoyed');
   assert.equal(mouth.moodPolicy.surprised.restSource, 'mouth_surprised');
+  assert.equal(mouth.defaultEnabled, true);
   const enabledWindow = { location: { search: '?pennyAllMoodMouth=1' }, matchMedia: () => ({ matches: true }) };
   assert.equal(mouthApi.shouldUseAllMoodMouthVocabulary({ windowRef: enabledWindow, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: composition, idlePack: idle, mouthVocabularyPack: mouth, mood: 'smug' }), true);
-  assert.equal(mouthApi.shouldUseAllMoodMouthVocabulary({ windowRef: { location: { search: '' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: composition, idlePack: idle, mouthVocabularyPack: mouth, mood: 'smug' }), false);
+  assert.equal(mouthApi.isAllMoodMouthVocabularyFeatureEnabled({ location: { search: '' } }), true);
+  assert.equal(mouthApi.isAllMoodMouthVocabularyFeatureEnabled({ location: { search: '?pennyAllMoodMouth=0' } }), false);
+  assert.equal(mouthApi.shouldUseAllMoodMouthVocabulary({ windowRef: { location: { search: '' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: composition, idlePack: idle, mouthVocabularyPack: mouth, mood: 'smug' }), true);
 });
 
 test('M5.3 controller shows exactly one manual pose, restores rest exactly, and has no voice ownership', async () => {

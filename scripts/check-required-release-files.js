@@ -53,10 +53,12 @@ const REQUIRED = [
   'public/js/penny-all-mood-idle.mjs',
   'public/js/penny-all-mood-mouth-vocabulary.mjs',
   'public/js/penny-audio-aligned-viseme.mjs',
+  'public/js/penny-animation-policy.mjs',
   'public/js/penny-personality-motion.mjs',
   'test/penny-avatar-motion.test.js',
   'test/penny-all-mood-mouth-vocabulary.test.js',
   'test/penny-audio-aligned-viseme.test.js',
+  'test/penny-animation-policy.test.js',
   'test/penny-personality-motion.test.js',
   'test/penny-p0-eval-pack.test.js',
 ];

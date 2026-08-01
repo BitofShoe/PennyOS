@@ -1,7 +1,7 @@
 {
   "id": "penny-registered-layered-personality-motion-m5.6-v1",
   "schemaVersion": 1,
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "desktopVessel": "D",
   "featureParam": "pennyPersonalityMotion",
   "compositionPack": {
@@ -41,9 +41,9 @@
   },
   "scope": {
     "tier": "M5.6",
-    "defaultOff": true,
+    "defaultOn": true,
     "existingControlsOnly": true,
     "speakingMouthPriority": true,
-    "explicitlyExcluded": ["whole-avatar-rotation", "large-translation", "scale-pulse", "mesh-deformation", "random-accent-spam", "new-art", "personality-chat", "default-on", "mobile", "packaged-promotion"]
+    "explicitlyExcluded": ["whole-avatar-rotation", "large-translation", "scale-pulse", "mesh-deformation", "random-accent-spam", "new-art", "personality-chat", "mobile"]
   }
 }

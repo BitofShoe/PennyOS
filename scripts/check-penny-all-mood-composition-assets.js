@@ -14,7 +14,7 @@ function safeRelative(value) { return typeof value === 'string' && !value.includ
 function checkAllMoodCompositionPack({ packRoot = DEFAULT_PACK_ROOT } = {}) {
   const manifest = readJson(path.join(packRoot, 'manifest.json'));
   assert(manifest.id === 'penny-registered-layered-all-mood-composition-m5.1-v1', 'Unexpected all-mood composition pack id');
-  assert(manifest.defaultEnabled === false && manifest.desktopVessel === 'D' && manifest.scope?.staticRestOnly === true, 'All-mood composition must remain hidden, Vessel-D-only, and rest-static');
+  assert(manifest.defaultEnabled === true && manifest.desktopVessel === 'D' && manifest.scope?.staticRestOnly === true && manifest.scope?.normalDesktopDefaultOn === true, 'All-mood composition must remain default-on, Vessel-D-only, and rest-static');
   assert(manifest.canvas?.width === 1024 && manifest.canvas?.height === 1024 && JSON.stringify(manifest.canvas?.origin) === '[0,0]' && manifest.canvas?.color === 'RGBA', 'Composition registration differs');
   assert(manifest.sources?.gateA11?.sha256 === '708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217', 'Gate A.1.1 source receipt differs');
   assert(manifest.sources?.eightMoodV14?.sha256 === 'f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7', 'v1.4 source receipt differs');

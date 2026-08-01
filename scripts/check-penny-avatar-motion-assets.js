@@ -62,7 +62,7 @@ function checkMotionPack({ packRoot = DEFAULT_PACK_ROOT } = {}) {
   assert(manifest.id === 'penny-registered-layered-motion-gate-a1.1-v1', `Unexpected motion pack id: ${manifest.id}`);
   assert(manifest.schemaVersion === 1, `Unexpected motion schema: ${manifest.schemaVersion}`);
   assert(manifest.renderMode === 'registered-layered', `Unexpected motion render mode: ${manifest.renderMode}`);
-  assert(manifest.defaultEnabled === false, 'Layered motion must remain default-off');
+  assert(manifest.defaultEnabled === true, 'Layered motion must remain default-on');
   assert(manifest.desktopVessel === 'D', 'Layered motion must remain Vessel-D-only');
   assert(manifest.canvas?.width === 1024 && manifest.canvas?.height === 1024 && JSON.stringify(manifest.canvas?.origin) === '[0,0]' && manifest.canvas?.color === 'RGBA', 'Canvas registration differs');
   assert(manifest.sources?.gateA11?.sha256 === '708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217', 'Gate A.1.1 source archive differs');

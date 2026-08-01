@@ -1,7 +1,7 @@
 {
   "id": "penny-registered-layered-all-mood-audio-aligned-visemes-m5.5-v1",
   "schemaVersion": 1,
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "desktopVessel": "D",
   "featureParam": "pennyAudioAlignedVisemes",
   "controller": "penny-audio-aligned-viseme.v1",
@@ -17,7 +17,7 @@
   },
   "scope": {
     "tier": "M5.5",
-    "hiddenDefaultOff": true,
+    "normalDesktopDefaultOn": true,
     "audioClock": "audio.currentTime",
     "staticRestFallback": true,
     "manualMouthOwnershipPreserved": true
@@ -27,7 +27,6 @@
     "provider-timestamps",
     "external-aligners",
     "audio-alteration",
-    "default-on-promotion",
     "mobile-or-public-browser-parity"
   ]
 }

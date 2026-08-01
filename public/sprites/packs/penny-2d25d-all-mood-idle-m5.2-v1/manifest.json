@@ -1,7 +1,7 @@
 {
   "id": "penny-registered-layered-all-mood-idle-m5.2-v1",
   "schemaVersion": 1,
-  "defaultEnabled": false,
+  "defaultEnabled": true,
   "desktopVessel": "D",
   "compositionPack": {
     "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
@@ -40,7 +40,8 @@
   "scope": {
     "tier": "M5.2",
     "autonomousIdleOnly": true,
+    "normalDesktopDefaultOn": true,
     "staticRestFallback": true,
-    "explicitlyExcluded": ["mouth", "voice", "viseme", "default-on", "framework-dependency", "front-hair-motion", "head-rotation", "scale-pulse"]
+    "explicitlyExcluded": ["mouth", "voice", "viseme", "framework-dependency", "front-hair-motion", "head-rotation", "scale-pulse"]
   }
 }

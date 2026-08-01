@@ -3,6 +3,7 @@ import {
   ALL_MOOD_COMPOSITION_PACK_ID,
   normalizeAllMoodCompositionPack,
 } from './penny-all-mood-composition.mjs';
+import { isPennyAnimationFeatureEnabled } from './penny-animation-policy.mjs';
 
 export const ALL_MOOD_IDLE_PACK_URL = '/sprites/packs/penny-2d25d-all-mood-idle-m5.2-v1/manifest.json';
 export const ALL_MOOD_IDLE_PACK_ID = 'penny-registered-layered-all-mood-idle-m5.2-v1';
@@ -22,13 +23,12 @@ function bounded(list, value, limit) { list.push(value); if (list.length > limit
 function mode(value) { return ['off', 'subtle', 'full'].includes(value) ? value : 'full'; }
 
 export function isAllMoodIdleFeatureEnabled(windowRef = globalThis.window) {
-  if (windowRef?.__PENNY_ENABLE_ALL_MOOD_IDLE__ === true) return true;
-  try { const query = new URLSearchParams(windowRef?.location?.search || ''); return query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1' || query.get('pennyPersonalityMotion') === '1'; } catch { return false; }
+  return isPennyAnimationFeatureEnabled(windowRef, ALL_MOOD_IDLE_FEATURE_PARAM, { globalFlag: '__PENNY_ENABLE_ALL_MOOD_IDLE__', aliases: ['pennyAllMoodMouth', 'pennyAudioAlignedVisemes', 'pennyPersonalityMotion'] });
 }
 
 export function normalizeAllMoodIdlePack(value, compositionPack) {
   const composition = compositionPack?.normalized ? compositionPack : normalizeAllMoodCompositionPack(compositionPack);
-  if (!value || value.id !== ALL_MOOD_IDLE_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== false || value.desktopVessel !== 'D') throw new Error('Unexpected all-mood idle pack');
+  if (!value || value.id !== ALL_MOOD_IDLE_PACK_ID || Number(value.schemaVersion) !== 1 || value.defaultEnabled !== true || value.desktopVessel !== 'D') throw new Error('Unexpected all-mood idle pack');
   if (value.compositionPack?.id !== ALL_MOOD_COMPOSITION_PACK_ID || value.compositionPack?.assetRoot !== CONTROL_ROOT || value.sources?.gateA11?.sha256 !== '708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217' || value.sources?.eightMoodV14?.sha256 !== 'f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7') throw new Error('All-mood idle source receipt differs');
   const controls = {};
   for (const entry of value.controls || []) {
@@ -53,8 +53,8 @@ export function normalizeAllMoodIdlePack(value, compositionPack) {
     if ((accent === 'sparkle' && !['excited', 'surprised'].includes(mood)) || (accent === 'wink-rest-locked' && mood !== 'flirty')) throw new Error(`Unexpected all-mood idle accent: ${mood}`);
     policy[mood] = Object.freeze({ physical: true, blink: entry.blink, gaze: entry.gaze, accent });
   }
-  if (Object.keys(value.moodPolicy || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.tier !== 'M5.2' || value.scope?.autonomousIdleOnly !== true || value.scope?.staticRestFallback !== true || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('All-mood idle scope differs');
-  return Object.freeze({ normalized: true, id: value.id, controls: Object.freeze(controls), motion: normalizedMotion, moodPolicy: Object.freeze(policy) });
+  if (Object.keys(value.moodPolicy || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.tier !== 'M5.2' || value.scope?.autonomousIdleOnly !== true || value.scope?.staticRestFallback !== true || value.scope?.normalDesktopDefaultOn !== true || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('All-mood idle scope differs');
+  return Object.freeze({ normalized: true, id: value.id, defaultEnabled: value.defaultEnabled, controls: Object.freeze(controls), motion: normalizedMotion, moodPolicy: Object.freeze(policy), scope: Object.freeze({ ...value.scope }) });
 }
 
 export async function loadAllMoodIdlePack({ fetchFn = globalThis.fetch, url = ALL_MOOD_IDLE_PACK_URL, compositionPack } = {}) {
@@ -66,7 +66,7 @@ export async function loadAllMoodIdlePack({ fetchFn = globalThis.fetch, url = AL
 
 export function shouldUseAllMoodIdle({ windowRef = globalThis.window, documentRef = globalThis.document, compositionPack = null, idlePack = null, mood = '', motionMode = 'full' } = {}) {
   const desktop = windowRef?.matchMedia ? windowRef.matchMedia('(min-width: 1121px)').matches : Number(windowRef?.innerWidth || 0) >= 1121;
-  return Boolean(compositionPack?.normalized && idlePack?.normalized && ALL_MOOD_PUBLIC.includes(mood) && mode(motionMode) !== 'off' && isAllMoodIdleFeatureEnabled(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
+  return Boolean(compositionPack?.normalized && compositionPack.defaultEnabled === true && idlePack?.normalized && idlePack.defaultEnabled === true && ALL_MOOD_PUBLIC.includes(mood) && mode(motionMode) !== 'off' && isAllMoodIdleFeatureEnabled(windowRef) && desktop && documentRef?.documentElement?.dataset?.vesselFit === 'D');
 }
 
 export function createAllMoodIdleController(root, { windowRef = globalThis.window, documentRef = globalThis.document, compositionPack, idlePack, motionMode = 'full', randomFn = Math.random, onFallback = null } = {}) {

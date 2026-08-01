@@ -932,8 +932,8 @@ function renderAvatarMotionSettings() {
   }
   if (activeAllMoodIdlePack && isAllMoodIdleFeatureEnabled(window)) {
     els.avatarMotionNote.textContent = avatarMotionMode === 'subtle'
-      ? 'Subtle keeps the hidden all-mood idle at half physical amplitude and disables wandering glances.'
-      : 'Full uses the hidden all-mood idle policy. Every mood keeps its approved rest face and static fallback.';
+      ? 'Subtle keeps the all-mood idle restrained and disables wandering glances.'
+      : 'Full enables the all-mood idle, mood-specific mouth controls, audio-aligned coarse visemes, and personality accents. Static fallback remains available.';
     return;
   }
   if (avatarMotionMode === 'subtle') {

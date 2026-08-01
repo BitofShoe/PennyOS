@@ -1,9 +1,10 @@
 /**
- * Narrow, opt-in registered-layer motion for the approved calm Penny asset.
+ * Registered-layer motion for the approved calm Penny asset.
  * This module never creates art or expands the face-control policy beyond the
  * Gate A.1.1 blink, gaze, and amplitude-mouth controls declared in its typed
  * motion manifest. It never interprets text cadence as lip sync.
  */
+import { isPennyAnimationFeatureEnabled } from './penny-animation-policy.mjs';
 
 export const REGISTERED_LAYERED_MOTION_PACK_URL = '/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json';
 export const REGISTERED_LAYERED_MOTION_PACK_ID = 'penny-registered-layered-motion-gate-a1.1-v1';
@@ -75,8 +76,7 @@ function queryParams(windowRef) {
 }
 
 export function isRegisteredLayeredFeatureEnabled(windowRef = globalThis.window) {
-  if (windowRef?.__PENNY_ENABLE_REGISTERED_LAYERED_MOTION__ === true) return true;
-  return queryParams(windowRef).get(REGISTERED_LAYERED_FEATURE_PARAM) === '1';
+  return isPennyAnimationFeatureEnabled(windowRef, REGISTERED_LAYERED_FEATURE_PARAM, { globalFlag: '__PENNY_ENABLE_REGISTERED_LAYERED_MOTION__' });
 }
 
 export function isRegisteredLayeredDesktopVessel({ windowRef = globalThis.window, documentRef = globalThis.document } = {}) {
@@ -113,6 +113,7 @@ export function shouldUseRegisteredLayeredMotion({ windowRef = globalThis.window
   const policy = getRegisteredLayeredMoodPolicy(motionPack, mood);
   return Boolean(
     motionPack
+      && motionPack.defaultEnabled === true
       && normalizeRegisteredLayeredMotionMode(motionMode) !== 'off'
       && policy?.renderer === REGISTERED_LAYERED_RENDER_MODE
       && isRegisteredLayeredFeatureEnabled(windowRef)
@@ -154,7 +155,7 @@ export function normalizeRegisteredLayeredMotionPack(value) {
   if (value.id !== REGISTERED_LAYERED_MOTION_PACK_ID) throw new Error(`Unexpected motion pack id: ${value.id}`);
   if (Number(value.schemaVersion) !== 1) throw new Error(`Unexpected motion pack schema: ${value.schemaVersion}`);
   if (value.renderMode !== REGISTERED_LAYERED_RENDER_MODE) throw new Error(`Unexpected motion render mode: ${value.renderMode}`);
-  if (value.defaultEnabled !== false || value.desktopVessel !== 'D') throw new Error('Motion pack must remain default-off and Vessel-D-only');
+  if (value.defaultEnabled !== true || value.desktopVessel !== 'D') throw new Error('Motion pack must remain default-on and Vessel-D-only');
   if (value.canvas?.width !== 1024 || value.canvas?.height !== 1024 || JSON.stringify(value.canvas?.origin) !== '[0,0]' || value.canvas?.color !== 'RGBA') {
     throw new Error('Motion pack canvas registration differs');
   }
@@ -233,6 +234,7 @@ export function normalizeRegisteredLayeredMotionPack(value) {
   return Object.freeze({
     normalized: true,
     id: value.id,
+    defaultEnabled: value.defaultEnabled,
     renderMode: value.renderMode,
     fallback: Object.freeze({ composite: value.fallback.composite, legacy: value.fallback.legacy }),
     assets: Object.freeze(assets),

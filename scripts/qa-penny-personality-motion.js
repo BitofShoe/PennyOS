@@ -93,8 +93,8 @@ async function createContext(chromium, { reducedMotion = 'no-preference', record
 }
 
 async function openApp(page, baseUrl, { personality = true } = {}) {
-  const params = new URLSearchParams({ debug: '1', vesselFit: 'D', pennyLayeredMotion: '1' });
-  if (personality) params.set('pennyPersonalityMotion', '1');
+  const params = new URLSearchParams({ debug: '1', vesselFit: 'D' });
+  if (!personality) params.set('pennyPersonalityMotion', '0');
   await page.goto(`${baseUrl}/?${params}`, { waitUntil: 'domcontentloaded', timeout: 10000 });
   await page.waitForFunction(() => !document.documentElement.classList.contains('expression-loading') && !!document.documentElement.dataset.expressionReady, null, { timeout: 7000 });
   await page.waitForSelector('#bootOverlay', { state: 'detached', timeout: 4500 });
