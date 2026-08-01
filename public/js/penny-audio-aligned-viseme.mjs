@@ -19,8 +19,8 @@ function raf(windowRef, callback) { return typeof windowRef?.requestAnimationFra
 function cancelRaf(windowRef, id) { if (!id) return; if (typeof windowRef?.cancelAnimationFrame === 'function') windowRef.cancelAnimationFrame(id); else windowRef?.clearTimeout?.(id); }
 
 export function isAudioAlignedVisemesFeatureEnabled(windowRef = globalThis.window) {
-  if (windowRef?.__PENNY_ENABLE_AUDIO_ALIGNED_VISEMES__ === true) return true;
-  try { return new URLSearchParams(windowRef?.location?.search || '').get(PENNY_AUDIO_ALIGNED_VISEMES_FEATURE_PARAM) === '1'; } catch { return false; }
+  if (windowRef?.__PENNY_ENABLE_AUDIO_ALIGNED_VISEMES__ === true || windowRef?.__PENNY_ENABLE_PERSONALITY_MOTION__ === true) return true;
+  try { const query = new URLSearchParams(windowRef?.location?.search || ''); return query.get(PENNY_AUDIO_ALIGNED_VISEMES_FEATURE_PARAM) === '1' || query.get('pennyPersonalityMotion') === '1'; } catch { return false; }
 }
 
 export function normalizeAudioAlignedVisemePack(value) {

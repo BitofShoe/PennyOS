@@ -23,7 +23,7 @@ function mode(value) { return ['off', 'subtle', 'full'].includes(value) ? value 
 
 export function isAllMoodIdleFeatureEnabled(windowRef = globalThis.window) {
   if (windowRef?.__PENNY_ENABLE_ALL_MOOD_IDLE__ === true) return true;
-  try { return new URLSearchParams(windowRef?.location?.search || '').get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1'; } catch { return false; }
+  try { const query = new URLSearchParams(windowRef?.location?.search || ''); return query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1' || query.get('pennyPersonalityMotion') === '1'; } catch { return false; }
 }
 
 export function normalizeAllMoodIdlePack(value, compositionPack) {

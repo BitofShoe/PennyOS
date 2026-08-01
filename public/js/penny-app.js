@@ -95,6 +95,12 @@ import {
   shouldUseAudioAlignedVisemes,
 } from './penny-audio-aligned-viseme.mjs';
 import {
+  createPersonalityMotionController,
+  isPersonalityMotionFeatureEnabled,
+  loadPersonalityMotionPack,
+  shouldUsePersonalityMotion,
+} from './penny-personality-motion.mjs';
+import {
   createRuntimeVoiceController,
 } from './penny-runtime-voice.mjs';
 import {
@@ -414,6 +420,7 @@ let activeAllMoodCompositionPack = null;
 let activeAllMoodIdlePack = null;
 let activeAllMoodMouthVocabularyPack = null;
 let activeAudioAlignedVisemePack = null;
+let activePersonalityMotionPack = null;
 const layeredMotionControllers = new Map();
 
 function forwardVoicePlaybackToLayeredMotion(event = {}) {
@@ -462,6 +469,13 @@ async function loadAllMoodMouthVocabularyPackIfEnabled() {
   if (!activeAllMoodCompositionPack || !activeAllMoodIdlePack) return null;
   try { activeAllMoodMouthVocabularyPack = await loadAllMoodMouthVocabularyPack({ fetchFn: (...args) => fetch(...args), compositionPack: activeAllMoodCompositionPack, idlePack: activeAllMoodIdlePack }); } catch {}
   return activeAllMoodMouthVocabularyPack;
+}
+
+async function loadPersonalityMotionPackIfEnabled() {
+  activePersonalityMotionPack = null;
+  if (!isPersonalityMotionFeatureEnabled(window) || !activeAllMoodCompositionPack) return null;
+  try { activePersonalityMotionPack = await loadPersonalityMotionPack({ fetchFn: (...args) => fetch(...args), compositionPack: activeAllMoodCompositionPack }); } catch {}
+  return activePersonalityMotionPack;
 }
 
 async function loadAudioAlignedVisemePackIfEnabled() {
@@ -590,13 +604,33 @@ function attachLayeredMotionControllers(containers = []) {
           onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
         }) || baseController
         : baseController;
-      if (!controller) {
+      const personalityEnabled = shouldUsePersonalityMotion({
+        windowRef: window,
+        documentRef: document,
+        compositionPack: activeAllMoodCompositionPack,
+        personalityPack: activePersonalityMotionPack,
+        mood: root.dataset.compositionMood || '',
+        motionMode: avatarMotionMode,
+      });
+      const decoratedController = personalityEnabled && controller
+        ? createPersonalityMotionController(root, {
+          windowRef: window,
+          documentRef: document,
+          compositionPack: activeAllMoodCompositionPack,
+          personalityPack: activePersonalityMotionPack,
+          baseController: controller,
+          motionMode: avatarMotionMode,
+          onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
+        }) || controller
+        : controller;
+      if (!decoratedController) {
         root.dataset.layeredState = 'fallback';
         root.dataset.layeredFallbackReason ||= 'controller-precondition';
         continue;
       }
-      root.__pennyLayeredMotionController = controller;
-      layeredMotionControllers.set(container, controller);
+      root.dataset.personalityMotion = personalityEnabled ? '1' : '0';
+      root.__pennyLayeredMotionController = decoratedController;
+      layeredMotionControllers.set(container, decoratedController);
     } catch (error) {
       root.dataset.layeredState = 'fallback';
       root.dataset.layeredFallbackReason = `controller-error:${error?.message || 'unknown'}`;
@@ -690,6 +724,14 @@ function renderSprite(mood, palette) {
     mood,
     motionMode: avatarMotionMode,
   });
+  const usePersonalityMotion = shouldUsePersonalityMotion({
+    windowRef: window,
+    documentRef: document,
+    compositionPack: activeAllMoodCompositionPack,
+    personalityPack: activePersonalityMotionPack,
+    mood,
+    motionMode: avatarMotionMode,
+  });
   const useAllMoodMouthVocabulary = useAudioAlignedVisemes || shouldUseAllMoodMouthVocabulary({
     windowRef: window,
     documentRef: document,
@@ -706,7 +748,7 @@ function renderSprite(mood, palette) {
     mood,
     motionMode: avatarMotionMode,
   });
-  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${useAudioAlignedVisemes ? 'audio-aligned-visemes' : useAllMoodMouthVocabulary ? 'mouth-vocabulary' : useAllMoodIdle ? 'idle' : useLayeredCore ? 'layered' : 'static'}`;
+  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${usePersonalityMotion ? 'personality-motion' : useAudioAlignedVisemes ? 'audio-aligned-visemes' : useAllMoodMouthVocabulary ? 'mouth-vocabulary' : useAllMoodIdle ? 'idle' : useLayeredCore ? 'layered' : 'static'}`;
   const hasMissingSprite = containers.some((container) => !container.querySelector('.penny-display'));
   if (spriteKey === _lastSpriteKey && !hasMissingSprite) return;
   const transitionGeneration = ++_spriteTransitionGeneration;
@@ -729,7 +771,7 @@ function renderSprite(mood, palette) {
       container.innerHTML = htmlForContainer(container);
       if ((useAllMoodIdle || useAllMoodMouthVocabulary) && container === els.coreFace) {
         const root = container.querySelector('.penny-registered-layered');
-        if (root) { root.dataset.compositionMode = useAllMoodMouthVocabulary ? 'all-mood-mouth-vocabulary' : 'all-mood-idle'; root.dataset.compositionMood = mood; root.dataset.audioAlignedVisemes = useAudioAlignedVisemes ? '1' : '0'; }
+        if (root) { root.dataset.compositionMode = useAllMoodMouthVocabulary ? 'all-mood-mouth-vocabulary' : 'all-mood-idle'; root.dataset.compositionMood = mood; root.dataset.audioAlignedVisemes = useAudioAlignedVisemes ? '1' : '0'; root.dataset.personalityMotion = usePersonalityMotion ? '1' : '0'; }
       }
       container.style.transition = '';
       container.style.opacity = '1';
@@ -759,7 +801,7 @@ function renderSprite(mood, palette) {
       container.innerHTML = htmlForContainer(container);
       if ((useAllMoodIdle || useAllMoodMouthVocabulary) && container === els.coreFace) {
         const root = container.querySelector('.penny-registered-layered');
-        if (root) { root.dataset.compositionMode = useAllMoodMouthVocabulary ? 'all-mood-mouth-vocabulary' : 'all-mood-idle'; root.dataset.compositionMood = mood; root.dataset.audioAlignedVisemes = useAudioAlignedVisemes ? '1' : '0'; }
+        if (root) { root.dataset.compositionMode = useAllMoodMouthVocabulary ? 'all-mood-mouth-vocabulary' : 'all-mood-idle'; root.dataset.compositionMood = mood; root.dataset.audioAlignedVisemes = useAudioAlignedVisemes ? '1' : '0'; root.dataset.personalityMotion = usePersonalityMotion ? '1' : '0'; }
       }
     }
     applyCompanionArtFallbacks(containers);
@@ -1955,6 +1997,7 @@ async function initializeExpressionPack() {
     await loadAllMoodIdlePackIfEnabled();
     await loadAllMoodMouthVocabularyPackIfEnabled();
     await loadAudioAlignedVisemePackIfEnabled();
+    await loadPersonalityMotionPackIfEnabled();
     _lastSpriteKey = '';
     _lastRenderedMood = '';
     _lastPresentationProfile = null;

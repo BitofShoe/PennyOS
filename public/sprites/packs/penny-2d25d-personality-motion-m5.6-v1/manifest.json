@@ -1,0 +1,49 @@
+{
+  "id": "penny-registered-layered-personality-motion-m5.6-v1",
+  "schemaVersion": 1,
+  "defaultEnabled": false,
+  "desktopVessel": "D",
+  "featureParam": "pennyPersonalityMotion",
+  "compositionPack": {
+    "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
+    "manifest": "/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json",
+    "assetRoot": "/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/"
+  },
+  "sources": {
+    "gateA11": { "sha256": "708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217" },
+    "eightMoodV14": { "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7" }
+  },
+  "motion": {
+    "accentMinMs": 3200,
+    "accentMaxMs": 5200,
+    "accentHoldMs": 420,
+    "winkMinMs": 4800,
+    "winkMaxMs": 7200,
+    "winkHoldMs": 180,
+    "glanceMinMs": 4200,
+    "glanceMaxMs": 6800,
+    "glanceHoldMs": 760,
+    "speechBeatMinGapMs": 360,
+    "speechBeatHoldMs": 130,
+    "maxSpeechBeatsPerGeneration": 10,
+    "eventLimit": 128,
+    "sampleLimit": 320
+  },
+  "moodPolicy": {
+    "calm": { "brows": null, "blush": null, "sparkle": null, "wink": null, "glance": "none", "speechAccent": "none" },
+    "happy": { "brows": "brows_warm", "blush": "blush_happy", "sparkle": null, "wink": null, "glance": "none", "speechAccent": "brows" },
+    "excited": { "brows": "brows_excited", "blush": "blush_excited", "sparkle": "eye_sparkle_excited", "wink": null, "glance": "none", "speechAccent": "sparkle" },
+    "thinking": { "brows": "brows_thinking", "blush": null, "sparkle": null, "wink": null, "glance": "left", "speechAccent": "brows" },
+    "surprised": { "brows": "brows_surprised", "blush": null, "sparkle": "eye_sparkle_surprised", "wink": null, "glance": "none", "speechAccent": "sparkle" },
+    "flirty": { "brows": "brows_flirty", "blush": "blush_flirty", "sparkle": null, "wink": "wink_flirty", "glance": "right", "speechAccent": "brows" },
+    "smug": { "brows": "brows_smug", "blush": null, "sparkle": null, "wink": null, "glance": "right", "speechAccent": "brows" },
+    "annoyed": { "brows": "brows_annoyed", "blush": null, "sparkle": null, "wink": null, "glance": "right", "speechAccent": "brows" }
+  },
+  "scope": {
+    "tier": "M5.6",
+    "defaultOff": true,
+    "existingControlsOnly": true,
+    "speakingMouthPriority": true,
+    "explicitlyExcluded": ["whole-avatar-rotation", "large-translation", "scale-pulse", "mesh-deformation", "random-accent-spam", "new-art", "personality-chat", "default-on", "mobile", "packaged-promotion"]
+  }
+}
