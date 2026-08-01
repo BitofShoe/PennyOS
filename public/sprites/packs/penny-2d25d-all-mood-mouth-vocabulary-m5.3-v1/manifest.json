@@ -10,12 +10,16 @@
   "idlePack": { "id": "penny-registered-layered-all-mood-idle-m5.2-v1" },
   "sources": {
     "gateA11": { "sha256": "708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217" },
-    "eightMoodV14": { "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7" }
+    "eightMoodV14": { "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7" },
+    "expressionSheet3dPreproductionV11": {
+      "file": "PENNY_EIGHT_MOOD_EXPRESSION_SHEET.png",
+      "sha256": "b7aa79c032eb911b1074c4faa2766d2aae2405eebc2c6d20a271e115282f7fb9"
+    }
   },
   "poses": [
     { "id": "closed", "src": "controls/face/mouth_closed.png", "bytes": 8104, "sha256": "8fc1faf68639d335b74f39901e50aa40209eaf2b82912e40e1af8145d0b5faef", "sourceControl": "mouth_closed", "role": "closure" },
     { "id": "narrow", "src": "controls/face/mouth_small.png", "bytes": 8242, "sha256": "1650a90e96d8bf2080f6b48db86c44a0c29b30bd1dbb0de5756213baa1afc332", "sourceControl": "mouth_small", "role": "narrow" },
-    { "id": "open", "src": "controls/face/mouth_wide.png", "bytes": 9596, "sha256": "d0d84cbf40df6d61bd62310e7bb46cbe9d78cebedcdd693f36064419b398072d", "sourceControl": "mouth_wide", "role": "open" },
+    { "id": "open", "src": "controls/face/mouth_open_fangs.png", "bytes": 9895, "sha256": "de0973727830f6e14e176402fdc86158dfb99c412052f754bac18a387943dc2e", "sourceControl": "mouth_open_fangs", "role": "open" },
     { "id": "round", "src": "controls/mood/mouth_surprised.png", "bytes": 9392, "sha256": "838597c8fa0b0f2e6c1df5e5d4c61f06b00d9863197fbc76bc668cf6c34efbce", "sourceControl": "mouth_surprised", "role": "round" }
   ],
   "moodPolicy": {

@@ -54,6 +54,8 @@ test('M5.3 mouth vocabulary is receipted, hidden, and preserves every mood-speci
   const composition = compositionApi.normalizeAllMoodCompositionPack(values.composition);
   const idle = idleApi.normalizeAllMoodIdlePack(values.idle, composition);
   const mouth = mouthApi.normalizeAllMoodMouthVocabularyPack(values.mouth, composition, idle);
+  assert.equal(mouth.poses.open.sourceControl, 'mouth_open_fangs');
+  assert.match(mouth.poses.open.src, /mouth_open_fangs\.png$/);
   assert.equal(mouth.moodPolicy.smug.restSource, 'mouth_smug');
   assert.equal(mouth.moodPolicy.flirty.restSource, 'mouth_flirty');
   assert.equal(mouth.moodPolicy.annoyed.restSource, 'mouth_annoyed');
