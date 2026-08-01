@@ -19,9 +19,11 @@ const EXPECTED_ASSETS = Object.freeze([
   ['gaze-center', 'gaze-control', 'controls/gaze_center.png', 41686, '4561b846e0cd127369efb2cbae66310c203c3f03075ccbd350c8396a8c9df870'],
   ['gaze-left', 'gaze-control', 'controls/gaze_left.png', 37778, '177b9f563b0b249832c6751524a949ea5e92f8650ba500443949a31d8e1af7d4'],
   ['gaze-right', 'gaze-control', 'controls/gaze_right.png', 37579, '4d623cc772deddac33a25e9b645627ce51684d1686798ebda9554cdb8ece4d6c'],
+  ['mouth-small', 'amplitude-mouth-control', 'controls/mouth_small.png', 8242, '1650a90e96d8bf2080f6b48db86c44a0c29b30bd1dbb0de5756213baa1afc332'],
+  ['mouth-wide', 'amplitude-mouth-control', 'controls/mouth_wide.png', 9596, 'd0d84cbf40df6d61bd62310e7bb46cbe9d78cebedcdd693f36064419b398072d'],
 ]);
 const EXPECTED_ORDER = Object.freeze([
-  'back-hair', 'torso', 'head-face', 'calm-overlay', 'eyes', 'gaze', 'neck-headphones-choker', 'front-hair',
+  'back-hair', 'torso', 'head-face', 'calm-overlay', 'eyes', 'gaze', 'mouth-small', 'mouth-wide', 'neck-headphones-choker', 'front-hair',
 ]);
 
 function fail(message) { throw new Error(message); }
@@ -69,8 +71,21 @@ function checkMotionPack({ packRoot = DEFAULT_PACK_ROOT } = {}) {
   assert(manifest.fallback?.legacy === '/sprites/decor/chibi-avatar-calm.png', 'Legacy fallback differs');
   assert(JSON.stringify(manifest.layerOrder) === JSON.stringify(EXPECTED_ORDER), 'Layer order differs');
   assert(manifest.scope?.approvedMood === 'calm', 'Only calm may use the layered motion path');
-  for (const excluded of ['mouth-animation', 'lip-sync', 'eight-mood-face-policy', 'mesh-deformation', 'webcam-tracking']) {
+  for (const excluded of ['phoneme-lip-sync', 'unapproved-eight-mood-face-art', 'mesh-deformation', 'webcam-tracking']) {
     assert(manifest.scope?.explicitlyExcluded?.includes(excluded), `Scope exclusion missing: ${excluded}`);
+  }
+  assert(manifest.motion?.mouth?.closedMaxRms === 0.08, 'Mouth closed threshold differs');
+  assert(manifest.motion?.mouth?.smallMaxRms === 0.34, 'Mouth small threshold differs');
+  assert(manifest.motion?.mouth?.debounceMs === 60, 'Mouth debounce differs');
+  const publicMoods = ['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed'];
+  assert(Object.keys(manifest.moodPolicy || {}).length === publicMoods.length, 'Mood policy key count differs');
+  for (const mood of publicMoods) {
+    const policy = manifest.moodPolicy?.[mood];
+    const isCalm = mood === 'calm';
+    assert(!!policy, `Mood policy missing: ${mood}`);
+    assert(policy?.renderer === (isCalm ? 'registered-layered' : 'registered-composite'), `Mood renderer policy differs: ${mood}`);
+    assert(policy?.blink === isCalm && policy?.gaze === isCalm && policy?.mouth === isCalm, `Mood control policy differs: ${mood}`);
+    assert(policy?.timingProfile === (isCalm ? 'calm' : 'static'), `Mood timing policy differs: ${mood}`);
   }
 
   const byId = new Map((Array.isArray(manifest.assets) ? manifest.assets : []).map((asset) => [asset?.id, asset]));
@@ -99,7 +114,7 @@ function checkMotionPack({ packRoot = DEFAULT_PACK_ROOT } = {}) {
   assert(actualFiles.length === expectedFiles.size, `Unexpected motion pack file count: ${actualFiles.length}`);
   for (const file of actualFiles) assert(expectedFiles.has(file), `Unexpected motion pack file: ${file}`);
   const totalBytes = Object.values(receipts).reduce((sum, receipt) => sum + receipt.bytes, 0);
-  assert(totalBytes === 1238802, `Unexpected motion asset byte total: ${totalBytes}`);
+  assert(totalBytes === 1256640, `Unexpected motion asset byte total: ${totalBytes}`);
   if (errors.length) fail(errors.map((error) => `- ${error}`).join('\n'));
   return { ok: true, packRoot, assetCount: EXPECTED_ASSETS.length, totalBytes, receipts };
 }

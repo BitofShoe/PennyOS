@@ -1,7 +1,8 @@
 /**
  * Narrow, opt-in registered-layer motion for the approved calm Penny asset.
  * This module never creates art or expands the face-control policy beyond the
- * Gate A.1.1 blink and gaze controls declared in its typed motion manifest.
+ * Gate A.1.1 blink, gaze, and amplitude-mouth controls declared in its typed
+ * motion manifest. It never interprets text cadence as lip sync.
  */
 
 export const REGISTERED_LAYERED_MOTION_PACK_URL = '/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json';
@@ -9,6 +10,11 @@ export const REGISTERED_LAYERED_MOTION_PACK_ID = 'penny-registered-layered-motio
 export const REGISTERED_LAYERED_FEATURE_PARAM = 'pennyLayeredMotion';
 export const REGISTERED_LAYERED_DIAGNOSTICS_PARAM = 'pennyMotionDiagnostics';
 export const REGISTERED_LAYERED_RENDER_MODE = 'registered-layered';
+export const REGISTERED_LAYERED_MOTION_STORAGE_KEY = 'penny:avatar-motion-mode';
+export const REGISTERED_LAYERED_MOTION_MODES = Object.freeze(['off', 'subtle', 'full']);
+export const REGISTERED_LAYERED_PUBLIC_MOODS = Object.freeze([
+  'calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed',
+]);
 
 const REQUIRED_ASSET_IDS = Object.freeze([
   'back-hair',
@@ -21,6 +27,8 @@ const REQUIRED_ASSET_IDS = Object.freeze([
   'gaze-center',
   'gaze-left',
   'gaze-right',
+  'mouth-small',
+  'mouth-wide',
   'neck-headphones-choker',
   'front-hair',
 ]);
@@ -31,6 +39,8 @@ const REQUIRED_LAYER_ORDER = Object.freeze([
   'calm-overlay',
   'eyes',
   'gaze',
+  'mouth-small',
+  'mouth-wide',
   'neck-headphones-choker',
   'front-hair',
 ]);
@@ -77,13 +87,66 @@ export function isRegisteredLayeredDesktopVessel({ windowRef = globalThis.window
   return vessel === 'D' && desktop;
 }
 
-export function shouldUseRegisteredLayeredMotion({ windowRef = globalThis.window, documentRef = globalThis.document, motionPack = null, mood = '' } = {}) {
+export function normalizeRegisteredLayeredMotionMode(value, fallback = 'full') {
+  return REGISTERED_LAYERED_MOTION_MODES.includes(value) ? value : fallback;
+}
+
+export function readRegisteredLayeredMotionMode(storageRef = globalThis.localStorage) {
+  try {
+    return normalizeRegisteredLayeredMotionMode(storageRef?.getItem?.(REGISTERED_LAYERED_MOTION_STORAGE_KEY));
+  } catch {
+    return 'full';
+  }
+}
+
+export function writeRegisteredLayeredMotionMode(value, storageRef = globalThis.localStorage) {
+  const mode = normalizeRegisteredLayeredMotionMode(value);
+  try { storageRef?.setItem?.(REGISTERED_LAYERED_MOTION_STORAGE_KEY, mode); } catch {}
+  return mode;
+}
+
+export function getRegisteredLayeredMoodPolicy(motionPack, mood = '') {
+  return motionPack?.moodPolicy?.[mood] || null;
+}
+
+export function shouldUseRegisteredLayeredMotion({ windowRef = globalThis.window, documentRef = globalThis.document, motionPack = null, mood = '', motionMode = 'full' } = {}) {
+  const policy = getRegisteredLayeredMoodPolicy(motionPack, mood);
   return Boolean(
     motionPack
-      && mood === 'calm'
+      && normalizeRegisteredLayeredMotionMode(motionMode) !== 'off'
+      && policy?.renderer === REGISTERED_LAYERED_RENDER_MODE
       && isRegisteredLayeredFeatureEnabled(windowRef)
       && isRegisteredLayeredDesktopVessel({ windowRef, documentRef }),
   );
+}
+
+function normalizeRegisteredLayeredMoodPolicy(value) {
+  if (!value || typeof value !== 'object') throw new Error('Motion mood policy must be an object');
+  const policy = {};
+  for (const mood of REGISTERED_LAYERED_PUBLIC_MOODS) {
+    const entry = value[mood];
+    if (!entry || typeof entry !== 'object') throw new Error(`Missing motion mood policy: ${mood}`);
+    const isCalm = mood === 'calm';
+    const expectedRenderer = isCalm ? REGISTERED_LAYERED_RENDER_MODE : 'registered-composite';
+    if (entry.renderer !== expectedRenderer
+      || entry.blink !== isCalm
+      || entry.gaze !== isCalm
+      || entry.mouth !== isCalm
+      || normalizeString(entry.timingProfile) !== (isCalm ? 'calm' : 'static')) {
+      throw new Error(`Unsafe motion mood policy: ${mood}`);
+    }
+    policy[mood] = Object.freeze({
+      renderer: expectedRenderer,
+      blink: isCalm,
+      gaze: isCalm,
+      mouth: isCalm,
+      timingProfile: isCalm ? 'calm' : 'static',
+    });
+  }
+  if (Object.keys(value).some((mood) => !REGISTERED_LAYERED_PUBLIC_MOODS.includes(mood))) {
+    throw new Error('Unexpected motion mood policy key');
+  }
+  return Object.freeze(policy);
 }
 
 export function normalizeRegisteredLayeredMotionPack(value) {
@@ -153,11 +216,19 @@ export function normalizeRegisteredLayeredMotionPack(value) {
       holdMinMs: finiteWithin(motion.gaze?.holdMinMs, 700, 1800, 700),
       holdMaxMs: finiteWithin(motion.gaze?.holdMaxMs, 700, 1800, 1800),
     }),
+    mouth: Object.freeze({
+      closedMaxRms: finiteWithin(motion.mouth?.closedMaxRms, 0.07, 0.09, 0.08),
+      smallMaxRms: finiteWithin(motion.mouth?.smallMaxRms, 0.33, 0.35, 0.34),
+      debounceMs: finiteWithin(motion.mouth?.debounceMs, 45, 70, 60),
+    }),
   });
-  if (normalizedMotion.blink.intervalMinMs > normalizedMotion.blink.intervalMaxMs || normalizedMotion.gaze.holdMinMs > normalizedMotion.gaze.holdMaxMs) {
+  if (normalizedMotion.blink.intervalMinMs > normalizedMotion.blink.intervalMaxMs
+    || normalizedMotion.gaze.holdMinMs > normalizedMotion.gaze.holdMaxMs
+    || normalizedMotion.mouth.closedMaxRms >= normalizedMotion.mouth.smallMaxRms) {
     throw new Error('Motion timing bounds are inverted');
   }
   if (value.scope?.approvedMood !== 'calm' || !Array.isArray(value.scope?.explicitlyExcluded)) throw new Error('Motion scope receipt differs');
+  const moodPolicy = normalizeRegisteredLayeredMoodPolicy(value.moodPolicy);
 
   return Object.freeze({
     normalized: true,
@@ -167,6 +238,7 @@ export function normalizeRegisteredLayeredMotionPack(value) {
     assets: Object.freeze(assets),
     layerOrder: Object.freeze([...value.layerOrder]),
     motion: normalizedMotion,
+    moodPolicy,
   });
 }
 
@@ -205,6 +277,7 @@ export function createRegisteredLayeredMotionController(root, {
   windowRef = globalThis.window,
   documentRef = globalThis.document,
   motionPack,
+  motionMode = 'full',
   randomFn = Math.random,
   onFallback = null,
 } = {}) {
@@ -212,11 +285,17 @@ export function createRegisteredLayeredMotionController(root, {
   const pack = motionPack?.normalized === true
     ? motionPack
     : normalizeRegisteredLayeredMotionPack(motionPack);
+  const normalizedMode = normalizeRegisteredLayeredMotionMode(motionMode);
+  const motionScale = normalizedMode === 'subtle' ? 0.5 : 1;
+  const allowAutonomousGaze = normalizedMode === 'full';
+  const calmPolicy = getRegisteredLayeredMoodPolicy(pack, 'calm');
   const nodes = {
     backHair: root.querySelector('[data-motion-asset="back-hair"]'),
     torso: root.querySelector('[data-motion-asset="torso"]'),
     eyes: root.querySelector('[data-motion-slot="eyes"]'),
     gaze: root.querySelector('[data-motion-slot="gaze"]'),
+    mouthSmall: root.querySelector('[data-motion-slot="mouth-small"]'),
+    mouthWide: root.querySelector('[data-motion-slot="mouth-wide"]'),
   };
   const imageNodes = Array.from(root.querySelectorAll('img[data-motion-asset]'));
   if (imageNodes.length !== pack.layerOrder.length || Object.values(nodes).some((node) => !node)) {
@@ -238,12 +317,18 @@ export function createRegisteredLayeredMotionController(root, {
     nextGazeAt: null,
     gazeUntil: null,
     gazeState: 'center',
+    mouthState: 'rest',
+    mouthCandidate: 'rest',
+    mouthCandidateAt: null,
+    mouthEnergy: 0,
     failed: false,
     events: [],
     samples: [],
   };
   root.dataset.layeredState = 'loading';
   root.dataset.layeredReady = '0';
+  root.dataset.motionMode = normalizedMode;
+  root.dataset.motionPolicy = calmPolicy?.timingProfile || 'static';
 
   const report = (type, detail = {}) => boundedPush(state.events, { atMs: Math.round(nowMs(windowRef)), type, ...detail });
   const randomBetween = (min, max) => min + ((typeof randomFn === 'function' ? randomFn() : Math.random()) * (max - min));
@@ -263,6 +348,22 @@ export function createRegisteredLayeredMotionController(root, {
     state.gazeState = next;
     report('gaze-state', { state: next, x, y });
   };
+  const setMouthState = (next, { force = false } = {}) => {
+    const stateName = next === 'small' || next === 'wide' ? next : 'rest';
+    if (!force && state.mouthState === stateName) return;
+    nodes.mouthSmall.style.opacity = stateName === 'small' ? '1' : '0';
+    nodes.mouthWide.style.opacity = stateName === 'wide' ? '1' : '0';
+    nodes.mouthSmall.setAttribute?.('aria-hidden', stateName === 'small' ? 'false' : 'true');
+    nodes.mouthWide.setAttribute?.('aria-hidden', stateName === 'wide' ? 'false' : 'true');
+    state.mouthState = stateName;
+    report('mouth-state', { state: stateName, energy: Number(state.mouthEnergy.toFixed(3)) });
+  };
+  const resetMouth = ({ force = false } = {}) => {
+    state.mouthCandidate = 'rest';
+    state.mouthCandidateAt = null;
+    state.mouthEnergy = 0;
+    setMouthState('rest', { force });
+  };
   const resetFace = () => {
     state.blinkStartedAt = null;
     setEyeState('open');
@@ -272,6 +373,7 @@ export function createRegisteredLayeredMotionController(root, {
     state.nextBlinkAt = time + randomBetween(pack.motion.blink.intervalMinMs, pack.motion.blink.intervalMaxMs);
   };
   const scheduleGaze = (time) => {
+    if (!allowAutonomousGaze) return;
     state.nextGazeAt = time + randomBetween(4200, 7200);
   };
   const stop = () => {
@@ -298,6 +400,7 @@ export function createRegisteredLayeredMotionController(root, {
         hairY: Number(hairY.toFixed(3)),
         eye: state.blinkPhase,
         gaze: state.gazeState,
+        mouth: state.mouthState,
       }, 240);
     }
   };
@@ -327,6 +430,7 @@ export function createRegisteredLayeredMotionController(root, {
       report('blink-start');
       return;
     }
+    if (!allowAutonomousGaze) return;
     if (state.gazeUntil !== null && time >= state.gazeUntil) {
       state.gazeUntil = null;
       setGaze('center', 0, 0);
@@ -349,9 +453,9 @@ export function createRegisteredLayeredMotionController(root, {
     const elapsed = time - state.startedAt;
     const phase = (elapsed / pack.motion.breath.periodMs) * (Math.PI * 2);
     const hairPhase = ((elapsed - pack.motion.rearHair.lagMs) / pack.motion.breath.periodMs) * (Math.PI * 2);
-    const torsoY = Math.sin(phase) * pack.motion.breath.amplitudeYCssPx;
-    const hairX = Math.sin(hairPhase) * pack.motion.rearHair.amplitudeXCssPx;
-    const hairY = Math.sin(hairPhase) * pack.motion.rearHair.amplitudeYCssPx;
+    const torsoY = Math.sin(phase) * pack.motion.breath.amplitudeYCssPx * motionScale;
+    const hairX = Math.sin(hairPhase) * pack.motion.rearHair.amplitudeXCssPx * motionScale;
+    const hairY = Math.sin(hairPhase) * pack.motion.rearHair.amplitudeYCssPx * motionScale;
     nodes.torso.style.transform = `translate3d(0, ${torsoY.toFixed(3)}px, 0)`;
     nodes.backHair.style.transform = `translate3d(${hairX.toFixed(3)}px, ${hairY.toFixed(3)}px, 0)`;
     updateFace(time);
@@ -362,7 +466,8 @@ export function createRegisteredLayeredMotionController(root, {
     if (!state.alive || state.failed || !state.ready || state.running || isReducedMotion(windowRef) || documentRef?.visibilityState === 'hidden') return false;
     state.running = true;
     if (state.nextBlinkAt === null) scheduleBlink(nowMs(windowRef));
-    if (state.nextGazeAt === null) scheduleGaze(nowMs(windowRef));
+    if (allowAutonomousGaze && state.nextGazeAt === null) scheduleGaze(nowMs(windowRef));
+    if (!allowAutonomousGaze) setGaze('center', 0, 0);
     state.rafId = raf(windowRef, frame);
     report('start');
     return true;
@@ -415,7 +520,36 @@ export function createRegisteredLayeredMotionController(root, {
       if (!state.alive) return;
       state.alive = false;
       stop();
+      resetMouth({ force: true });
       documentRef?.removeEventListener?.('visibilitychange', onVisibilityChange);
+    },
+    setVoicePlayback(event = {}) {
+      if (!state.alive || state.failed || !calmPolicy?.mouth || isReducedMotion(windowRef)) {
+        resetMouth();
+        return 'rest';
+      }
+      const type = normalizeString(event?.type).toLowerCase();
+      if (type !== 'energy') {
+        resetMouth();
+        return 'rest';
+      }
+      const energy = Math.max(0, Math.min(1, Number(event.energy) || 0));
+      state.mouthEnergy = energy;
+      const next = energy >= pack.motion.mouth.smallMaxRms
+        ? 'wide'
+        : energy >= pack.motion.mouth.closedMaxRms
+          ? 'small'
+          : 'rest';
+      const time = nowMs(windowRef);
+      if (state.mouthCandidate !== next) {
+        state.mouthCandidate = next;
+        state.mouthCandidateAt = time;
+        return state.mouthState;
+      }
+      if (state.mouthState !== next && time - (state.mouthCandidateAt ?? time) >= pack.motion.mouth.debounceMs) {
+        setMouthState(next);
+      }
+      return state.mouthState;
     },
     getDiagnostics() {
       return {
@@ -426,6 +560,7 @@ export function createRegisteredLayeredMotionController(root, {
         events: [...state.events],
         samples: [...state.samples],
         nodeCount: imageNodes.length,
+        mouth: { state: state.mouthState, energy: state.mouthEnergy, mode: normalizedMode },
       };
     },
   });

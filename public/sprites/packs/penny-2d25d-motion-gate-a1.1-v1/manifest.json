@@ -28,6 +28,8 @@
     "calm-overlay",
     "eyes",
     "gaze",
+    "mouth-small",
+    "mouth-wide",
     "neck-headphones-choker",
     "front-hair"
   ],
@@ -43,16 +45,29 @@
     { "id": "eyes-closed", "role": "blink-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/eyes_closed.png", "bytes": 30076, "sha256": "fa6591b96acbeacc4d2ea38240e620487f1e363391664cdb459b464f302cd537" },
     { "id": "gaze-center", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_center.png", "bytes": 41686, "sha256": "4561b846e0cd127369efb2cbae66310c203c3f03075ccbd350c8396a8c9df870" },
     { "id": "gaze-left", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_left.png", "bytes": 37778, "sha256": "177b9f563b0b249832c6751524a949ea5e92f8650ba500443949a31d8e1af7d4" },
-    { "id": "gaze-right", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_right.png", "bytes": 37579, "sha256": "4d623cc772deddac33a25e9b645627ce51684d1686798ebda9554cdb8ece4d6c" }
+    { "id": "gaze-right", "role": "gaze-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/gaze_right.png", "bytes": 37579, "sha256": "4d623cc772deddac33a25e9b645627ce51684d1686798ebda9554cdb8ece4d6c" },
+    { "id": "mouth-small", "role": "amplitude-mouth-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/mouth_small.png", "bytes": 8242, "sha256": "1650a90e96d8bf2080f6b48db86c44a0c29b30bd1dbb0de5756213baa1afc332" },
+    { "id": "mouth-wide", "role": "amplitude-mouth-control", "src": "/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/controls/mouth_wide.png", "bytes": 9596, "sha256": "d0d84cbf40df6d61bd62310e7bb46cbe9d78cebedcdd693f36064419b398072d" }
   ],
   "motion": {
     "breath": { "periodMs": 4000, "amplitudeYCssPx": 2 },
     "rearHair": { "amplitudeXCssPx": 2, "amplitudeYCssPx": 1, "lagMs": 100 },
     "blink": { "intervalMinMs": 3800, "intervalMaxMs": 7200, "halfCloseMs": 65, "closedMs": 75, "halfOpenMs": 75, "openSettleMs": 65 },
-    "gaze": { "offsetXCssPx": 4, "offsetYCssPx": 1, "transitionMs": 200, "holdMinMs": 700, "holdMaxMs": 1800 }
+    "gaze": { "offsetXCssPx": 4, "offsetYCssPx": 1, "transitionMs": 200, "holdMinMs": 700, "holdMaxMs": 1800 },
+    "mouth": { "closedMaxRms": 0.08, "smallMaxRms": 0.34, "debounceMs": 60 }
+  },
+  "moodPolicy": {
+    "calm": { "renderer": "registered-layered", "blink": true, "gaze": true, "mouth": true, "timingProfile": "calm" },
+    "happy": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" },
+    "excited": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" },
+    "thinking": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" },
+    "surprised": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" },
+    "flirty": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" },
+    "smug": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" },
+    "annoyed": { "renderer": "registered-composite", "blink": false, "gaze": false, "mouth": false, "timingProfile": "static" }
   },
   "scope": {
     "approvedMood": "calm",
-    "explicitlyExcluded": ["mouth-animation", "lip-sync", "eight-mood-face-policy", "mesh-deformation", "webcam-tracking"]
+    "explicitlyExcluded": ["phoneme-lip-sync", "unapproved-eight-mood-face-art", "mesh-deformation", "webcam-tracking"]
   }
 }

@@ -181,7 +181,7 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(targets.includes('public/js/penny-runtime-voice.mjs'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-v1.4/manifest.json'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json'));
-  assert.equal(targets.filter((target) => target.startsWith('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/')).length, 13);
+  assert.equal(targets.filter((target) => target.startsWith('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/')).length, 15);
   assert.ok(!targets.some((target) => target.startsWith('public/sprites/packs/penny-2d25d-v1.2/')));
   assert.ok(targets.includes('lib/penny-runtime-voice.js'));
   assert.ok(targets.includes('data/penny-memory.seed.json'));

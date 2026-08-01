@@ -1,5 +1,5 @@
 /*
- * Browser-only proof for Animation Roadmap Slices 1-3.
+ * Browser-only proof for Animation Roadmap Slices 1-6.
  * Serves public/ with deterministic API stubs, never starts Penny's server,
  * and never performs model discovery or lifecycle operations.
  */
@@ -11,7 +11,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_ROOT = path.join(ROOT, 'public');
 const PLAYWRIGHT_PATH = path.join(ROOT, '.qa-pw', 'node_modules', 'playwright');
-const DEFAULT_OUT = path.join(ROOT, 'output', 'agent-runs', '2026-07-31-penny-animation-slices-1-3', 'motion-browser');
+const DEFAULT_OUT = path.join(ROOT, 'output', 'agent-runs', '2026-08-01-2026-08-01-penny-animation-slices-4-6', 'motion-browser');
 
 function parseArg(name, fallback = '') {
   const index = process.argv.indexOf(name);
@@ -39,6 +39,36 @@ function writeJson(res, value, status = 200) {
   res.end(body);
 }
 
+function writeBinary(res, body, contentType = 'application/octet-stream', status = 200) {
+  res.writeHead(status, { 'Content-Type': contentType, 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function createSyntheticVoiceWav() {
+  const sampleRate = 16000;
+  const segments = [
+    [180, 0], [260, 0.18], [280, 0.62], [180, 0],
+  ];
+  const sampleCount = segments.reduce((total, [durationMs]) => total + Math.round(sampleRate * durationMs / 1000), 0);
+  const wav = Buffer.alloc(44 + sampleCount * 2);
+  wav.write('RIFF', 0, 'ascii'); wav.writeUInt32LE(36 + sampleCount * 2, 4); wav.write('WAVE', 8, 'ascii');
+  wav.write('fmt ', 12, 'ascii'); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24); wav.writeUInt32LE(sampleRate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write('data', 36, 'ascii'); wav.writeUInt32LE(sampleCount * 2, 40);
+  let offset = 44;
+  let phase = 0;
+  for (const [durationMs, amplitude] of segments) {
+    const count = Math.round(sampleRate * durationMs / 1000);
+    for (let index = 0; index < count; index += 1) {
+      const sample = Math.round(Math.sin(phase) * amplitude * 32767);
+      wav.writeInt16LE(sample, offset); offset += 2; phase += (2 * Math.PI * 220) / sampleRate;
+    }
+  }
+  return wav;
+}
+
+const SYNTHETIC_VOICE_WAV = createSyntheticVoiceWav();
+
 function apiPayload(pathname) {
   const memory = { memories: [], userName: '', voiceOn: false, brainMode: 'local', lmStudioThread: null, sessionId: 'penny-avatar-motion-qa' };
   if (pathname === '/api/penny/status') return { reachable: true, shadowEnabled: false, provider: 'local', lmStudio: { reachable: true, models: [], loadedModels: [], configuredChatModel: '', configuredToolModel: '' } };
@@ -54,6 +84,7 @@ function apiPayload(pathname) {
 async function createStaticQaServer() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
+    if (url.pathname === '/api/penny/voice/speech' && req.method === 'POST') return writeBinary(res, SYNTHETIC_VOICE_WAV, 'audio/wav');
     if (url.pathname.startsWith('/api/penny/')) return writeJson(res, apiPayload(url.pathname));
     let relative = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
     try { relative = decodeURIComponent(relative); } catch { res.writeHead(400).end('Bad path'); return; }
@@ -83,7 +114,7 @@ function storageSnapshot() {
 }
 
 async function createQaPage(browser, {
-  viewport = { width: 1280, height: 860 }, reducedMotion = 'no-preference', colorScheme = 'dark', recordVideo = false, randomValue = null,
+  viewport = { width: 1280, height: 860 }, reducedMotion = 'no-preference', colorScheme = 'dark', recordVideo = false, randomValue = null, motionMode = 'full', disableWebAudio = false,
 } = {}) {
   const context = await browser.newContext({
     viewport,
@@ -92,6 +123,13 @@ async function createQaPage(browser, {
     recordVideo: recordVideo ? { dir: VIDEO_ROOT, size: viewport } : undefined,
   });
   await context.addInitScript((snapshot) => window.localStorage.setItem('penny:v3', JSON.stringify(snapshot)), storageSnapshot());
+  await context.addInitScript((mode) => window.localStorage.setItem('penny:avatar-motion-mode', mode), motionMode);
+  if (disableWebAudio) {
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'AudioContext', { configurable: true, value: undefined });
+      Object.defineProperty(window, 'webkitAudioContext', { configurable: true, value: undefined });
+    });
+  }
   if (Number.isFinite(randomValue)) {
     await context.addInitScript((value) => { Math.random = () => value; }, randomValue);
   }
@@ -136,6 +174,7 @@ async function runtimeState(page) {
     const controller = layered?.__pennyLayeredMotionController;
     return {
       vesselFit: document.documentElement.dataset.vesselFit || '',
+      avatarMotionMode: document.documentElement.dataset.avatarMotionMode || '',
       expressionReady: document.documentElement.dataset.expressionReady || '',
       coreMode: root?.dataset.expressionRenderMode || '',
       coreSrc: root?.querySelector('.penny-art')?.getAttribute('src') || '',
@@ -161,12 +200,13 @@ async function recompositionReceipt(page) {
     const root = document.querySelector('#coreFace .penny-registered-layered');
     const fallback = root?.querySelector('.penny-layered-fallback');
     const layers = Array.from(root?.querySelectorAll('img[data-motion-asset]') || []);
-    if (!fallback || layers.length !== 8) return { ok: false, reason: 'missing-layered-dom' };
+    const restLayers = layers.filter((image) => !image.dataset.motionSlot?.startsWith('mouth-'));
+    if (!fallback || layers.length !== 10 || restLayers.length !== 8) return { ok: false, reason: 'missing-layered-dom' };
     await Promise.all([...layers, fallback].map((img) => img.decode()));
     const canvas = document.createElement('canvas');
     canvas.width = 1024; canvas.height = 1024;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    for (const image of layers) ctx.drawImage(image, 0, 0, 1024, 1024);
+    for (const image of restLayers) ctx.drawImage(image, 0, 0, 1024, 1024);
     const layered = ctx.getImageData(0, 0, 1024, 1024).data;
     ctx.clearRect(0, 0, 1024, 1024);
     ctx.drawImage(fallback, 0, 0, 1024, 1024);
@@ -190,7 +230,8 @@ async function recompositionReceipt(page) {
       changedPixels,
       maxChannelDelta,
       meanAbsoluteChannelDelta: Number((totalChannelDelta / layered.length).toFixed(6)),
-      layerCount: layers.length,
+      layerCount: restLayers.length,
+      latentControlNodeCount: layers.length - restLayers.length,
     };
   });
 }
@@ -313,19 +354,126 @@ async function verifyBlinkPhaseMoodInterrupt(browser, baseUrl, phase, occurrence
   } finally { await qa.context.close(); }
 }
 
+async function verifySyntheticVoiceMouth(browser, baseUrl) {
+  const qa = await createQaPage(browser);
+  const paths = {
+    small: path.join(RAW_ROOT, 'voice-mouth-small.png'),
+    wide: path.join(RAW_ROOT, 'voice-mouth-wide.png'),
+    rest: path.join(RAW_ROOT, 'voice-mouth-rest.png'),
+  };
+  try {
+    await openApp(qa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(qa.page);
+    const started = await qa.page.evaluate(() => window.__pennyDebug.playVoiceFixture());
+    await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-registered-layered')?.__pennyLayeredMotionController?.getDiagnostics?.().mouth?.state === 'small', null, { timeout: 4000 });
+    await captureCore(qa.page, paths.small);
+    await qa.page.evaluate(() => window.__pennyDebug('flirty', 0));
+    await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-display')?.dataset.expressionRenderMode === 'registered-composite' && !document.querySelector('#coreFace .penny-registered-layered'), null, { timeout: 3500 });
+    const flirtyDuringSmall = await runtimeState(qa.page);
+    await qa.page.evaluate(() => { window.__pennyDebug.stopVoiceFixture(); window.__pennyDebug('calm', 0); });
+    await waitForLayeredReady(qa.page);
+
+    const wideRun = await qa.page.evaluate(() => window.__pennyDebug.playVoiceFixture());
+    await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-registered-layered')?.__pennyLayeredMotionController?.getDiagnostics?.().mouth?.state === 'wide', null, { timeout: 4000 });
+    await captureCore(qa.page, paths.wide);
+    await qa.page.evaluate(() => window.__pennyDebug('flirty', 0));
+    await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-display')?.dataset.expressionRenderMode === 'registered-composite' && !document.querySelector('#coreFace .penny-registered-layered'), null, { timeout: 3500 });
+    const flirtyDuringWide = await runtimeState(qa.page);
+    await qa.page.evaluate(() => { window.__pennyDebug.stopVoiceFixture(); window.__pennyDebug('calm', 0); });
+    await waitForLayeredReady(qa.page);
+
+    const completedRun = await qa.page.evaluate(() => window.__pennyDebug.playVoiceFixture());
+    await qa.page.waitForFunction(() => window.__pennyDebug.voicePlaybackDiagnostics.events.some((event) => event.type === 'ended'), null, { timeout: 5000 });
+    await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-registered-layered')?.__pennyLayeredMotionController?.getDiagnostics?.().mouth?.state === 'rest', null, { timeout: 2000 });
+    await captureCore(qa.page, paths.rest);
+    const replayed = await qa.page.evaluate(() => window.__pennyDebug.replayVoiceFixture());
+    await qa.page.waitForFunction(() => window.__pennyDebug.voicePlaybackDiagnostics.events.some((event) => event.type === 'energy'), null, { timeout: 4000 });
+    await qa.page.evaluate(() => window.__pennyDebug.stopVoiceFixture());
+    await qa.page.waitForFunction(() => window.__pennyDebug.voicePlaybackDiagnostics.events.some((event) => event.type === 'stop'), null, { timeout: 2000 });
+    const state = await runtimeState(qa.page);
+    return { started, wideRun, completedRun, replayed, flirtyDuringSmall, flirtyDuringWide, state, playback: await qa.page.evaluate(() => window.__pennyDebug.voicePlaybackDiagnostics), paths, consoleEvents: qa.consoleEvents, failedRequests: qa.failedRequests };
+  } finally { await qa.context.close(); }
+}
+
+async function verifyOrderedMoodPairs(browser, baseUrl) {
+  const qa = await createQaPage(browser);
+  const moods = ['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed'];
+  const pairs = [];
+  try {
+    await openApp(qa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(qa.page);
+    for (const from of moods) {
+      await qa.page.evaluate((mood) => window.__pennyDebug(mood, 0), from);
+      await qa.page.waitForFunction((mood) => {
+        const root = document.querySelector('#coreFace .penny-display');
+        return mood === 'calm'
+          ? root?.dataset.expressionRenderMode === 'registered-layered'
+          : root?.dataset.expressionRenderMode === 'registered-composite' && root?.querySelector('.penny-art')?.getAttribute('src')?.endsWith(`/composites/${mood}.png`);
+      }, from, { timeout: 3500 });
+      for (const to of moods) {
+        await qa.page.evaluate((mood) => window.__pennyDebug(mood, 0), to);
+        await qa.page.waitForFunction((mood) => {
+          const root = document.querySelector('#coreFace .penny-display');
+          return mood === 'calm'
+            ? root?.dataset.expressionRenderMode === 'registered-layered' && !!document.querySelector('#coreFace .penny-registered-layered')
+            : root?.dataset.expressionRenderMode === 'registered-composite'
+              && !document.querySelector('#coreFace .penny-registered-layered')
+              && root?.querySelectorAll('.penny-art').length === 1
+              && root?.querySelector('.penny-art')?.getAttribute('src')?.endsWith(`/composites/${mood}.png`);
+        }, to, { timeout: 3500 });
+        const state = await runtimeState(qa.page);
+        pairs.push({ from, to, coreMode: state.coreMode, coreLayered: state.coreLayered, coreArtCount: state.coreArtCount, coreSrc: state.coreSrc });
+      }
+    }
+    return { pairs, consoleEvents: qa.consoleEvents, failedRequests: qa.failedRequests };
+  } finally { await qa.context.close(); }
+}
+
+async function verifyMotionModeToggleDuringPlayback(browser, baseUrl) {
+  const qa = await createQaPage(browser);
+  try {
+    await openApp(qa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(qa.page);
+    const started = await qa.page.evaluate(() => window.__pennyDebug.playVoiceFixture());
+    await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-registered-layered')?.__pennyLayeredMotionController?.getDiagnostics?.().mouth?.state === 'small', null, { timeout: 4000 });
+    await qa.page.evaluate(() => window.__pennyDebug.setAvatarMotionMode('off'));
+    await qa.page.waitForFunction(() => document.documentElement.dataset.avatarMotionMode === 'off' && !document.querySelector('#coreFace .penny-registered-layered') && document.querySelector('#coreFace .penny-display')?.dataset.expressionRenderMode === 'registered-composite', null, { timeout: 3500 });
+    const offState = await runtimeState(qa.page);
+    await qa.page.evaluate(() => window.__pennyDebug.stopVoiceFixture());
+    await qa.page.evaluate(() => window.__pennyDebug.setAvatarMotionMode('subtle'));
+    await qa.page.waitForFunction(() => document.documentElement.dataset.avatarMotionMode === 'subtle' && !!document.querySelector('#coreFace .penny-registered-layered'), null, { timeout: 3500 });
+    const subtleState = await runtimeState(qa.page);
+    await qa.page.evaluate(() => window.__pennyDebug.setAvatarMotionMode('full'));
+    await qa.page.waitForFunction(() => document.documentElement.dataset.avatarMotionMode === 'full' && !!document.querySelector('#coreFace .penny-registered-layered'), null, { timeout: 3500 });
+    const fullState = await runtimeState(qa.page);
+    return { started, offState, subtleState, fullState, playback: await qa.page.evaluate(() => window.__pennyDebug.voicePlaybackDiagnostics), consoleEvents: qa.consoleEvents, failedRequests: qa.failedRequests };
+  } finally { await qa.context.close(); }
+}
+
+async function verifyWebAudioUnavailable(browser, baseUrl) {
+  const qa = await createQaPage(browser, { disableWebAudio: true });
+  try {
+    await openApp(qa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(qa.page);
+    const started = await qa.page.evaluate(() => window.__pennyDebug.playVoiceFixture());
+    await qa.page.waitForFunction(() => window.__pennyDebug.voicePlaybackDiagnostics.events.some((event) => event.type === 'unavailable'), null, { timeout: 4000 });
+    return { started, state: await runtimeState(qa.page), playback: await qa.page.evaluate(() => window.__pennyDebug.voicePlaybackDiagnostics), consoleEvents: qa.consoleEvents, failedRequests: qa.failedRequests };
+  } finally { await qa.context.close(); }
+}
+
 async function main() {
   ensureDir(OUTPUT_ROOT); ensureDir(RAW_ROOT); ensureDir(VIDEO_ROOT);
   if (!fs.existsSync(path.join(PLAYWRIGHT_PATH, 'package.json'))) throw new Error(`Playwright 1.60.0 is unavailable at ${PLAYWRIGHT_PATH}`);
   const { chromium } = require(PLAYWRIGHT_PATH);
   const { server, baseUrl } = await createStaticQaServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
   const report = {
-    schema: 'penny-avatar-motion-slices-1-3.browser.v1', generatedAt: new Date().toISOString(), baseUrl,
+    schema: 'penny-avatar-motion-slices-1-6.browser.v1', generatedAt: new Date().toISOString(), baseUrl,
     modelUsage: 'not-used',
     modelStateBoundary: {
       PENNY_SKIP_LMSTUDIO_PREP: process.env.PENNY_SKIP_LMSTUDIO_PREP || '',
       PENNY_LMSTUDIO_DISABLE_CLI_DISCOVERY: process.env.PENNY_LMSTUDIO_DISABLE_CLI_DISCOVERY || '',
-      server: 'static public/ server plus deterministic API stubs only; no Penny server, model endpoint, or model lifecycle operation',
+      server: 'static public/ server plus deterministic API and WAV fixture stubs only; no Penny server, model endpoint, Speaches service, or model lifecycle operation',
     },
     checks: [], artifacts: {}, normalConsoleEvents: [], normalFailedRequests: [], frameDeltas: [],
   };
@@ -348,7 +496,7 @@ async function main() {
     const recomposition = await recompositionReceipt(naturalQa.page);
     report.initialState = initialState;
     report.recomposition = recomposition;
-    check('desktop Vessel D opt-in activates exactly one registered layered calm stack', initialState.coreLayered && initialState.coreMode === 'registered-layered' && initialState.layerNodeCount === 8 && !initialState.mobileLayered, initialState);
+    check('desktop Vessel D opt-in activates exactly one registered layered calm stack with latent mouth controls', initialState.coreLayered && initialState.coreMode === 'registered-layered' && initialState.layerNodeCount === 10 && initialState.motion?.mouth?.state === 'rest' && !initialState.mobileLayered, initialState);
     check('registered layers visually recompose to the v1.4 calm fallback within browser premultiplied-alpha rounding', recomposition.browserCompositorEquivalent, recomposition);
 
     await captureCore(naturalQa.page, path.join(RAW_ROOT, 'layered-calm-initial.png'));
@@ -402,9 +550,9 @@ async function main() {
       sourceCount: uniqueSources.length,
       events,
     };
-    check('natural-speed capture covers 10-20 seconds with stable layer-node count', report.naturalDurationMs >= 10000 && report.naturalDurationMs <= 21000 && naturalState.layerNodeCount === 8, { durationMs: report.naturalDurationMs, nodeCount: naturalState.layerNodeCount });
+    check('natural-speed capture covers 10-20 seconds with stable layer-node count', report.naturalDurationMs >= 10000 && report.naturalDurationMs <= 21000 && naturalState.layerNodeCount === 10, { durationMs: report.naturalDurationMs, nodeCount: naturalState.layerNodeCount });
     check('torso and rear hair stay inside the approved transform envelope', min(torsoValues) >= -2.001 && max(torsoValues) <= 2.001 && min(hairXValues) >= -2.001 && max(hairXValues) <= 2.001 && min(hairYValues) >= -1.001 && max(hairYValues) <= 1.001, report.motionEnvelope);
-    check('calm blink sequence and sparse gaze occur without adding layer nodes', events.some((event) => event.type === 'blink-start') && events.some((event) => event.type === 'blink-complete') && events.some((event) => event.type === 'gaze-state' && event.state !== 'center') && naturalState.layerNodeCount === 8, report.motionEnvelope);
+    check('calm blink sequence and sparse gaze occur without adding layer nodes', events.some((event) => event.type === 'blink-start') && events.some((event) => event.type === 'blink-complete') && events.some((event) => event.type === 'gaze-state' && event.state !== 'center') && naturalState.layerNodeCount === 10, report.motionEnvelope);
     check('layered natural run has no viewport overflow', !naturalState.pageOverflowX && !naturalState.pageOverflowY, naturalState);
     check('normal layered run has no console warnings/errors or failed requests', naturalQa.consoleEvents.length === 0 && naturalQa.failedRequests.length === 0, { console: naturalQa.consoleEvents, failedRequests: naturalQa.failedRequests });
 
@@ -425,6 +573,26 @@ async function main() {
     await scenarioQa.page.waitForFunction(() => document.querySelector('#coreFace .penny-display')?.dataset.expressionRenderMode === 'registered-composite', null, { timeout: 3500 });
     const happyState = await runtimeState(scenarioQa.page);
     check('non-calm mood remains on the existing registered composite path', !happyState.coreLayered && happyState.coreMode === 'registered-composite' && !happyState.mobileLayered, happyState);
+    const moodMatrix = [];
+    for (const mood of ['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed']) {
+      await scenarioQa.page.evaluate((nextMood) => window.__pennyDebug(nextMood, 0), mood);
+      await scenarioQa.page.waitForFunction((nextMood) => {
+        const root = document.querySelector('#coreFace .penny-display');
+        const shouldLayer = nextMood === 'calm';
+        return shouldLayer
+          ? root?.dataset.expressionRenderMode === 'registered-layered' && !!document.querySelector('#coreFace .penny-registered-layered')
+          : root?.dataset.expressionRenderMode === 'registered-composite'
+            && !document.querySelector('#coreFace .penny-registered-layered')
+            && root?.querySelector('.penny-art')?.getAttribute('src')?.endsWith(`/composites/${nextMood}.png`);
+      }, mood, { timeout: 3500 });
+      moodMatrix.push({ mood, state: await runtimeState(scenarioQa.page) });
+    }
+    report.moodPolicyMatrix = moodMatrix;
+    check('all eight public moods obey the explicit calm-only face-control policy', moodMatrix.every(({ mood, state }) => (
+      mood === 'calm'
+        ? state.coreLayered && state.layerNodeCount === 10 && state.motion?.mouth?.state === 'rest'
+        : !state.coreLayered && state.coreMode === 'registered-composite' && state.coreSrc.endsWith(`/composites/${mood}.png`)
+    )), moodMatrix);
     await scenarioQa.page.evaluate(() => { document.documentElement.dataset.vesselFit = 'B'; window.__pennyDebug('calm', 0); });
     await scenarioQa.page.waitForFunction(() => document.querySelector('#coreFace .penny-display')?.dataset.expressionRenderMode === 'registered-composite', null, { timeout: 3500 });
     const vesselBState = await runtimeState(scenarioQa.page);
@@ -451,14 +619,91 @@ async function main() {
       && entry.state.coreSrc.endsWith(`/composites/${entry.targetMood}.png`)
     )), blinkInterrupts);
 
+    const orderedMoodPairs = await verifyOrderedMoodPairs(browser, baseUrl);
+    report.orderedMoodPairs = orderedMoodPairs;
+    check('all 64 ordered public mood transitions preserve the explicit policy and one static target composite', orderedMoodPairs.pairs.length === 64
+      && orderedMoodPairs.pairs.every((pair) => pair.to === 'calm'
+        ? pair.coreLayered && pair.coreMode === 'registered-layered'
+        : !pair.coreLayered && pair.coreMode === 'registered-composite' && pair.coreArtCount === 1 && pair.coreSrc.endsWith(`/composites/${pair.to}.png`))
+      && orderedMoodPairs.consoleEvents.length === 0
+      && orderedMoodPairs.failedRequests.length === 0, orderedMoodPairs);
+
+    const voiceMouth = await verifySyntheticVoiceMouth(browser, baseUrl);
+    report.voiceMouth = voiceMouth;
+    check('synthetic completed Audio playback drives debounced small and wide mouth states, then resets on end and stop', voiceMouth.started?.ok === true
+      && voiceMouth.wideRun?.ok === true
+      && voiceMouth.completedRun?.ok === true
+      && voiceMouth.replayed?.ok === true
+      && voiceMouth.playback.events.some((event) => event.type === 'energy' && event.energy >= 0.08)
+      && voiceMouth.playback.events.some((event) => event.type === 'ended')
+      && voiceMouth.playback.events.some((event) => event.type === 'stop')
+      && !voiceMouth.flirtyDuringSmall.coreLayered
+      && voiceMouth.flirtyDuringSmall.coreSrc.endsWith('/composites/flirty.png')
+      && !voiceMouth.flirtyDuringWide.coreLayered
+      && voiceMouth.flirtyDuringWide.coreSrc.endsWith('/composites/flirty.png')
+      && voiceMouth.state.motion?.mouth?.state === 'rest'
+      && voiceMouth.consoleEvents.length === 0
+      && voiceMouth.failedRequests.length === 0, voiceMouth);
+    const unavailableVoice = await verifyWebAudioUnavailable(browser, baseUrl);
+    report.unavailableVoice = unavailableVoice;
+    check('unavailable Web Audio preserves completed voice playback while the mouth remains at rest', unavailableVoice.started?.ok === true
+      && unavailableVoice.playback.events.some((event) => event.type === 'unavailable')
+      && unavailableVoice.state.motion?.mouth?.state === 'rest'
+      && unavailableVoice.consoleEvents.length === 0
+      && unavailableVoice.failedRequests.length === 0, unavailableVoice);
+
     const reducedQa = await createQaPage(browser, { reducedMotion: 'reduce' });
     await openApp(reducedQa.page, baseUrl, { layered: true });
     await waitForLayeredReady(reducedQa.page);
     await reducedQa.page.waitForTimeout(450);
     const reducedState = await runtimeState(reducedQa.page);
-    check('reduced motion preserves the layered calm still without autonomous transforms', reducedState.layeredState === 'reduced-static' && reducedState.motion?.running === false && reducedState.motion?.samples?.length === 0, reducedState);
+    check('reduced motion preserves the layered calm still without autonomous transforms or mouth states', reducedState.layeredState === 'reduced-static' && reducedState.motion?.running === false && reducedState.motion?.samples?.length === 0 && reducedState.motion?.mouth?.state === 'rest', reducedState);
     await captureCore(reducedQa.page, path.join(RAW_ROOT, 'reduced-motion-layered-calm.png'));
     await reducedQa.context.close();
+
+    const subtleQa = await createQaPage(browser, { motionMode: 'subtle', randomValue: 0 });
+    await openApp(subtleQa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(subtleQa.page);
+    await subtleQa.page.waitForTimeout(4500);
+    const subtleState = await runtimeState(subtleQa.page);
+    report.subtleMotion = subtleState;
+    const subtleSamples = subtleState.motion?.samples || [];
+    check('subtle setting persists calm-only layered rendering with half envelope and no autonomous gaze', subtleState.avatarMotionMode === 'subtle'
+      && subtleState.coreLayered
+      && subtleState.motion?.mouth?.mode === 'subtle'
+      && subtleSamples.length > 0
+      && subtleSamples.every((sample) => Math.abs(sample.torsoY) <= 1.001 && Math.abs(sample.hairX) <= 1.001 && Math.abs(sample.hairY) <= 0.501)
+      && !(subtleState.motion?.events || []).some((event) => event.type === 'gaze-state' && event.state !== 'center'), subtleState);
+    await subtleQa.context.close();
+
+    const offQa = await createQaPage(browser, { motionMode: 'off' });
+    await openApp(offQa.page, baseUrl, { layered: true });
+    const offState = await runtimeState(offQa.page);
+    await offQa.page.reload({ waitUntil: 'domcontentloaded' });
+    await offQa.page.waitForFunction(() => !document.documentElement.classList.contains('expression-loading') && !!document.documentElement.dataset.expressionReady, null, { timeout: 5000 });
+    const offReloadState = await runtimeState(offQa.page);
+    report.offMotion = { initial: offState, reload: offReloadState };
+    check('off setting survives reload and restores the approved static composite even with the feature flag', offState.avatarMotionMode === 'off'
+      && !offState.coreLayered
+      && offState.coreMode === 'registered-composite'
+      && offReloadState.avatarMotionMode === 'off'
+      && !offReloadState.coreLayered
+      && offReloadState.coreMode === 'registered-composite', report.offMotion);
+    await offQa.context.close();
+
+    const toggleDuringPlayback = await verifyMotionModeToggleDuringPlayback(browser, baseUrl);
+    report.toggleDuringPlayback = toggleDuringPlayback;
+    check('repeated off, subtle, and full toggles during playback remain atomic and leave no active mouth state', toggleDuringPlayback.started?.ok === true
+      && toggleDuringPlayback.offState.avatarMotionMode === 'off'
+      && !toggleDuringPlayback.offState.coreLayered
+      && toggleDuringPlayback.subtleState.avatarMotionMode === 'subtle'
+      && toggleDuringPlayback.subtleState.coreLayered
+      && toggleDuringPlayback.fullState.avatarMotionMode === 'full'
+      && toggleDuringPlayback.fullState.coreLayered
+      && toggleDuringPlayback.fullState.motion?.mouth?.state === 'rest'
+      && toggleDuringPlayback.playback.events.some((event) => event.type === 'stop')
+      && toggleDuringPlayback.consoleEvents.length === 0
+      && toggleDuringPlayback.failedRequests.length === 0, toggleDuringPlayback);
 
     const mobileQa = await createQaPage(browser, { viewport: { width: 420, height: 780 } });
     await openApp(mobileQa.page, baseUrl, { layered: true });
@@ -519,6 +764,9 @@ async function main() {
   report.artifacts.reduced = path.join(RAW_ROOT, 'reduced-motion-layered-calm.png');
   report.artifacts.missingLayerFallback = path.join(RAW_ROOT, 'fallback-missing-layer.png');
   report.artifacts.corruptLayerFallback = path.join(RAW_ROOT, 'fallback-corrupt-layer.png');
+  report.artifacts.voiceMouthSmall = path.join(RAW_ROOT, 'voice-mouth-small.png');
+  report.artifacts.voiceMouthWide = path.join(RAW_ROOT, 'voice-mouth-wide.png');
+  report.artifacts.voiceMouthRest = path.join(RAW_ROOT, 'voice-mouth-rest.png');
   report.pass = report.checks.every((entry) => entry.pass);
   report.checkSummary = { passed: report.checks.filter((entry) => entry.pass).length, failed: report.checks.filter((entry) => !entry.pass).length };
   fs.writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`);

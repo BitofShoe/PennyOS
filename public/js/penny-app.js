@@ -65,7 +65,10 @@ import {
   createRegisteredLayeredMotionController,
   isRegisteredLayeredFeatureEnabled,
   loadRegisteredLayeredMotionPack,
+  normalizeRegisteredLayeredMotionMode,
+  readRegisteredLayeredMotionMode,
   shouldUseRegisteredLayeredMotion,
+  writeRegisteredLayeredMotionMode,
 } from './penny-avatar-motion.mjs';
 import {
   createRuntimeVoiceController,
@@ -143,6 +146,8 @@ const els = {
   voiceTest: document.getElementById('voiceTest'),
   voiceStop: document.getElementById('voiceStop'),
   voiceReplay: document.getElementById('voiceReplay'),
+  avatarMotionMode: document.getElementById('avatarMotionMode'),
+  avatarMotionNote: document.getElementById('avatarMotionNote'),
   expressionOverrideSelect: document.getElementById('expressionOverrideSelect'),
   expressionDecisionNote: document.getElementById('expressionDecisionNote'),
   brainModeShadowRow: document.getElementById('brainModeShadowRow'),
@@ -278,7 +283,12 @@ function renderApiTokenControls() {
 }
 const attachmentUi = createAttachmentUi({ els, setComposerNotice });
 const chatRequestGuard = createChatRequestGuard();
-const runtimeVoice = createRuntimeVoiceController({ els, apiFetch });
+let avatarMotionMode = readRegisteredLayeredMotionMode();
+const runtimeVoice = createRuntimeVoiceController({
+  els,
+  apiFetch,
+  onPlaybackEvent: (event) => forwardVoicePlaybackToLayeredMotion(event),
+});
 
 function removeTrailingStreamingAssistantDraft() {
   const last = state.messages[state.messages.length - 1];
@@ -375,6 +385,10 @@ function applyExpressionDecision({
 let activeExpressionPack = createDefaultExpressionPackRuntime();
 let activeLayeredMotionPack = null;
 const layeredMotionControllers = new Map();
+
+function forwardVoicePlaybackToLayeredMotion(event = {}) {
+  for (const controller of layeredMotionControllers.values()) controller?.setVoicePlayback?.(event);
+}
 const expressionPackRuntime = createExpressionPackRuntime({
   fetchImpl: (...args) => fetch(...args),
   manifestUrl: DEFAULT_EXPRESSION_PACK_URL_RUNTIME,
@@ -471,6 +485,7 @@ function attachLayeredMotionControllers(containers = []) {
         windowRef: window,
         documentRef: document,
         motionPack: activeLayeredMotionPack,
+        motionMode: avatarMotionMode,
         onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
       });
       if (!controller) {
@@ -554,8 +569,9 @@ function renderSprite(mood, palette) {
     documentRef: document,
     motionPack: activeLayeredMotionPack,
     mood,
+    motionMode: avatarMotionMode,
   });
-  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${useLayeredCore ? 'layered' : 'static'}`;
+  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${useLayeredCore ? 'layered' : 'static'}`;
   const hasMissingSprite = containers.some((container) => !container.querySelector('.penny-display'));
   if (spriteKey === _lastSpriteKey && !hasMissingSprite) return;
   const transitionGeneration = ++_spriteTransitionGeneration;
@@ -714,6 +730,34 @@ function renderMemory() {
   runtimeVoice.setEnabled(state.memory.voiceOn === true);
   renderMemoryInspector();
   updateBrainModeUi();
+}
+
+function renderAvatarMotionSettings() {
+  avatarMotionMode = normalizeRegisteredLayeredMotionMode(avatarMotionMode);
+  document.documentElement.dataset.avatarMotionMode = avatarMotionMode;
+  if (els.avatarMotionMode) els.avatarMotionMode.value = avatarMotionMode;
+  if (!els.avatarMotionNote) return;
+  if (prefersReducedMotion()) {
+    els.avatarMotionNote.textContent = 'System reduced-motion is active, so Penny keeps the registered avatar still.';
+    return;
+  }
+  if (avatarMotionMode === 'off') {
+    els.avatarMotionNote.textContent = 'Avatar motion is off. Penny keeps the approved static composite.';
+    return;
+  }
+  if (avatarMotionMode === 'subtle') {
+    els.avatarMotionNote.textContent = 'Subtle keeps calm breathing and blinks restrained; autonomous glances stay off.';
+    return;
+  }
+  els.avatarMotionNote.textContent = 'Full uses the approved calm-only timing. Other moods remain their static approved composites.';
+}
+
+function setAvatarMotionMode(value) {
+  avatarMotionMode = writeRegisteredLayeredMotionMode(value);
+  renderAvatarMotionSettings();
+  _lastSpriteKey = '';
+  updateTheme();
+  return avatarMotionMode;
 }
 
 function renderMemoryInspector() {
@@ -1601,6 +1645,9 @@ els.voiceToggle.addEventListener('change', async () => {
   renderMemory();
   await syncMemoryToDisk();
 });
+els.avatarMotionMode?.addEventListener('change', () => {
+  setAvatarMotionMode(els.avatarMotionMode.value);
+});
 els.expressionOverrideSelect?.addEventListener('change', () => {
   state.expressionOverrideMood = normalizeMoodTag(els.expressionOverrideSelect.value) || '';
   const autoMood = normalizeMoodTag(state.lastAutoMood) || 'calm';
@@ -1742,6 +1789,7 @@ loadState();
 applyDebugSpriteOverrides();
 renderMessages();
 renderMemory();
+renderAvatarMotionSettings();
 updateTheme();
 updateBrainModeUi();
 renderApiTokenControls();
@@ -1792,6 +1840,13 @@ const pennyDebug = (mood, turns) => {
   if (!state.loading) renderMessages();
   updateTheme();
 };
+pennyDebug.setAvatarMotionMode = (mode) => setAvatarMotionMode(mode);
+pennyDebug.playVoiceFixture = async () => {
+  runtimeVoice.setStatus({ ready: true, reachable: true, config: { voice: 'qa_fixture' } });
+  return runtimeVoice.testSpeak('Deterministic local browser voice fixture.');
+};
+pennyDebug.stopVoiceFixture = () => runtimeVoice.stop();
+pennyDebug.replayVoiceFixture = () => runtimeVoice.replay();
 Object.defineProperties(pennyDebug, {
   expressionStatus: {
     enumerable: true,
@@ -1804,6 +1859,14 @@ Object.defineProperties(pennyDebug, {
   expressionTransitionGeneration: {
     enumerable: true,
     get: () => _spriteTransitionGeneration,
+  },
+  avatarMotionMode: {
+    enumerable: true,
+    get: () => avatarMotionMode,
+  },
+  voicePlaybackDiagnostics: {
+    enumerable: true,
+    get: () => runtimeVoice.getPlaybackDiagnostics(),
   },
 });
 window.__pennyDebug = pennyDebug;

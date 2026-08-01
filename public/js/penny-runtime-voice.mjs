@@ -66,7 +66,11 @@ export function createRuntimeVoiceController({
   els = {},
   apiFetch = globalThis.fetch,
   AudioCtor = globalThis.Audio,
+  AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
   URLApi = globalThis.URL,
+  requestFrame = globalThis.requestAnimationFrame?.bind(globalThis) || ((callback) => globalThis.setTimeout?.(() => callback(Date.now()), 16)),
+  cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) || ((id) => globalThis.clearTimeout?.(id)),
+  onPlaybackEvent = null,
   logger = console,
 } = {}) {
   let desiredEnabled = false;
@@ -78,6 +82,76 @@ export function createRuntimeVoiceController({
   let lastVoice = '';
   let speaking = false;
   let statusMessage = '';
+  let activeMeter = null;
+  const playbackEvents = [];
+
+  function publishPlayback(type, detail = {}) {
+    const event = { type, atMs: Date.now(), ...detail };
+    playbackEvents.push(event);
+    if (playbackEvents.length > 80) playbackEvents.splice(0, playbackEvents.length - 80);
+    try { onPlaybackEvent?.(event); } catch {}
+    return event;
+  }
+
+  function stopMeter(reason = 'stop', audio = activeAudio) {
+    const meter = activeMeter;
+    if (!meter || meter.audio !== audio) {
+      if (audio) publishPlayback(reason, { energy: 0 });
+      return;
+    }
+    activeMeter = null;
+    try { if (meter.frameId) cancelFrame(meter.frameId); } catch {}
+    try { meter.source?.disconnect?.(); } catch {}
+    try { meter.analyser?.disconnect?.(); } catch {}
+    try { meter.context?.close?.(); } catch {}
+    publishPlayback(reason, { energy: 0, analyser: true });
+  }
+
+  async function startMeter(audio) {
+    if (!audio || typeof AudioContextCtor !== 'function') {
+      publishPlayback('unavailable', { energy: 0, reason: 'web-audio-unavailable' });
+      return false;
+    }
+    let context = null;
+    let source = null;
+    let analyser = null;
+    try {
+      context = new AudioContextCtor();
+      source = context.createMediaElementSource(audio);
+      analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.72;
+      source.connect(analyser);
+      analyser.connect(context.destination);
+      const meter = { audio, context, source, analyser, frameId: 0, samples: new Uint8Array(analyser.fftSize) };
+      activeMeter = meter;
+      await context.resume?.();
+      const sample = () => {
+        if (activeMeter !== meter || activeAudio !== audio) return;
+        analyser.getByteTimeDomainData(meter.samples);
+        let sum = 0;
+        for (const value of meter.samples) {
+          const normalized = (value - 128) / 128;
+          sum += normalized * normalized;
+        }
+        const energy = Math.sqrt(sum / meter.samples.length);
+        publishPlayback('energy', { energy: Number(energy.toFixed(4)), analyser: true });
+        meter.frameId = requestFrame(sample);
+      };
+      publishPlayback('start', { energy: 0, analyser: true });
+      meter.frameId = requestFrame(sample);
+      return true;
+    } catch {
+      if (activeMeter?.audio === audio) activeMeter = null;
+      try {
+        source?.disconnect?.();
+        analyser?.disconnect?.();
+        source?.connect?.(context?.destination);
+      } catch {}
+      publishPlayback('unavailable', { energy: 0, reason: 'web-audio-attach-failed' });
+      return false;
+    }
+  }
 
   function populateVoiceOptions(voices = []) {
     if (!els.voiceOptions) return;
@@ -150,6 +224,7 @@ export function createRuntimeVoiceController({
 
   function stop({ revoke = false } = {}) {
     if (activeAudio) {
+      stopMeter('stop', activeAudio);
       try {
         activeAudio.pause();
         activeAudio.currentTime = 0;
@@ -176,6 +251,7 @@ export function createRuntimeVoiceController({
     audio.volume = 1;
     audio.addEventListener?.('ended', () => {
       if (activeAudio === audio) {
+        stopMeter('ended', audio);
         activeAudio = null;
         activeUrl = '';
         speaking = false;
@@ -184,6 +260,7 @@ export function createRuntimeVoiceController({
     });
     audio.addEventListener?.('error', () => {
       if (activeAudio === audio) {
+        stopMeter('error', audio);
         activeAudio = null;
         activeUrl = '';
         speaking = false;
@@ -264,11 +341,13 @@ export function createRuntimeVoiceController({
       lastAudioUrl = url;
       const audio = attachAudio(url);
       await audio.play();
+      await startMeter(audio);
       speaking = false;
       statusMessage = test ? 'Playing test voice' : 'Playing voice';
       updateControls();
       return { ok: true };
     } catch (error) {
+      stop();
       speaking = false;
       statusMessage = error?.message || 'Voice failed';
       logger?.warn?.(`[penny voice] ${error?.message || error}`);
@@ -287,10 +366,12 @@ export function createRuntimeVoiceController({
     try {
       const audio = attachAudio(lastAudioUrl);
       await audio.play();
+      await startMeter(audio);
       statusMessage = 'Replaying voice';
       updateControls();
       return { ok: true };
     } catch (error) {
+      stop();
       statusMessage = error?.message || 'Voice replay failed';
       updateControls();
       return { ok: false, error };
@@ -309,6 +390,7 @@ export function createRuntimeVoiceController({
     stop,
     replay,
     getStatus: () => ({ ...status }),
+    getPlaybackDiagnostics: () => ({ active: !!activeAudio, meterActive: !!activeMeter, events: [...playbackEvents] }),
     isEnabled: () => enabled,
   };
 }

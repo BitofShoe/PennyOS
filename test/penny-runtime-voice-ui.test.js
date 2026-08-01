@@ -52,6 +52,51 @@ function createAudioHarness() {
   return { FakeAudio, instances };
 }
 
+function createWebAudioHarness({ energy = 0.2 } = {}) {
+  const contexts = [];
+  class FakeAudioContext {
+    constructor() {
+      this.destination = { id: 'destination' };
+      this.closed = false;
+      this.sources = [];
+      this.analysers = [];
+      contexts.push(this);
+    }
+
+    createMediaElementSource(audio) {
+      const source = {
+        audio,
+        connections: [],
+        disconnected: false,
+        connect(target) { this.connections.push(target); },
+        disconnect() { this.disconnected = true; },
+      };
+      this.sources.push(source);
+      return source;
+    }
+
+    createAnalyser() {
+      const analyser = {
+        fftSize: 0,
+        smoothingTimeConstant: 0,
+        connections: [],
+        disconnected: false,
+        connect(target) { this.connections.push(target); },
+        disconnect() { this.disconnected = true; },
+        getByteTimeDomainData(values) {
+          values.fill(128 + Math.round(energy * 128));
+        },
+      };
+      this.analysers.push(analyser);
+      return analyser;
+    }
+
+    async resume() {}
+    async close() { this.closed = true; }
+  }
+  return { FakeAudioContext, contexts };
+}
+
 test('runtime voice controller enables the toggle only when Speaches is ready', async () => {
   const { createRuntimeVoiceController } = await helpersPromise;
   const els = buildEls();
@@ -311,6 +356,71 @@ test('runtime voice controller stops and replays the last generated audio', asyn
   assert.equal(audio.instances.length, 2);
   assert.equal(audio.instances[1].url, 'blob:last-audio');
   assert.equal(audio.instances[1].playCalls, 1);
+});
+
+test('runtime voice controller measures completed Audio playback without changing output and resets on stop/error', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const webAudio = createWebAudioHarness({ energy: 0.22 });
+  const playbackEvents = [];
+  const frames = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: webAudio.FakeAudioContext,
+    requestFrame(callback) { frames.push(callback); return frames.length; },
+    cancelFrame() {},
+    onPlaybackEvent(event) { playbackEvents.push(event); },
+    URLApi: { createObjectURL() { return 'blob:metered-voice'; }, revokeObjectURL() {} },
+    apiFetch: async () => ({
+      ok: true,
+      status: 200,
+      async blob() { return { type: 'audio/wav' }; },
+    }),
+  });
+
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'af_heart' } });
+  controller.setEnabled(true);
+  const result = await controller.speak('Measure the finished audio.');
+
+  assert.equal(result.ok, true);
+  assert.equal(audio.instances[0].volume, 1);
+  assert.equal(webAudio.contexts.length, 1);
+  assert.equal(webAudio.contexts[0].sources[0].connections[0], webAudio.contexts[0].analysers[0]);
+  assert.equal(webAudio.contexts[0].analysers[0].connections[0], webAudio.contexts[0].destination);
+  assert.ok(playbackEvents.some((event) => event.type === 'start' && event.analyser === true));
+  frames.shift()();
+  assert.ok(playbackEvents.some((event) => event.type === 'energy' && event.energy > 0.2 && event.energy < 0.25));
+
+  controller.stop();
+  assert.ok(playbackEvents.some((event) => event.type === 'stop' && event.energy === 0));
+  assert.equal(webAudio.contexts[0].closed, true);
+
+  await controller.replay();
+  audio.instances[1].events.error();
+  assert.ok(playbackEvents.some((event) => event.type === 'error' && event.energy === 0));
+  assert.equal(controller.getPlaybackDiagnostics().active, false);
+});
+
+test('runtime voice controller falls back to a static mouth signal when Web Audio is unavailable', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const events = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: undefined,
+    onPlaybackEvent(event) { events.push(event); },
+    URLApi: { createObjectURL() { return 'blob:no-meter'; }, revokeObjectURL() {} },
+    apiFetch: async () => ({ ok: true, status: 200, async blob() { return { type: 'audio/wav' }; } }),
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'af_heart' } });
+  controller.setEnabled(true);
+  await controller.speak('No Web Audio available.');
+  assert.ok(events.some((event) => event.type === 'unavailable' && event.reason === 'web-audio-unavailable'));
+  assert.equal(audio.instances[0].playCalls, 1);
 });
 
 test('runtime voice controller saves provider config through the runtime route', async () => {

@@ -731,6 +731,8 @@ export function buildCompanionFaceHtml({
           <img class="penny-layer" data-motion-asset="calm-overlay" src="${asset('calm-overlay')}" alt="" decoding="async" draggable="false" />
           <img class="penny-layer penny-motion-eyes" data-motion-asset="eyes" data-motion-slot="eyes" src="${asset('eyes-open')}" alt="" decoding="async" draggable="false" />
           <img class="penny-layer penny-motion-gaze" data-motion-asset="gaze" data-motion-slot="gaze" src="${asset('gaze-center')}" alt="" decoding="async" draggable="false" />
+          <img class="penny-layer penny-motion-mouth" data-motion-asset="mouth-small" data-motion-slot="mouth-small" src="${asset('mouth-small')}" alt="" aria-hidden="true" decoding="async" draggable="false" />
+          <img class="penny-layer penny-motion-mouth" data-motion-asset="mouth-wide" data-motion-slot="mouth-wide" src="${asset('mouth-wide')}" alt="" aria-hidden="true" decoding="async" draggable="false" />
           <img class="penny-layer" data-motion-asset="neck-headphones-choker" src="${asset('neck-headphones-choker')}" alt="" decoding="async" draggable="false" />
           <img class="penny-layer" data-motion-asset="front-hair" src="${asset('front-hair')}" alt="" decoding="async" draggable="false" />
         </div>

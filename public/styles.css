@@ -729,6 +729,11 @@ html.expression-loading .msg-avatar {
   will-change: transform;
 }
 
+.penny-registered-layered .penny-motion-mouth {
+  opacity: 0;
+  transition: opacity 45ms linear;
+}
+
 html[data-vessel-fit="A"] .core {
   aspect-ratio: 43 / 24;
 }
@@ -3092,9 +3097,11 @@ select.input-lite option {
 
   .penny-registered-layered .penny-motion-back-hair,
   .penny-registered-layered .penny-motion-torso,
-  .penny-registered-layered .penny-motion-gaze {
+  .penny-registered-layered .penny-motion-gaze,
+  .penny-registered-layered .penny-motion-mouth {
     transition: none !important;
     transform: none !important;
+    opacity: 0 !important;
   }
 
   .face {
