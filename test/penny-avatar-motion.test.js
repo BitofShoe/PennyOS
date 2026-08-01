@@ -8,6 +8,21 @@ const { pathToFileURL } = require('node:url');
 const { checkMotionPack, DEFAULT_PACK_ROOT } = require('../scripts/check-penny-avatar-motion-assets');
 
 const motionHelpers = import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'penny-avatar-motion.mjs')).href);
+const compositionHelpers = import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'penny-all-mood-composition.mjs')).href);
+const { checkAllMoodCompositionPack, DEFAULT_PACK_ROOT: ALL_MOOD_PACK_ROOT } = require('../scripts/check-penny-all-mood-composition-assets');
+
+test('all-eight registered rest-composition pack is receipted and retains each exact v1.4 fallback', async () => {
+  const result = checkAllMoodCompositionPack();
+  assert.equal(result.ok, true);
+  assert.equal(result.assetCount, 13);
+  const helpers = await compositionHelpers;
+  const manifest = JSON.parse(fs.readFileSync(path.join(ALL_MOOD_PACK_ROOT, 'manifest.json'), 'utf8'));
+  const pack = helpers.normalizeAllMoodCompositionPack(manifest);
+  assert.equal(pack.moods.flirty.restMouth, 'mouth_flirty');
+  const enabledWindow = { location: { search: '?pennyAllMoodComposition=1' }, matchMedia: () => ({ matches: true }) };
+  assert.equal(helpers.shouldUseAllMoodComposition({ windowRef: enabledWindow, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: pack, mood: 'annoyed' }), true);
+  assert.equal(helpers.shouldUseAllMoodComposition({ windowRef: enabledWindow, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: pack, mood: 'unknown' }), false);
+});
 
 test('registered layered motion pack is byte-locked to Gate A.1.1 and v1.4 calm sources', () => {
   const result = checkMotionPack();

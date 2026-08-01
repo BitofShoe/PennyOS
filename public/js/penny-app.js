@@ -71,6 +71,12 @@ import {
   writeRegisteredLayeredMotionMode,
 } from './penny-avatar-motion.mjs';
 import {
+  createAllMoodCompositionController,
+  isAllMoodCompositionFeatureEnabled,
+  loadAllMoodCompositionPack,
+  shouldUseAllMoodComposition,
+} from './penny-all-mood-composition.mjs';
+import {
   createRuntimeVoiceController,
 } from './penny-runtime-voice.mjs';
 import {
@@ -384,6 +390,7 @@ function applyExpressionDecision({
 
 let activeExpressionPack = createDefaultExpressionPackRuntime();
 let activeLayeredMotionPack = null;
+let activeAllMoodCompositionPack = null;
 const layeredMotionControllers = new Map();
 
 function forwardVoicePlaybackToLayeredMotion(event = {}) {
@@ -410,6 +417,13 @@ async function loadLayeredMotionPackIfEnabled() {
     activeLayeredMotionPack = null;
   }
   return activeLayeredMotionPack;
+}
+
+async function loadAllMoodCompositionPackIfEnabled() {
+  activeAllMoodCompositionPack = null;
+  if (!isAllMoodCompositionFeatureEnabled(window)) return null;
+  try { activeAllMoodCompositionPack = await loadAllMoodCompositionPack({ fetchFn: (...args) => fetch(...args) }); } catch {}
+  return activeAllMoodCompositionPack;
 }
 
 function appendMessageDecor(item, decorSeed, role) {
@@ -475,13 +489,15 @@ function attachLayeredMotionControllers(containers = []) {
   for (const container of containers) {
     const root = container?.querySelector?.('.penny-registered-layered');
     if (!root) continue;
-    if (!activeLayeredMotionPack) {
+    if (!activeLayeredMotionPack && root.dataset.compositionMode !== 'all-mood-rest') {
       root.dataset.layeredState = 'fallback';
       root.dataset.layeredFallbackReason = 'motion-pack-unavailable';
       continue;
     }
     try {
-      const controller = createRegisteredLayeredMotionController(root, {
+      const controller = root.dataset.compositionMode === 'all-mood-rest'
+        ? createAllMoodCompositionController(root, { onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; } })
+        : createRegisteredLayeredMotionController(root, {
         windowRef: window,
         documentRef: document,
         motionPack: activeLayeredMotionPack,
@@ -564,7 +580,13 @@ function renderSprite(mood, palette) {
   const intensity = getIntensity();
   const profile = getCurrentMoodPresentationProfile(mood);
   const variant = getMoodSpriteVariantRuntime(activeExpressionPack, mood, profile.variantIndex);
-  const useLayeredCore = shouldUseRegisteredLayeredMotion({
+  const useAllMoodComposition = shouldUseAllMoodComposition({
+    windowRef: window,
+    documentRef: document,
+    compositionPack: activeAllMoodCompositionPack,
+    mood,
+  });
+  const useLayeredCore = useAllMoodComposition || shouldUseRegisteredLayeredMotion({
     windowRef: window,
     documentRef: document,
     motionPack: activeLayeredMotionPack,
@@ -579,7 +601,7 @@ function renderSprite(mood, palette) {
   const htmlForContainer = (container) => companionFaceHtml(
     mood,
     profile,
-    useLayeredCore && container === els.coreFace ? activeLayeredMotionPack : null,
+    useLayeredCore && container === els.coreFace ? (useAllMoodComposition ? activeAllMoodCompositionPack : activeLayeredMotionPack) : null,
   );
   const isFirstRender = hasMissingSprite;
   const reducedMotion = prefersReducedMotion();
@@ -1801,6 +1823,7 @@ async function initializeExpressionPack() {
   try {
     await loadExpressionPackManifest();
     await loadLayeredMotionPackIfEnabled();
+    await loadAllMoodCompositionPackIfEnabled();
     _lastSpriteKey = '';
     _lastRenderedMood = '';
     _lastPresentationProfile = null;

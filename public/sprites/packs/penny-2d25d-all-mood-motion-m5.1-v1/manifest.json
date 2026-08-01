@@ -1,0 +1,45 @@
+{
+  "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
+  "schemaVersion": 1,
+  "renderMode": "registered-layered",
+  "defaultEnabled": false,
+  "desktopVessel": "D",
+  "canvas": { "width": 1024, "height": 1024, "origin": [0, 0], "color": "RGBA" },
+  "sources": {
+    "gateA11": { "sha256": "708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217", "role": "registered physical layers" },
+    "eightMoodV14": { "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7", "role": "approved final overlays, controls, and composite fallbacks" }
+  },
+  "assetRoot": "/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/",
+  "assets": [
+    { "id": "back-hair", "src": "layers/01_back_hair_mass.png", "bytes": 177182, "sha256": "b259c23e74b45193c401e6279a7fbbf3d1f88cccdbd05b69993452e4d6ec05e4" },
+    { "id": "torso", "src": "layers/02_torso_jacket_base.png", "bytes": 225122, "sha256": "e70709d99386967dc87fd8d4eb8abfa04942ebccdd214f49fc9fc42fbf396929" },
+    { "id": "head-face", "src": "layers/03_head_face_base.png", "bytes": 106084, "sha256": "a27b4dae614693d860ddbabf4bedb3f77566547bc6f3dd9eabfdfd2db69ec202" },
+    { "id": "neck-headphones-choker", "src": "layers/04_neck_headphones_choker.png", "bytes": 102039, "sha256": "e00641a517db727af17f6a5515bed6847d4e723aacbca959d588b1bff3fb8c11" },
+    { "id": "front-hair", "src": "layers/05_front_hair_tufts_clip.png", "bytes": 388875, "sha256": "74d16dcd384c8250ee178aef147b9277c205f1cf69f4b7cccc75a2ace98b60c2" },
+    { "id": "overlay-calm", "src": "overlays/calm.png", "bytes": 8104, "sha256": "8fc1faf68639d335b74f39901e50aa40209eaf2b82912e40e1af8145d0b5faef" },
+    { "id": "overlay-happy", "src": "overlays/happy.png", "bytes": 16899, "sha256": "51e241c9ed7998d8e6e7456c69dec121000cf95266c51e68cf9c20f07cea99d9" },
+    { "id": "overlay-excited", "src": "overlays/excited.png", "bytes": 26668, "sha256": "71f61dddcc56837226f60de66ba17f87e0e94807b49791923698616d8a993c5a" },
+    { "id": "overlay-thinking", "src": "overlays/thinking.png", "bytes": 52235, "sha256": "f32cf936166acd4cd6fa9e05b9553677654f31a18d5db136be543405c52b0f36" },
+    { "id": "overlay-surprised", "src": "overlays/surprised.png", "bytes": 24082, "sha256": "41bc44d418b96b59059f5652a7ee17eb40a786be408bd4881facca7a377ed13f" },
+    { "id": "overlay-flirty", "src": "overlays/flirty.png", "bytes": 63568, "sha256": "f2cdaecc3111b657d4b2c800647b01d6b5c453856dc1b4883137a244bf8c0bc5" },
+    { "id": "overlay-smug", "src": "overlays/smug.png", "bytes": 52982, "sha256": "220a3ec918d371bde641992d73ff8a6db7c30f4196763830f153028cbc311aa8" },
+    { "id": "overlay-annoyed", "src": "overlays/annoyed.png", "bytes": 53414, "sha256": "fc21427e79ddbf24a8af3c237046efee1ef0d3672b2eea91535c647c56a50b65" }
+  ],
+  "registeredControls": {
+    "mouth_closed": "controls/face/mouth_closed.png", "mouth_smile": "controls/face/mouth_smile.png", "mouth_wide": "controls/face/mouth_wide.png", "gaze_left": "controls/face/gaze_left.png", "gaze_right": "controls/face/gaze_right.png",
+    "blush_happy": "controls/mood/blush_happy.png", "brows_warm": "controls/face/brows_warm.png", "blush_excited": "controls/mood/blush_excited.png", "eye_sparkle_excited": "controls/mood/eye_sparkle_excited.png", "brows_excited": "controls/mood/brows_excited.png",
+    "brows_thinking": "controls/mood/brows_thinking.png", "mouth_thinking": "controls/mood/mouth_thinking.png", "eye_sparkle_surprised": "controls/mood/eye_sparkle_surprised.png", "brows_surprised": "controls/mood/brows_surprised.png", "mouth_surprised": "controls/mood/mouth_surprised.png",
+    "blush_flirty": "controls/mood/blush_flirty.png", "brows_flirty": "controls/mood/brows_flirty.png", "mouth_flirty": "controls/mood/mouth_flirty.png", "wink_flirty": "controls/mood/wink_flirty.png", "brows_smug": "controls/mood/brows_smug.png", "mouth_smug": "controls/mood/mouth_smug.png", "brows_annoyed": "controls/mood/brows_annoyed.png", "mouth_annoyed": "controls/mood/mouth_annoyed.png"
+  },
+  "moods": {
+    "calm": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-calm"], "controlsBackToFront": ["mouth_closed"], "restMouth": "mouth_closed", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/calm.png" },
+    "happy": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-happy"], "controlsBackToFront": ["blush_happy", "brows_warm", "mouth_smile"], "restMouth": "mouth_smile", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/happy.png" },
+    "excited": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-excited"], "controlsBackToFront": ["blush_excited", "eye_sparkle_excited", "brows_excited", "mouth_wide"], "restMouth": "mouth_wide", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/excited.png" },
+    "thinking": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-thinking"], "controlsBackToFront": ["gaze_left", "brows_thinking", "mouth_thinking"], "restMouth": "mouth_thinking", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/thinking.png" },
+    "surprised": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-surprised"], "controlsBackToFront": ["eye_sparkle_surprised", "brows_surprised", "mouth_surprised"], "restMouth": "mouth_surprised", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/surprised.png" },
+    "flirty": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-flirty"], "controlsBackToFront": ["blush_flirty", "gaze_right", "brows_flirty", "mouth_flirty", "wink_flirty"], "restMouth": "mouth_flirty", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/flirty.png" },
+    "smug": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-smug"], "controlsBackToFront": ["gaze_right", "brows_smug", "mouth_smug"], "restMouth": "mouth_smug", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/smug.png" },
+    "annoyed": { "restLayerOrder": ["back-hair", "torso", "head-face", "neck-headphones-choker", "front-hair", "overlay-annoyed"], "controlsBackToFront": ["gaze_right", "brows_annoyed", "mouth_annoyed"], "restMouth": "mouth_annoyed", "fallback": "/sprites/packs/penny-2d25d-v1.4/composites/annoyed.png" }
+  },
+  "scope": { "tier": "M5.1", "staticRestOnly": true, "explicitlyExcluded": ["animation", "voice", "viseme", "default-on", "framework-dependency"] }
+}

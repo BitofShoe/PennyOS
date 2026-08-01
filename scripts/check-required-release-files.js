@@ -19,6 +19,7 @@ const REQUIRED = [
   'public/sprites/packs/penny-2d25d-v1.4/manifest.json',
   'public/sprites/packs/penny-2d25d-v1.4/integrity.json',
   'public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json',
+  'public/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json',
   'docs/penny-public/README.md',
   'docs/penny-public/penny-mental-model.md',
   'docs/penny-public/pennyos-user-guide.md',

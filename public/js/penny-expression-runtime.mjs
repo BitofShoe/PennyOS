@@ -719,6 +719,23 @@ export function buildCompanionFaceHtml({
     ? presentationProfile
     : getMoodPresentationProfile({ mood, intensity: 0 });
   if (renderMode === REGISTERED_LAYERED_RENDER_MODE) {
+    const composition = layeredMotionPack?.moods?.[mood];
+    if (composition?.restLayerOrder && layeredMotionPack?.assets) {
+      const asset = (id) => escapeHtmlFn(layeredMotionPack.assets[id].src);
+      const fallbackComposite = escapeHtmlFn(composition.fallback || src);
+      const fallbackLegacy = escapeHtmlFn(fallbackSrc);
+      const layers = composition.restLayerOrder.map((id) => `          <img class="penny-layer" data-composition-asset="${escapeHtmlFn(id)}" src="${asset(id)}" alt="" decoding="async" draggable="false" />`).join('\n');
+      return `
+        <div class="${wrapperClass} penny-${safeMood}" data-variant="${variant?.index ?? 0}" data-expression-pack="${packId}" data-expression-render-mode="${renderMode}" data-expression-transition="${transitionMode}" data-expression-scene="${escapeHtmlFn(entry.sceneHint || '')}" data-expression-background="${escapeHtmlFn(entry.backgroundHint || '')}" data-expression-secondary-count="${variant?.secondaryVariantCount ?? 0}" data-expression-profile="${escapeHtmlFn(profile.profile || String(mood || 'calm'))}" data-expression-impact="${escapeHtmlFn(profile.impact || 'soft')}" data-expression-closeup="${profile.closeUp ? '1' : '0'}" data-expression-intensity="${Number(profile.intensity || 0)}" data-composition-mode="all-mood-rest" data-layered-ready="0" data-layered-state="loading">
+          <div class="penny-layered-stack" aria-hidden="true">
+${layers}
+          </div>
+          <img src="${fallbackComposite}" data-fallback-src="${fallbackLegacy}" data-expression-render-mode="registered-composite" data-expression-transition="${transitionMode}" class="penny-art penny-art-registered-composite penny-layered-fallback" style="object-position:50% 50%" alt="${escapeHtmlFn(alt)}" decoding="async" draggable="false" />
+          <div class="penny-hud"><span class="penny-hud-left">PENNY.EXE</span><span class="penny-hud-right">${escapeHtmlFn(label)}</span></div>
+          <div class="penny-hud-bottom">${escapeHtmlFn(String(mood || 'calm').toUpperCase())}</div>
+        </div>
+      `;
+    }
     const asset = (id) => escapeHtmlFn(layeredMotionPack.assets[id].src);
     const fallbackComposite = escapeHtmlFn(layeredMotionPack.fallback.composite || src);
     const fallbackLegacy = escapeHtmlFn(layeredMotionPack.fallback.legacy || fallbackSrc);
