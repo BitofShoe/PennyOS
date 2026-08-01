@@ -97,6 +97,48 @@ function createWebAudioHarness({ energy = 0.2 } = {}) {
   return { FakeAudioContext, contexts };
 }
 
+function createNativeWebAudioHarness() {
+  const contexts = [];
+  const values = new Float32Array(400);
+  values.fill(0);
+  values.fill(0.32, 20, 80);
+  values.fill(0.48, 150, 220);
+  class FakeAudioContext {
+    constructor() {
+      this.destination = { id: 'destination' };
+      this.closed = false;
+      this.sources = [];
+      this.analysers = [];
+      contexts.push(this);
+    }
+
+    createMediaElementSource(audio) {
+      const source = { audio, connect() {}, disconnect() {} };
+      this.sources.push(source);
+      return source;
+    }
+
+    createAnalyser() {
+      const analyser = {
+        fftSize: 512,
+        smoothingTimeConstant: 0,
+        connect() {},
+        disconnect() {},
+        getByteTimeDomainData(target) { target.fill(128); },
+      };
+      this.analysers.push(analyser);
+      return analyser;
+    }
+
+    async resume() {}
+    async close() { this.closed = true; }
+    decodeAudioData() {
+      return Promise.resolve({ sampleRate: 1000, length: values.length, numberOfChannels: 1, duration: values.length / 1000, getChannelData() { return values; } });
+    }
+  }
+  return { FakeAudioContext, contexts };
+}
+
 test('runtime voice controller enables the toggle only when Speaches is ready', async () => {
   const { createRuntimeVoiceController } = await helpersPromise;
   const els = buildEls();
@@ -421,6 +463,56 @@ test('runtime voice controller falls back to a static mouth signal when Web Audi
   await controller.speak('No Web Audio available.');
   assert.ok(events.some((event) => event.type === 'unavailable' && event.reason === 'web-audio-unavailable'));
   assert.equal(audio.instances[0].playCalls, 1);
+});
+
+test('runtime voice controller prepares immutable native timelines without putting phrase text in diagnostics and rebinds replay generations', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const webAudio = createNativeWebAudioHarness();
+  const frames = [];
+  const events = [];
+  let urlCount = 0;
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: webAudio.FakeAudioContext,
+    audioAlignedVisemesEnabled: true,
+    requestFrame(callback) { frames.push(callback); return frames.length; },
+    cancelFrame() {},
+    onPlaybackEvent(event) { events.push(event); },
+    URLApi: {
+      createObjectURL() { urlCount += 1; return `blob:native-${urlCount}`; },
+      revokeObjectURL() {},
+    },
+    apiFetch: async () => ({
+      ok: true,
+      status: 200,
+      async blob() { return { async arrayBuffer() { return new ArrayBuffer(8); } }; },
+    }),
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'qa_fixture' } });
+  controller.setEnabled(true);
+  const first = await controller.speak('Penny, round vowels.');
+  assert.equal(first.ok, true);
+  const firstReady = events.find((event) => event.type === 'native-timeline-ready');
+  assert.ok(firstReady);
+  assert.equal(firstReady.timeline.clock, 'audio.currentTime');
+  assert.equal(firstReady.audio, audio.instances[0]);
+  assert.equal(controller.getPlaybackDiagnostics().nativeActive, true);
+  assert.equal(JSON.stringify(controller.getPlaybackDiagnostics()).includes('Penny'), false);
+  assert.equal(webAudio.contexts.filter((context) => context.closed).length, 1);
+  const firstGeneration = firstReady.generationId;
+  controller.stop();
+  assert.equal(controller.getPlaybackDiagnostics().nativeActive, false);
+  const replay = await controller.replay();
+  assert.equal(replay.ok, true);
+  const readyEvents = events.filter((event) => event.type === 'native-timeline-ready');
+  assert.equal(readyEvents.length, 2);
+  assert.ok(readyEvents[1].generationId > firstGeneration);
+  assert.equal(readyEvents[1].timeline.generationId, readyEvents[1].generationId);
+  assert.notEqual(readyEvents[0].audio, readyEvents[1].audio);
+  frames.shift()?.();
 });
 
 test('runtime voice controller saves provider config through the runtime route', async () => {

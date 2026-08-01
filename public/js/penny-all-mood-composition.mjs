@@ -12,10 +12,10 @@ function safePath(value = '') {
   return typeof value === 'string' && value.startsWith(ROOT) && !value.includes('\\') && !/[?#]/.test(value) && !decodeURIComponent(value).split('/').some((part) => part === '.' || part === '..');
 }
 function feature(windowRef) {
-  if (windowRef?.__PENNY_ENABLE_ALL_MOOD_COMPOSITION__ === true) return true;
+  if (windowRef?.__PENNY_ENABLE_ALL_MOOD_COMPOSITION__ === true || windowRef?.__PENNY_ENABLE_AUDIO_ALIGNED_VISEMES__ === true) return true;
   try {
     const query = new URLSearchParams(windowRef?.location?.search || '');
-    return query.get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM) === '1';
+    return query.get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM) === '1' || query.get('pennyAudioAlignedVisemes') === '1';
   } catch { return false; }
 }
 export function isAllMoodCompositionFeatureEnabled(windowRef = globalThis.window) { return feature(windowRef); }

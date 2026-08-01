@@ -1,0 +1,33 @@
+{
+  "id": "penny-registered-layered-all-mood-audio-aligned-visemes-m5.5-v1",
+  "schemaVersion": 1,
+  "defaultEnabled": false,
+  "desktopVessel": "D",
+  "featureParam": "pennyAudioAlignedVisemes",
+  "controller": "penny-audio-aligned-viseme.v1",
+  "packReferences": {
+    "composition": "penny-registered-layered-all-mood-composition-m5.1-v1",
+    "idle": "penny-registered-layered-all-mood-idle-m5.2-v1",
+    "mouthVocabulary": "penny-registered-layered-all-mood-mouth-vocabulary-m5.3-v1"
+  },
+  "timing": {
+    "frameMs": 20,
+    "maxDurationMs": 120000,
+    "maxCueCount": 160
+  },
+  "scope": {
+    "tier": "M5.5",
+    "hiddenDefaultOff": true,
+    "audioClock": "audio.currentTime",
+    "staticRestFallback": true,
+    "manualMouthOwnershipPreserved": true
+  },
+  "explicitlyExcluded": [
+    "phoneme-accurate-pronunciation",
+    "provider-timestamps",
+    "external-aligners",
+    "audio-alteration",
+    "default-on-promotion",
+    "mobile-or-public-browser-parity"
+  ]
+}
