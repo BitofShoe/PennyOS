@@ -1,6 +1,7 @@
 /** Exact, opt-in all-mood rest composition. Slice 8 deliberately has no animation or voice ownership. */
 export const ALL_MOOD_COMPOSITION_PACK_URL = '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json';
 export const ALL_MOOD_COMPOSITION_FEATURE_PARAM = 'pennyAllMoodComposition';
+export const ALL_MOOD_IDLE_FEATURE_PARAM = 'pennyAllMoodIdle';
 export const ALL_MOOD_COMPOSITION_PACK_ID = 'penny-registered-layered-all-mood-composition-m5.1-v1';
 export const ALL_MOOD_PUBLIC = Object.freeze(['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed']);
 const ROOT = '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/';
@@ -11,7 +12,10 @@ function safePath(value = '') {
 }
 function feature(windowRef) {
   if (windowRef?.__PENNY_ENABLE_ALL_MOOD_COMPOSITION__ === true) return true;
-  try { return new URLSearchParams(windowRef?.location?.search || '').get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1'; } catch { return false; }
+  try {
+    const query = new URLSearchParams(windowRef?.location?.search || '');
+    return query.get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1';
+  } catch { return false; }
 }
 export function isAllMoodCompositionFeatureEnabled(windowRef = globalThis.window) { return feature(windowRef); }
 export function shouldUseAllMoodComposition({ windowRef = globalThis.window, documentRef = globalThis.document, compositionPack = null, mood = '' } = {}) {
@@ -30,15 +34,20 @@ export function normalizeAllMoodCompositionPack(value) {
   }
   const controls = value.registeredControls;
   if (!controls || typeof controls !== 'object') throw new Error('Missing registered control map');
+  const normalizedControls = {};
+  for (const [id, src] of Object.entries(controls)) {
+    if (!/^[a-z0-9_]+$/i.test(id) || !safePath(`${ROOT}${src || ''}`)) throw new Error(`Unsafe all-mood control: ${id || 'unknown'}`);
+    normalizedControls[id] = `${ROOT}${src}`;
+  }
   const moods = {};
   for (const mood of ALL_MOOD_PUBLIC) {
     const entry = value.moods?.[mood];
     const expected = REST.map((id) => id.replace('{mood}', mood));
-    if (!entry || JSON.stringify(entry.restLayerOrder) !== JSON.stringify(expected) || !assets[`overlay-${mood}`] || !Array.isArray(entry.controlsBackToFront) || !entry.controlsBackToFront.length || !entry.controlsBackToFront.every((id) => safePath(`${ROOT}${controls[id] || ''}`)) || !entry.controlsBackToFront.includes(entry.restMouth) || entry.fallback !== `/sprites/packs/penny-2d25d-v1.4/composites/${mood}.png`) throw new Error(`Unsafe all-mood composition: ${mood}`);
+    if (!entry || JSON.stringify(entry.restLayerOrder) !== JSON.stringify(expected) || !assets[`overlay-${mood}`] || !Array.isArray(entry.controlsBackToFront) || !entry.controlsBackToFront.length || !entry.controlsBackToFront.every((id) => normalizedControls[id]) || !entry.controlsBackToFront.includes(entry.restMouth) || entry.fallback !== `/sprites/packs/penny-2d25d-v1.4/composites/${mood}.png`) throw new Error(`Unsafe all-mood composition: ${mood}`);
     moods[mood] = Object.freeze({ ...entry, restLayerOrder: Object.freeze([...entry.restLayerOrder]), controlsBackToFront: Object.freeze([...entry.controlsBackToFront]) });
   }
   if (Object.keys(value.moods || {}).some((mood) => !ALL_MOOD_PUBLIC.includes(mood)) || value.scope?.staticRestOnly !== true) throw new Error('Unexpected all-mood composition policy');
-  return Object.freeze({ normalized: true, id: value.id, renderMode: value.renderMode, assets: Object.freeze(assets), moods: Object.freeze(moods) });
+  return Object.freeze({ normalized: true, id: value.id, renderMode: value.renderMode, assets: Object.freeze(assets), controls: Object.freeze(normalizedControls), moods: Object.freeze(moods) });
 }
 export async function loadAllMoodCompositionPack({ fetchFn = globalThis.fetch, url = ALL_MOOD_COMPOSITION_PACK_URL } = {}) {
   if (typeof fetchFn !== 'function') throw new Error('Composition manifest fetch is unavailable');

@@ -77,6 +77,12 @@ import {
   shouldUseAllMoodComposition,
 } from './penny-all-mood-composition.mjs';
 import {
+  createAllMoodIdleController,
+  isAllMoodIdleFeatureEnabled,
+  loadAllMoodIdlePack,
+  shouldUseAllMoodIdle,
+} from './penny-all-mood-idle.mjs';
+import {
   createRuntimeVoiceController,
 } from './penny-runtime-voice.mjs';
 import {
@@ -391,6 +397,7 @@ function applyExpressionDecision({
 let activeExpressionPack = createDefaultExpressionPackRuntime();
 let activeLayeredMotionPack = null;
 let activeAllMoodCompositionPack = null;
+let activeAllMoodIdlePack = null;
 const layeredMotionControllers = new Map();
 
 function forwardVoicePlaybackToLayeredMotion(event = {}) {
@@ -424,6 +431,13 @@ async function loadAllMoodCompositionPackIfEnabled() {
   if (!isAllMoodCompositionFeatureEnabled(window)) return null;
   try { activeAllMoodCompositionPack = await loadAllMoodCompositionPack({ fetchFn: (...args) => fetch(...args) }); } catch {}
   return activeAllMoodCompositionPack;
+}
+
+async function loadAllMoodIdlePackIfEnabled() {
+  activeAllMoodIdlePack = null;
+  if (!isAllMoodIdleFeatureEnabled(window) || !activeAllMoodCompositionPack) return null;
+  try { activeAllMoodIdlePack = await loadAllMoodIdlePack({ fetchFn: (...args) => fetch(...args), compositionPack: activeAllMoodCompositionPack }); } catch {}
+  return activeAllMoodIdlePack;
 }
 
 function appendMessageDecor(item, decorSeed, role) {
@@ -489,21 +503,30 @@ function attachLayeredMotionControllers(containers = []) {
   for (const container of containers) {
     const root = container?.querySelector?.('.penny-registered-layered');
     if (!root) continue;
-    if (!activeLayeredMotionPack && root.dataset.compositionMode !== 'all-mood-rest') {
+    if (!activeLayeredMotionPack && !activeAllMoodCompositionPack && !['all-mood-rest', 'all-mood-idle'].includes(root.dataset.compositionMode)) {
       root.dataset.layeredState = 'fallback';
       root.dataset.layeredFallbackReason = 'motion-pack-unavailable';
       continue;
     }
     try {
-      const controller = root.dataset.compositionMode === 'all-mood-rest'
-        ? createAllMoodCompositionController(root, { onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; } })
-        : createRegisteredLayeredMotionController(root, {
+      const controller = root.dataset.compositionMode === 'all-mood-idle'
+        ? createAllMoodIdleController(root, {
+          windowRef: window,
+          documentRef: document,
+          compositionPack: activeAllMoodCompositionPack,
+          idlePack: activeAllMoodIdlePack,
+          motionMode: avatarMotionMode,
+          onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
+        })
+        : root.dataset.compositionMode === 'all-mood-rest'
+          ? createAllMoodCompositionController(root, { onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; } })
+          : createRegisteredLayeredMotionController(root, {
         windowRef: window,
         documentRef: document,
         motionPack: activeLayeredMotionPack,
         motionMode: avatarMotionMode,
         onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
-      });
+          });
       if (!controller) {
         root.dataset.layeredState = 'fallback';
         root.dataset.layeredFallbackReason ||= 'controller-precondition';
@@ -586,14 +609,22 @@ function renderSprite(mood, palette) {
     compositionPack: activeAllMoodCompositionPack,
     mood,
   });
-  const useLayeredCore = useAllMoodComposition || shouldUseRegisteredLayeredMotion({
+  const useAllMoodIdle = shouldUseAllMoodIdle({
+    windowRef: window,
+    documentRef: document,
+    compositionPack: activeAllMoodCompositionPack,
+    idlePack: activeAllMoodIdlePack,
+    mood,
+    motionMode: avatarMotionMode,
+  });
+  const useLayeredCore = useAllMoodIdle || useAllMoodComposition || shouldUseRegisteredLayeredMotion({
     windowRef: window,
     documentRef: document,
     motionPack: activeLayeredMotionPack,
     mood,
     motionMode: avatarMotionMode,
   });
-  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${useLayeredCore ? 'layered' : 'static'}`;
+  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${useAllMoodIdle ? 'idle' : useLayeredCore ? 'layered' : 'static'}`;
   const hasMissingSprite = containers.some((container) => !container.querySelector('.penny-display'));
   if (spriteKey === _lastSpriteKey && !hasMissingSprite) return;
   const transitionGeneration = ++_spriteTransitionGeneration;
@@ -614,6 +645,10 @@ function renderSprite(mood, palette) {
     for (const container of containers) {
       destroyLayeredMotionControllers([container]);
       container.innerHTML = htmlForContainer(container);
+      if (useAllMoodIdle && container === els.coreFace) {
+        const root = container.querySelector('.penny-registered-layered');
+        if (root) { root.dataset.compositionMode = 'all-mood-idle'; root.dataset.compositionMood = mood; }
+      }
       container.style.transition = '';
       container.style.opacity = '1';
     }
@@ -640,6 +675,10 @@ function renderSprite(mood, palette) {
     for (const container of containers) {
       destroyLayeredMotionControllers([container]);
       container.innerHTML = htmlForContainer(container);
+      if (useAllMoodIdle && container === els.coreFace) {
+        const root = container.querySelector('.penny-registered-layered');
+        if (root) { root.dataset.compositionMode = 'all-mood-idle'; root.dataset.compositionMood = mood; }
+      }
     }
     applyCompanionArtFallbacks(containers);
     attachLayeredMotionControllers(containers);
@@ -765,6 +804,12 @@ function renderAvatarMotionSettings() {
   }
   if (avatarMotionMode === 'off') {
     els.avatarMotionNote.textContent = 'Avatar motion is off. Penny keeps the approved static composite.';
+    return;
+  }
+  if (activeAllMoodIdlePack && isAllMoodIdleFeatureEnabled(window)) {
+    els.avatarMotionNote.textContent = avatarMotionMode === 'subtle'
+      ? 'Subtle keeps the hidden all-mood idle at half physical amplitude and disables wandering glances.'
+      : 'Full uses the hidden all-mood idle policy. Every mood keeps its approved rest face and static fallback.';
     return;
   }
   if (avatarMotionMode === 'subtle') {
@@ -1824,6 +1869,7 @@ async function initializeExpressionPack() {
     await loadExpressionPackManifest();
     await loadLayeredMotionPackIfEnabled();
     await loadAllMoodCompositionPackIfEnabled();
+    await loadAllMoodIdlePackIfEnabled();
     _lastSpriteKey = '';
     _lastRenderedMood = '';
     _lastPresentationProfile = null;

@@ -1,0 +1,46 @@
+{
+  "id": "penny-registered-layered-all-mood-idle-m5.2-v1",
+  "schemaVersion": 1,
+  "defaultEnabled": false,
+  "desktopVessel": "D",
+  "compositionPack": {
+    "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
+    "manifest": "/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json",
+    "assetRoot": "/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/"
+  },
+  "sources": {
+    "gateA11": { "sha256": "708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217" },
+    "eightMoodV14": { "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7" }
+  },
+  "controls": [
+    { "id": "eyes_closed", "src": "controls/face/eyes_closed.png", "bytes": 30076, "sha256": "fa6591b96acbeacc4d2ea38240e620487f1e363391664cdb459b464f302cd537" },
+    { "id": "eyes_half", "src": "controls/face/eyes_half.png", "bytes": 26946, "sha256": "b79096332b1a61d01076367bc121a6acbd9cc425b4f47030874d62f8efd6b665" },
+    { "id": "gaze_left", "src": "controls/face/gaze_left.png", "bytes": 37778, "sha256": "177b9f563b0b249832c6751524a949ea5e92f8650ba500443949a31d8e1af7d4" },
+    { "id": "gaze_right", "src": "controls/face/gaze_right.png", "bytes": 37579, "sha256": "4d623cc772deddac33a25e9b645627ce51684d1686798ebda9554cdb8ece4d6c" },
+    { "id": "eye_sparkle_excited", "src": "controls/mood/eye_sparkle_excited.png", "bytes": 5140, "sha256": "8665d39caf7f9bc92b5f3be3ebf2bc8d1f55a74e077b72909bcecdea0769a34f" },
+    { "id": "eye_sparkle_surprised", "src": "controls/mood/eye_sparkle_surprised.png", "bytes": 4926, "sha256": "f1f48a6897859fd76aaf10947996e220d97b184fe499f4f46b9e236ad18cf169" }
+  ],
+  "motion": {
+    "breath": { "periodMs": 4000, "amplitudeYCssPx": 2 },
+    "rearHair": { "amplitudeXCssPx": 2, "amplitudeYCssPx": 1, "lagMs": 100 },
+    "blink": { "intervalMinMs": 2500, "intervalMaxMs": 3200, "halfCloseMs": 65, "closedMs": 75, "halfOpenMs": 75, "openSettleMs": 65 },
+    "gaze": { "holdMinMs": 800, "holdMaxMs": 1500, "intervalMinMs": 4200, "intervalMaxMs": 6800 },
+    "accent": { "periodMs": 5200, "minOpacity": 0.08, "maxOpacity": 0.32 }
+  },
+  "moodPolicy": {
+    "calm": { "physical": true, "blink": true, "gaze": "wander", "accent": "none" },
+    "happy": { "physical": true, "blink": true, "gaze": "rest-locked", "accent": "none" },
+    "excited": { "physical": true, "blink": true, "gaze": "rest-locked", "accent": "sparkle" },
+    "thinking": { "physical": true, "blink": false, "gaze": "rest-locked", "accent": "none" },
+    "surprised": { "physical": true, "blink": false, "gaze": "rest-locked", "accent": "sparkle" },
+    "flirty": { "physical": true, "blink": false, "gaze": "rest-locked", "accent": "wink-rest-locked" },
+    "smug": { "physical": true, "blink": false, "gaze": "rest-locked", "accent": "none" },
+    "annoyed": { "physical": true, "blink": false, "gaze": "rest-locked", "accent": "none" }
+  },
+  "scope": {
+    "tier": "M5.2",
+    "autonomousIdleOnly": true,
+    "staticRestFallback": true,
+    "explicitlyExcluded": ["mouth", "voice", "viseme", "default-on", "framework-dependency", "front-hair-motion", "head-rotation", "scale-pulse"]
+  }
+}

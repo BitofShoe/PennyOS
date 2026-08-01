@@ -669,9 +669,9 @@ html.expression-loading .msg-avatar {
   animation: none;
 }
 
-/* The approved calm-only layered renderer is feature-flagged off by default.
-   It remains visually on the byte-locked v1.4 composite until every local
-   layer has loaded; any layer failure keeps this fallback visible. */
+/* Registered layered renderers are feature-flagged off by default. They remain
+   on the byte-locked v1.4 composite until every local layer has loaded; any
+   layer failure keeps that mood's individual fallback visible. */
 .penny-display.penny-registered-layered {
   isolation: isolate;
 }

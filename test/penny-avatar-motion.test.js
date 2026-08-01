@@ -9,7 +9,9 @@ const { checkMotionPack, DEFAULT_PACK_ROOT } = require('../scripts/check-penny-a
 
 const motionHelpers = import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'penny-avatar-motion.mjs')).href);
 const compositionHelpers = import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'penny-all-mood-composition.mjs')).href);
+const idleHelpers = import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'penny-all-mood-idle.mjs')).href);
 const { checkAllMoodCompositionPack, DEFAULT_PACK_ROOT: ALL_MOOD_PACK_ROOT } = require('../scripts/check-penny-all-mood-composition-assets');
+const { checkAllMoodIdlePack, IDLE_ROOT } = require('../scripts/check-penny-all-mood-idle-assets');
 
 test('all-eight registered rest-composition pack is receipted and retains each exact v1.4 fallback', async () => {
   const result = checkAllMoodCompositionPack();
@@ -22,6 +24,88 @@ test('all-eight registered rest-composition pack is receipted and retains each e
   const enabledWindow = { location: { search: '?pennyAllMoodComposition=1' }, matchMedia: () => ({ matches: true }) };
   assert.equal(helpers.shouldUseAllMoodComposition({ windowRef: enabledWindow, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: pack, mood: 'annoyed' }), true);
   assert.equal(helpers.shouldUseAllMoodComposition({ windowRef: enabledWindow, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack: pack, mood: 'unknown' }), false);
+});
+
+function buildAllMoodIdleDom({ failControl = '' } = {}) {
+  const images = [];
+  const createNode = (dataset = {}) => {
+    const listeners = new Map();
+    const node = {
+      dataset: { ...dataset }, style: {}, complete: true, src: '', className: '',
+      addEventListener(type, listener) { listeners.set(type, listener); },
+      removeEventListener(type) { listeners.delete(type); },
+      setAttribute() {},
+      get naturalWidth() { return this.dataset.idleControl === failControl ? 0 : 1024; },
+    };
+    return node;
+  };
+  for (const id of ['back-hair', 'torso', 'head-face', 'neck-headphones-choker', 'front-hair', 'overlay-calm']) images.push(createNode({ compositionAsset: id }));
+  const frontHair = images.find((node) => node.dataset.compositionAsset === 'front-hair');
+  const stack = { insertBefore(node, before) { const index = images.indexOf(before); images.splice(index < 0 ? images.length : index, 0, node); } };
+  const visibilityListeners = new Map();
+  const documentRef = {
+    visibilityState: 'visible',
+    createElement() { return createNode(); },
+    addEventListener(type, listener) { visibilityListeners.set(type, listener); },
+    removeEventListener(type) { visibilityListeners.delete(type); },
+  };
+  const root = {
+    dataset: { compositionMood: 'calm' }, ownerDocument: documentRef,
+    querySelector(selector) {
+      if (selector === '.penny-layered-stack') return stack;
+      const compositionAsset = selector.match(/data-composition-asset="([^"]+)"/)?.[1];
+      return compositionAsset ? images.find((node) => node.dataset.compositionAsset === compositionAsset) : null;
+    },
+    querySelectorAll(selector) { return selector === 'img[data-composition-asset]' ? images.filter((node) => node.dataset.compositionAsset) : []; },
+  };
+  return { root, images, documentRef, visibilityListeners };
+}
+
+test('all-mood idle pack is receipted, hidden, and policy-explicit without mouth or voice ownership', async () => {
+  const result = checkAllMoodIdlePack();
+  assert.equal(result.ok, true);
+  assert.equal(result.controlCount, 6);
+  const composition = await compositionHelpers;
+  const idle = await idleHelpers;
+  const compositionPack = composition.normalizeAllMoodCompositionPack(JSON.parse(fs.readFileSync(path.join(ALL_MOOD_PACK_ROOT, 'manifest.json'), 'utf8')));
+  const idlePack = idle.normalizeAllMoodIdlePack(JSON.parse(fs.readFileSync(path.join(IDLE_ROOT, 'manifest.json'), 'utf8')), compositionPack);
+  assert.equal(idlePack.moodPolicy.flirty.accent, 'wink-rest-locked');
+  assert.equal(idlePack.moodPolicy.excited.accent, 'sparkle');
+  assert.equal(idlePack.moodPolicy.surprised.blink, false);
+  assert.equal(idle.shouldUseAllMoodIdle({ windowRef: { location: { search: '?pennyAllMoodIdle=1' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack, idlePack, mood: 'happy' }), true);
+  assert.equal(idle.shouldUseAllMoodIdle({ windowRef: { location: { search: '?pennyAllMoodIdle=1' }, matchMedia: () => ({ matches: true }) }, documentRef: { documentElement: { dataset: { vesselFit: 'D' } } }, compositionPack, idlePack, mood: 'happy', motionMode: 'off' }), false);
+});
+
+test('all-mood idle controller keeps rest controls hidden, bounds traces, and isolates a control failure to its mood', async () => {
+  const composition = await compositionHelpers;
+  const idle = await idleHelpers;
+  const compositionPack = composition.normalizeAllMoodCompositionPack(JSON.parse(fs.readFileSync(path.join(ALL_MOOD_PACK_ROOT, 'manifest.json'), 'utf8')));
+  const idlePack = idle.normalizeAllMoodIdlePack(JSON.parse(fs.readFileSync(path.join(IDLE_ROOT, 'manifest.json'), 'utf8')), compositionPack);
+  let time = 0; const frames = [];
+  const { root, images, documentRef, visibilityListeners } = buildAllMoodIdleDom();
+  const windowRef = { performance: { now: () => time }, matchMedia: () => ({ matches: false }), requestAnimationFrame: (callback) => { frames.push(callback); return frames.length; }, cancelAnimationFrame() {} };
+  const controller = idle.createAllMoodIdleController(root, { windowRef, documentRef, compositionPack, idlePack, randomFn: () => 0 });
+  assert.ok(controller);
+  assert.equal(root.dataset.layeredState, 'idle-running');
+  assert.equal(images.filter((node) => node.dataset.idleControl).every((node) => node.style.opacity === '0'), true);
+  for (const next of [0, 1000, 2500, 2570, 2650, 2800, 5000, 6500]) { time = next; frames.shift()?.(time); }
+  const diagnostic = controller.getDiagnostics();
+  assert.equal(diagnostic.mood, 'calm');
+  assert.equal(diagnostic.nodeCount, 8);
+  assert.ok(diagnostic.events.some((event) => event.type === 'blink-start'));
+  assert.ok(diagnostic.samples.length > 0 && diagnostic.samples.length <= 240);
+  assert.match(images.find((node) => node.dataset.compositionAsset === 'torso').style.transform, /translate3d/);
+  documentRef.visibilityState = 'hidden'; visibilityListeners.get('visibilitychange')();
+  assert.equal(controller.getDiagnostics().running, false);
+  documentRef.visibilityState = 'visible'; time = 7000; visibilityListeners.get('visibilitychange')();
+  controller.destroy();
+  assert.equal(images.filter((node) => node.dataset.idleControl).every((node) => node.style.opacity === '0'), true);
+  const broken = buildAllMoodIdleDom({ failControl: 'eyes_closed' });
+  broken.root.dataset.compositionMood = 'happy';
+  const brokenController = idle.createAllMoodIdleController(broken.root, { windowRef, documentRef: broken.documentRef, compositionPack, idlePack, randomFn: () => 0 });
+  assert.ok(brokenController);
+  assert.equal(broken.root.dataset.layeredState, 'fallback');
+  assert.equal(brokenController.getDiagnostics().failed, true);
 });
 
 test('registered layered motion pack is byte-locked to Gate A.1.1 and v1.4 calm sources', () => {
