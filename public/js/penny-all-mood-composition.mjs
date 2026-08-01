@@ -2,6 +2,7 @@
 export const ALL_MOOD_COMPOSITION_PACK_URL = '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json';
 export const ALL_MOOD_COMPOSITION_FEATURE_PARAM = 'pennyAllMoodComposition';
 export const ALL_MOOD_IDLE_FEATURE_PARAM = 'pennyAllMoodIdle';
+export const ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM = 'pennyAllMoodMouth';
 export const ALL_MOOD_COMPOSITION_PACK_ID = 'penny-registered-layered-all-mood-composition-m5.1-v1';
 export const ALL_MOOD_PUBLIC = Object.freeze(['calm', 'happy', 'excited', 'thinking', 'surprised', 'flirty', 'smug', 'annoyed']);
 const ROOT = '/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/';
@@ -14,7 +15,7 @@ function feature(windowRef) {
   if (windowRef?.__PENNY_ENABLE_ALL_MOOD_COMPOSITION__ === true) return true;
   try {
     const query = new URLSearchParams(windowRef?.location?.search || '');
-    return query.get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1';
+    return query.get(ALL_MOOD_COMPOSITION_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_IDLE_FEATURE_PARAM) === '1' || query.get(ALL_MOOD_MOUTH_VOCABULARY_FEATURE_PARAM) === '1';
   } catch { return false; }
 }
 export function isAllMoodCompositionFeatureEnabled(windowRef = globalThis.window) { return feature(windowRef); }

@@ -1,0 +1,38 @@
+{
+  "id": "penny-registered-layered-all-mood-mouth-vocabulary-m5.3-v1",
+  "schemaVersion": 1,
+  "defaultEnabled": false,
+  "desktopVessel": "D",
+  "compositionPack": {
+    "id": "penny-registered-layered-all-mood-composition-m5.1-v1",
+    "assetRoot": "/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/"
+  },
+  "idlePack": { "id": "penny-registered-layered-all-mood-idle-m5.2-v1" },
+  "sources": {
+    "gateA11": { "sha256": "708ed5db0daf34c8d9de2604b68ebcfd570651dab8bc51c4a63620c233381217" },
+    "eightMoodV14": { "sha256": "f7ae7631b76bcc4a5a9afee4e1e1b9e9ca128842ef8ac27eda31f181828238c7" }
+  },
+  "poses": [
+    { "id": "closed", "src": "controls/face/mouth_closed.png", "bytes": 8104, "sha256": "8fc1faf68639d335b74f39901e50aa40209eaf2b82912e40e1af8145d0b5faef", "sourceControl": "mouth_closed", "role": "closure" },
+    { "id": "narrow", "src": "controls/face/mouth_small.png", "bytes": 8242, "sha256": "1650a90e96d8bf2080f6b48db86c44a0c29b30bd1dbb0de5756213baa1afc332", "sourceControl": "mouth_small", "role": "narrow" },
+    { "id": "open", "src": "controls/face/mouth_wide.png", "bytes": 9596, "sha256": "d0d84cbf40df6d61bd62310e7bb46cbe9d78cebedcdd693f36064419b398072d", "sourceControl": "mouth_wide", "role": "open" },
+    { "id": "round", "src": "controls/mood/mouth_surprised.png", "bytes": 9392, "sha256": "838597c8fa0b0f2e6c1df5e5d4c61f06b00d9863197fbc76bc668cf6c34efbce", "sourceControl": "mouth_surprised", "role": "round" }
+  ],
+  "moodPolicy": {
+    "calm": { "restSource": "mouth_closed", "poses": ["closed", "narrow", "open", "round"] },
+    "happy": { "restSource": "mouth_smile", "poses": ["closed", "narrow", "open", "round"] },
+    "excited": { "restSource": "mouth_wide", "poses": ["closed", "narrow", "open", "round"] },
+    "thinking": { "restSource": "mouth_thinking", "poses": ["closed", "narrow", "open", "round"] },
+    "surprised": { "restSource": "mouth_surprised", "poses": ["closed", "narrow", "open", "round"] },
+    "flirty": { "restSource": "mouth_flirty", "poses": ["closed", "narrow", "open", "round"] },
+    "smug": { "restSource": "mouth_smug", "poses": ["closed", "narrow", "open", "round"] },
+    "annoyed": { "restSource": "mouth_annoyed", "poses": ["closed", "narrow", "open", "round"] }
+  },
+  "scope": {
+    "tier": "M5.3",
+    "hiddenArtGateOnly": true,
+    "staticRestFallback": true,
+    "exactRestRestoration": true,
+    "explicitlyExcluded": ["voice-ownership", "text-cues", "audio-alignment", "lip-sync-claim", "default-on", "framework-dependency", "full-face-repaint", "fv-pose"]
+  }
+}

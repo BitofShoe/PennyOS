@@ -83,6 +83,12 @@ import {
   shouldUseAllMoodIdle,
 } from './penny-all-mood-idle.mjs';
 import {
+  createAllMoodMouthVocabularyController,
+  isAllMoodMouthVocabularyFeatureEnabled,
+  loadAllMoodMouthVocabularyPack,
+  shouldUseAllMoodMouthVocabulary,
+} from './penny-all-mood-mouth-vocabulary.mjs';
+import {
   createRuntimeVoiceController,
 } from './penny-runtime-voice.mjs';
 import {
@@ -398,6 +404,7 @@ let activeExpressionPack = createDefaultExpressionPackRuntime();
 let activeLayeredMotionPack = null;
 let activeAllMoodCompositionPack = null;
 let activeAllMoodIdlePack = null;
+let activeAllMoodMouthVocabularyPack = null;
 const layeredMotionControllers = new Map();
 
 function forwardVoicePlaybackToLayeredMotion(event = {}) {
@@ -435,9 +442,16 @@ async function loadAllMoodCompositionPackIfEnabled() {
 
 async function loadAllMoodIdlePackIfEnabled() {
   activeAllMoodIdlePack = null;
-  if (!isAllMoodIdleFeatureEnabled(window) || !activeAllMoodCompositionPack) return null;
+  if ((!isAllMoodIdleFeatureEnabled(window) && !isAllMoodMouthVocabularyFeatureEnabled(window)) || !activeAllMoodCompositionPack) return null;
   try { activeAllMoodIdlePack = await loadAllMoodIdlePack({ fetchFn: (...args) => fetch(...args), compositionPack: activeAllMoodCompositionPack }); } catch {}
   return activeAllMoodIdlePack;
+}
+
+async function loadAllMoodMouthVocabularyPackIfEnabled() {
+  activeAllMoodMouthVocabularyPack = null;
+  if (!isAllMoodMouthVocabularyFeatureEnabled(window) || !activeAllMoodCompositionPack || !activeAllMoodIdlePack) return null;
+  try { activeAllMoodMouthVocabularyPack = await loadAllMoodMouthVocabularyPack({ fetchFn: (...args) => fetch(...args), compositionPack: activeAllMoodCompositionPack, idlePack: activeAllMoodIdlePack }); } catch {}
+  return activeAllMoodMouthVocabularyPack;
 }
 
 function appendMessageDecor(item, decorSeed, role) {
@@ -503,13 +517,23 @@ function attachLayeredMotionControllers(containers = []) {
   for (const container of containers) {
     const root = container?.querySelector?.('.penny-registered-layered');
     if (!root) continue;
-    if (!activeLayeredMotionPack && !activeAllMoodCompositionPack && !['all-mood-rest', 'all-mood-idle'].includes(root.dataset.compositionMode)) {
+    if (!activeLayeredMotionPack && !activeAllMoodCompositionPack && !['all-mood-rest', 'all-mood-idle', 'all-mood-mouth-vocabulary'].includes(root.dataset.compositionMode)) {
       root.dataset.layeredState = 'fallback';
       root.dataset.layeredFallbackReason = 'motion-pack-unavailable';
       continue;
     }
     try {
-      const controller = root.dataset.compositionMode === 'all-mood-idle'
+      const controller = root.dataset.compositionMode === 'all-mood-mouth-vocabulary'
+        ? createAllMoodMouthVocabularyController(root, {
+          windowRef: window,
+          documentRef: document,
+          compositionPack: activeAllMoodCompositionPack,
+          idlePack: activeAllMoodIdlePack,
+          mouthVocabularyPack: activeAllMoodMouthVocabularyPack,
+          motionMode: avatarMotionMode,
+          onFallback: (reason) => { root.dataset.layeredFallbackReason = reason; },
+        })
+        : root.dataset.compositionMode === 'all-mood-idle'
         ? createAllMoodIdleController(root, {
           windowRef: window,
           documentRef: document,
@@ -617,14 +641,23 @@ function renderSprite(mood, palette) {
     mood,
     motionMode: avatarMotionMode,
   });
-  const useLayeredCore = useAllMoodIdle || useAllMoodComposition || shouldUseRegisteredLayeredMotion({
+  const useAllMoodMouthVocabulary = shouldUseAllMoodMouthVocabulary({
+    windowRef: window,
+    documentRef: document,
+    compositionPack: activeAllMoodCompositionPack,
+    idlePack: activeAllMoodIdlePack,
+    mouthVocabularyPack: activeAllMoodMouthVocabularyPack,
+    mood,
+    motionMode: avatarMotionMode,
+  });
+  const useLayeredCore = useAllMoodMouthVocabulary || useAllMoodIdle || useAllMoodComposition || shouldUseRegisteredLayeredMotion({
     windowRef: window,
     documentRef: document,
     motionPack: activeLayeredMotionPack,
     mood,
     motionMode: avatarMotionMode,
   });
-  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${useAllMoodIdle ? 'idle' : useLayeredCore ? 'layered' : 'static'}`;
+  const spriteKey = `${mood}:${intensity}:${profile.variantIndex}:${profile.closeUp ? 'close' : 'wide'}:${variant?.src || 'default'}:${avatarMotionMode}:${useAllMoodMouthVocabulary ? 'mouth-vocabulary' : useAllMoodIdle ? 'idle' : useLayeredCore ? 'layered' : 'static'}`;
   const hasMissingSprite = containers.some((container) => !container.querySelector('.penny-display'));
   if (spriteKey === _lastSpriteKey && !hasMissingSprite) return;
   const transitionGeneration = ++_spriteTransitionGeneration;
@@ -645,9 +678,9 @@ function renderSprite(mood, palette) {
     for (const container of containers) {
       destroyLayeredMotionControllers([container]);
       container.innerHTML = htmlForContainer(container);
-      if (useAllMoodIdle && container === els.coreFace) {
+      if ((useAllMoodIdle || useAllMoodMouthVocabulary) && container === els.coreFace) {
         const root = container.querySelector('.penny-registered-layered');
-        if (root) { root.dataset.compositionMode = 'all-mood-idle'; root.dataset.compositionMood = mood; }
+        if (root) { root.dataset.compositionMode = useAllMoodMouthVocabulary ? 'all-mood-mouth-vocabulary' : 'all-mood-idle'; root.dataset.compositionMood = mood; }
       }
       container.style.transition = '';
       container.style.opacity = '1';
@@ -675,9 +708,9 @@ function renderSprite(mood, palette) {
     for (const container of containers) {
       destroyLayeredMotionControllers([container]);
       container.innerHTML = htmlForContainer(container);
-      if (useAllMoodIdle && container === els.coreFace) {
+      if ((useAllMoodIdle || useAllMoodMouthVocabulary) && container === els.coreFace) {
         const root = container.querySelector('.penny-registered-layered');
-        if (root) { root.dataset.compositionMode = 'all-mood-idle'; root.dataset.compositionMood = mood; }
+        if (root) { root.dataset.compositionMode = useAllMoodMouthVocabulary ? 'all-mood-mouth-vocabulary' : 'all-mood-idle'; root.dataset.compositionMood = mood; }
       }
     }
     applyCompanionArtFallbacks(containers);
@@ -1870,6 +1903,7 @@ async function initializeExpressionPack() {
     await loadLayeredMotionPackIfEnabled();
     await loadAllMoodCompositionPackIfEnabled();
     await loadAllMoodIdlePackIfEnabled();
+    await loadAllMoodMouthVocabularyPackIfEnabled();
     _lastSpriteKey = '';
     _lastRenderedMood = '';
     _lastPresentationProfile = null;
