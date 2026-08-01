@@ -1,5 +1,5 @@
 /*
- * Browser-only proof for Animation Roadmap Slices 1-6.
+ * Browser-only proof for Animation Roadmap Slices 1-7.
  * Serves public/ with deterministic API stubs, never starts Penny's server,
  * and never performs model discovery or lifecycle operations.
  */
@@ -23,6 +23,15 @@ const RAW_ROOT = path.join(OUTPUT_ROOT, 'raw');
 const VIDEO_ROOT = path.join(OUTPUT_ROOT, 'video');
 const REPORT_PATH = path.join(OUTPUT_ROOT, 'report.json');
 const NATURAL_DURATION_MS = Math.max(10000, Math.min(20000, Number(parseArg('--duration-ms', '20000')) || 20000));
+const LONG_PROFILE_DURATION_MS = (() => {
+  const raw = parseArg('--long-profile-duration-ms');
+  if (!raw) return 0;
+  const duration = Number(raw);
+  if (!Number.isFinite(duration) || duration < 600000 || duration > 900000) {
+    throw new Error('--long-profile-duration-ms must be between 600000 and 900000 milliseconds.');
+  }
+  return Math.round(duration);
+})();
 
 function ensureDir(dir) { fs.mkdirSync(dir, { recursive: true }); }
 
@@ -275,6 +284,94 @@ async function captureCore(page, outputPath) {
   });
 }
 
+async function runLongMotionProfile(page, durationMs) {
+  const sampleIntervalMs = 5000;
+  await page.evaluate(() => {
+    const prior = window.__pennyLongMotionProfile;
+    prior?.stop?.();
+    const samples = [];
+    let active = true;
+    let previous = performance.now();
+    const tick = (now) => {
+      const delta = now - previous;
+      previous = now;
+      if (delta > 0 && delta < 1000) samples.push(delta);
+      if (active) requestAnimationFrame(tick);
+    };
+    window.__pennyLongMotionProfile = {
+      samples,
+      stop() { active = false; },
+    };
+    requestAnimationFrame(tick);
+  });
+
+  const started = Date.now();
+  const samples = [];
+  while (Date.now() - started < durationMs) {
+    const sample = await page.evaluate((atMs) => {
+      const root = document.querySelector('#coreFace .penny-registered-layered');
+      const controller = root?.__pennyLayeredMotionController;
+      const images = Array.from(root?.querySelectorAll('img[data-motion-asset]') || []);
+      const heapUsedBytes = Number.isFinite(performance.memory?.usedJSHeapSize)
+        ? performance.memory.usedJSHeapSize
+        : null;
+      return {
+        atMs,
+        layeredState: root?.dataset.layeredState || '',
+        controllerRunning: controller?.getDiagnostics?.().running === true,
+        nodeCount: images.length,
+        sourceCount: new Set(images.map((image) => image.getAttribute('src') || '')).size,
+        overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+        overflowY: document.documentElement.scrollHeight > document.documentElement.clientHeight + 1,
+        heapUsedBytes,
+      };
+    }, Date.now() - started);
+    samples.push(sample);
+    const remaining = durationMs - (Date.now() - started);
+    if (remaining > 0) await page.waitForTimeout(Math.min(sampleIntervalMs, remaining));
+  }
+
+  const frameDistribution = await page.evaluate(() => {
+    const profile = window.__pennyLongMotionProfile;
+    profile?.stop?.();
+    const values = [...(profile?.samples || [])].sort((left, right) => left - right);
+    const percentile = (ratio) => values.length ? values[Math.min(values.length - 1, Math.floor((values.length - 1) * ratio))] : null;
+    const sum = values.reduce((total, value) => total + value, 0);
+    return {
+      frameCount: values.length,
+      meanMs: values.length ? Number((sum / values.length).toFixed(3)) : null,
+      minMs: values.length ? Number(values[0].toFixed(3)) : null,
+      p50Ms: values.length ? Number(percentile(0.5).toFixed(3)) : null,
+      p95Ms: values.length ? Number(percentile(0.95).toFixed(3)) : null,
+      p99Ms: values.length ? Number(percentile(0.99).toFixed(3)) : null,
+      maxMs: values.length ? Number(values[values.length - 1].toFixed(3)) : null,
+      over50Ms: values.filter((value) => value > 50).length,
+    };
+  });
+  const heapSamples = samples.map((sample) => sample.heapUsedBytes).filter((value) => Number.isFinite(value));
+  const heap = heapSamples.length
+    ? {
+      available: true,
+      startBytes: heapSamples[0],
+      endBytes: heapSamples[heapSamples.length - 1],
+      maxBytes: Math.max(...heapSamples),
+      endGrowthBytes: heapSamples[heapSamples.length - 1] - heapSamples[0],
+      peakGrowthBytes: Math.max(...heapSamples) - heapSamples[0],
+    }
+    : { available: false };
+  return {
+    durationMs: Date.now() - started,
+    sampleIntervalMs,
+    samples,
+    frameDistribution,
+    heap,
+    nodeStable: samples.every((sample) => sample.nodeCount === 10 && sample.sourceCount === 10),
+    rendererStable: samples.every((sample) => sample.layeredState === 'running' && sample.controllerRunning),
+    noOverflow: samples.every((sample) => !sample.overflowX && !sample.overflowY),
+    heapBounded: heap.available && heap.endGrowthBytes <= 64 * 1024 * 1024 && heap.peakGrowthBytes <= 96 * 1024 * 1024,
+  };
+}
+
 function checkFactory(report) {
   return (name, pass, details = null) => report.checks.push({ name, pass: pass === true, details });
 }
@@ -289,11 +386,52 @@ async function verifyIntentionalLayerFailure(browser, baseUrl, kind, capturePath
     return route.fulfill({ status: 404, contentType: 'text/plain', body: 'intentional motion asset failure' });
   });
   try {
+    const started = Date.now();
     await openApp(qa.page, baseUrl, { layered: true });
     await qa.page.waitForFunction(() => document.querySelector('#coreFace .penny-registered-layered')?.dataset.layeredState === 'fallback', null, { timeout: 5000 });
     const state = await runtimeState(qa.page);
     if (capturePath) await captureCore(qa.page, capturePath);
-    return state;
+    return { ...state, fallbackMs: Date.now() - started };
+  } finally { await qa.context.close(); }
+}
+
+async function verifyViewportResizeAndZoom(browser, baseUrl) {
+  const qa = await createQaPage(browser);
+  try {
+    await openApp(qa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(qa.page);
+    await qa.page.setViewportSize({ width: 1280, height: 720 });
+    await qa.page.waitForTimeout(150);
+    const resized = await runtimeState(qa.page);
+    const cdp = await qa.context.newCDPSession(qa.page);
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.25 });
+    await qa.page.waitForTimeout(150);
+    const zoomed = await runtimeState(qa.page);
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+    await cdp.detach();
+    return { resized, zoomed, consoleEvents: qa.consoleEvents, failedRequests: qa.failedRequests };
+  } finally { await qa.context.close(); }
+}
+
+async function verifyVoiceProviderFailure(browser, baseUrl) {
+  const qa = await createQaPage(browser);
+  await qa.page.route('**/api/penny/voice/speech', (route) => route.fulfill({
+    status: 502,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'intentional voice fixture failure' }),
+  }));
+  try {
+    await openApp(qa.page, baseUrl, { layered: true });
+    await waitForLayeredReady(qa.page);
+    const started = await qa.page.evaluate(() => window.__pennyDebug.playVoiceFixture());
+    await qa.page.waitForTimeout(150);
+    return {
+      started,
+      state: await runtimeState(qa.page),
+      playback: await qa.page.evaluate(() => window.__pennyDebug.voicePlaybackDiagnostics),
+      consoleEvents: qa.consoleEvents,
+      failedRequests: qa.failedRequests,
+    };
   } finally { await qa.context.close(); }
 }
 
@@ -468,7 +606,7 @@ async function main() {
   const { server, baseUrl } = await createStaticQaServer();
   const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
   const report = {
-    schema: 'penny-avatar-motion-slices-1-6.browser.v1', generatedAt: new Date().toISOString(), baseUrl,
+    schema: 'penny-avatar-motion-slices-1-7.browser.v1', generatedAt: new Date().toISOString(), baseUrl,
     modelUsage: 'not-used',
     modelStateBoundary: {
       PENNY_SKIP_LMSTUDIO_PREP: process.env.PENNY_SKIP_LMSTUDIO_PREP || '',
@@ -496,6 +634,7 @@ async function main() {
     const recomposition = await recompositionReceipt(naturalQa.page);
     report.initialState = initialState;
     report.recomposition = recomposition;
+    report.decodePreloadMs = initialState.motion?.events?.find((event) => event.type === 'assets-ready')?.atMs ?? null;
     check('desktop Vessel D opt-in activates exactly one registered layered calm stack with latent mouth controls', initialState.coreLayered && initialState.coreMode === 'registered-layered' && initialState.layerNodeCount === 10 && initialState.motion?.mouth?.state === 'rest' && !initialState.mobileLayered, initialState);
     check('registered layers visually recompose to the v1.4 calm fallback within browser premultiplied-alpha rounding', recomposition.browserCompositorEquivalent, recomposition);
 
@@ -554,6 +693,16 @@ async function main() {
     check('torso and rear hair stay inside the approved transform envelope', min(torsoValues) >= -2.001 && max(torsoValues) <= 2.001 && min(hairXValues) >= -2.001 && max(hairXValues) <= 2.001 && min(hairYValues) >= -1.001 && max(hairYValues) <= 1.001, report.motionEnvelope);
     check('calm blink sequence and sparse gaze occur without adding layer nodes', events.some((event) => event.type === 'blink-start') && events.some((event) => event.type === 'blink-complete') && events.some((event) => event.type === 'gaze-state' && event.state !== 'center') && naturalState.layerNodeCount === 10, report.motionEnvelope);
     check('layered natural run has no viewport overflow', !naturalState.pageOverflowX && !naturalState.pageOverflowY, naturalState);
+    if (LONG_PROFILE_DURATION_MS) {
+      const longRunProfile = await runLongMotionProfile(naturalQa.page, LONG_PROFILE_DURATION_MS);
+      report.longRunProfile = longRunProfile;
+      check('10-15 minute layered profile keeps rAF active, nodes and sources stable, heap bounded, and layout clear', longRunProfile.durationMs >= LONG_PROFILE_DURATION_MS
+        && longRunProfile.frameDistribution.frameCount >= Math.floor(LONG_PROFILE_DURATION_MS / 1000) * 10
+        && longRunProfile.nodeStable
+        && longRunProfile.rendererStable
+        && longRunProfile.noOverflow
+        && longRunProfile.heapBounded, longRunProfile);
+    }
     check('normal layered run has no console warnings/errors or failed requests', naturalQa.consoleEvents.length === 0 && naturalQa.failedRequests.length === 0, { console: naturalQa.consoleEvents, failedRequests: naturalQa.failedRequests });
 
     report.normalConsoleEvents = naturalQa.consoleEvents;
@@ -605,6 +754,16 @@ async function main() {
     await scenarioQa.context.close();
     scenarioQa = null;
 
+    const viewportResizeAndZoom = await verifyViewportResizeAndZoom(browser, baseUrl);
+    report.viewportResizeAndZoom = viewportResizeAndZoom;
+    check('resize and browser zoom retain the bounded layered renderer without overflow or failed requests', [viewportResizeAndZoom.resized, viewportResizeAndZoom.zoomed].every((state) => state.coreLayered
+      && state.layeredState === 'running'
+      && state.layerNodeCount === 10
+      && !state.pageOverflowX
+      && !state.pageOverflowY)
+      && viewportResizeAndZoom.consoleEvents.length === 0
+      && viewportResizeAndZoom.failedRequests.length === 0, viewportResizeAndZoom);
+
     const blinkInterrupts = [
       await verifyBlinkPhaseMoodInterrupt(browser, baseUrl, 'open', 1, 'happy'),
       await verifyBlinkPhaseMoodInterrupt(browser, baseUrl, 'half', 1, 'happy'),
@@ -651,6 +810,12 @@ async function main() {
       && unavailableVoice.state.motion?.mouth?.state === 'rest'
       && unavailableVoice.consoleEvents.length === 0
       && unavailableVoice.failedRequests.length === 0, unavailableVoice);
+    const voiceProviderFailure = await verifyVoiceProviderFailure(browser, baseUrl);
+    report.voiceProviderFailure = voiceProviderFailure;
+    check('voice provider failure preserves the calm rest mouth without leaving active motion state', voiceProviderFailure.started?.ok === false
+      && voiceProviderFailure.state.motion?.mouth?.state === 'rest'
+      && !voiceProviderFailure.playback.active
+      && !voiceProviderFailure.playback.meterActive, voiceProviderFailure);
 
     const reducedQa = await createQaPage(browser, { reducedMotion: 'reduce' });
     await openApp(reducedQa.page, baseUrl, { layered: true });
@@ -725,8 +890,8 @@ async function main() {
     const missingState = await verifyIntentionalLayerFailure(browser, baseUrl, 'missing', missingFrame);
     const corruptState = await verifyIntentionalLayerFailure(browser, baseUrl, 'corrupt', corruptFrame);
     report.intentionalFailures = { missingState, corruptState };
-    check('missing layer fails closed to the v1.4 calm composite fallback', missingState.layeredState === 'fallback' && missingState.fallbackVisible && missingState.layeredReady === '0', missingState);
-    check('corrupt layer fails closed to the v1.4 calm composite fallback', corruptState.layeredState === 'fallback' && corruptState.fallbackVisible && corruptState.layeredReady === '0', corruptState);
+    check('missing layer fails closed to the v1.4 calm composite fallback within the five-second startup budget', missingState.layeredState === 'fallback' && missingState.fallbackVisible && missingState.layeredReady === '0' && missingState.fallbackMs <= 5000, missingState);
+    check('corrupt layer fails closed to the v1.4 calm composite fallback within the five-second startup budget', corruptState.layeredState === 'fallback' && corruptState.fallbackVisible && corruptState.layeredReady === '0' && corruptState.fallbackMs <= 5000, corruptState);
 
     for (const colorScheme of ['dark', 'light']) {
       const qa = await createQaPage(browser, { colorScheme });
