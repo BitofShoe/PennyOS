@@ -15,6 +15,7 @@ pub enum Command {
     Doctor,
     Sessions { action: String, values: Vec<String> },
     Runtime { action: String, force: bool },
+    Path { action: String },
     Completion { shell: String },
     Version,
     Help,
@@ -98,6 +99,7 @@ where
             action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
             force,
         },
+        Some("path") => Command::Path { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()) },
         Some("completion") => Command::Completion {
             shell: positional.get(1).cloned().unwrap_or_else(|| "powershell".to_string()),
         },
@@ -131,6 +133,12 @@ mod tests {
     fn runtime_force_is_explicit() {
         let cli = parsed(&["runtime", "stop", "--force"]);
         assert_eq!(cli.command, Command::Runtime { action: "stop".into(), force: true });
+    }
+
+    #[test]
+    fn path_registration_is_an_explicit_command() {
+        assert_eq!(parsed(&["path"]).command, Command::Path { action: "status".into() });
+        assert_eq!(parsed(&["path", "enable", "--json"]).command, Command::Path { action: "enable".into() });
     }
 
     #[test]

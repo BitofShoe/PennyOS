@@ -1,12 +1,17 @@
 mod args;
+mod composer;
+mod copy;
 mod contract;
 mod credentials;
 mod http;
+mod panel;
+mod path_registration;
+mod portrait;
 mod render;
 mod runtime;
 
 use args::{Command, OutputMode};
-use contract::{exit_for_public_error, CliError, EXIT_SUCCESS};
+use contract::{exit_for_public_error, CliError, EXIT_APPROVAL_REQUIRED, EXIT_INVALID_INPUT, EXIT_PARTIAL, EXIT_POLICY_REFUSAL, EXIT_PROVIDER_UNAVAILABLE, EXIT_RETRYABLE_TRANSPORT, EXIT_RUNTIME_UNAVAILABLE, EXIT_SUCCESS};
 use render::{write_plain, InlineRegion, InteractiveTerminal, UiEvent};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -15,12 +20,12 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn help() -> &'static str {
-    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny runtime [start|status|stop|restart|logs]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
+    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
 }
 
 fn completion(shell: &str) -> Result<String, CliError> {
@@ -288,38 +293,67 @@ fn execute_sessions(cli: &args::Cli, action: &str, values: &[String]) -> Result<
     emit_session_result(cli, action, &result)
 }
 
-enum ComposerResult { Submit(String), Exit }
-
-fn append_bounded(draft: &mut String, value: &str) {
-    for ch in value.chars().filter(|ch| *ch != '\0') {
-        if draft.len() + ch.len_utf8() > 65_536 { break; }
-        draft.push(ch);
+fn read_composer(cli: &args::Cli, pending: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer) -> Result<composer::Outcome, CliError> {
+    use crossterm::event;
+    let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+    loop {
+        region.composer(composer.draft(), composer.mode_label(), composer.hint(), &composer.summary(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        let next = if let Some(value) = pending.pop_front() { value } else { event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? };
+        if let Some(outcome) = composer.handle(next) {
+            region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+            return Ok(outcome);
+        }
     }
 }
 
-fn read_composer(cli: &args::Cli, pending: &mut VecDeque<crossterm::event::Event>) -> Result<ComposerResult, CliError> {
-    use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-    let mut draft = String::new();
+struct ChatStartup {
+    installed: runtime::InstalledRuntime,
+    host: Value,
+    endpoint: String,
+    active_session: String,
+    session_value: Value,
+}
+
+fn discover_chat(cli: &args::Cli) -> Result<ChatStartup, CliError> {
+    let (installed, host, endpoint) = runtime_context(true)?;
+    let mut token = client_token(&installed)?;
+    let (active_session, _) = match resolve_session(&endpoint, &token, cli) {
+        Err(error) if stale_client_credential(&error) => { token = bootstrap_client(&installed)?; resolve_session(&endpoint, &token, cli)? }
+        result => result?,
+    };
+    let session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{active_session}"), None, cli.timeout_ms)?;
+    Ok(ChatStartup { installed, host, endpoint, active_session, session_value })
+}
+
+fn await_chat_startup(cli: &args::Cli, receiver: &mpsc::Receiver<Result<ChatStartup, CliError>>, pending_input: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer) -> Result<(ChatStartup, Option<composer::Outcome>), CliError> {
+    use crossterm::event;
+    let mut pending_outcome = None;
     let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
     loop {
-        region.composer(&draft, cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
-        let next = if let Some(value) = pending.pop_front() { value } else { event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? };
-        match next {
-            Event::Paste(value) => append_bounded(&mut draft, &value),
-            Event::Resize(_, _) => {},
-            Event::Key(key) if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat => match key.code {
-                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(ComposerResult::Exit); },
-                KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) && draft.is_empty() => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(ComposerResult::Exit); },
-                KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => append_bounded(&mut draft, "\n"),
-                KeyCode::Enter if key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) => append_bounded(&mut draft, "\n"),
-                KeyCode::Enter if !draft.trim().is_empty() => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(ComposerResult::Submit(draft)); },
-                KeyCode::Backspace => { draft.pop(); },
-                KeyCode::Esc => draft.clear(),
-                KeyCode::Tab => append_bounded(&mut draft, "    "),
-                KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => append_bounded(&mut draft, &ch.to_string()),
-                _ => {},
-            },
-            _ => {},
+        match receiver.try_recv() {
+            Ok(result) => {
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                return Ok((result?, pending_outcome));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => return Err(CliError::runtime("runtime_discovery_failed", "Penny startup worker ended without a result")),
+            Err(mpsc::TryRecvError::Empty) => {},
+        }
+        if pending_outcome.is_none() {
+            region.composer(composer.draft(), composer.mode_label(), composer.hint(), &composer.summary(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+            if event::poll(Duration::from_millis(25)).map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? {
+                let input = event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?;
+                if let Some(outcome) = composer.handle(input) {
+                    match outcome {
+                        composer::Outcome::Details => {},
+                        other => {
+                            pending_outcome = Some(other);
+                            region.event(&UiEvent::Progress { reaction: copy::select("progress", "startup"), fact: "Draft preserved. Waiting for runtime host and protocol readiness before sending.".into() }, cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                        }
+                    }
+                }
+            }
+        } else if event::poll(Duration::from_millis(25)).map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? {
+            pending_input.push_back(event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?);
         }
     }
 }
@@ -335,6 +369,7 @@ struct InteractiveTurn {
     text: String,
     turn_id: String,
     pending_input: VecDeque<crossterm::event::Event>,
+    receipt: Value,
 }
 
 fn strip_mood_tags(value: &str) -> String {
@@ -388,6 +423,12 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
     let mut exit_requested = false;
     let mut finished = false;
     let mut pending_input = VecDeque::new();
+    let mut receipt_events = Vec::new();
+    let started_at = Instant::now();
+    let mut last_draw: Option<Instant> = None;
+    let mut pending_live: Option<UiEvent> = None;
+    let progress_reaction = copy::select("progress", session_id);
+    let tool_reaction = copy::select("tool", session_id);
     let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
     while !finished {
         if event::poll(Duration::from_millis(20)).map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? {
@@ -409,6 +450,7 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
         }
         match receiver.recv_timeout(Duration::from_millis(20)) {
             Ok(StreamUpdate::Event(kind, value)) => {
+                if receipt_events.len() < 128 { receipt_events.push(json!({"event":kind,"data":value.clone()})); }
                 if turn_id.is_empty() { turn_id = value.get("turnId").and_then(Value::as_str).unwrap_or("").to_string(); }
                 if cancel_pending && !cancelled && !turn_id.is_empty() {
                     cancel_turn(endpoint, token, &turn_id, cli.timeout_ms.min(30_000))?;
@@ -416,16 +458,21 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
                 }
                 match kind.as_str() {
                     "message.delta" if !cancelled => {
-                        append_bounded(&mut text, value.get("content").or_else(|| value.get("text")).and_then(Value::as_str).unwrap_or(""));
-                        region.event(&UiEvent::PennyMessage { text: text.clone() }, cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                        composer::append_bounded(&mut text, value.get("content").or_else(|| value.get("text")).and_then(Value::as_str).unwrap_or(""));
+                        pending_live = Some(UiEvent::PennyMessage { text: text.clone() });
+                        if last_draw.is_none() || last_draw.is_some_and(|value| value.elapsed() >= Duration::from_millis(125)) {
+                            region.event(pending_live.as_ref().unwrap(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                            last_draw = Some(Instant::now());
+                            pending_live = None;
+                        }
                     }
                     "status" if !cancelled => {
                         let label = value.get("label").or_else(|| value.get("stage")).and_then(Value::as_str).unwrap_or("working");
-                        region.event(&UiEvent::Progress { reaction: "I’m on it.".into(), fact: format!("Current operation: {label}." ) }, cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                        pending_live = Some(UiEvent::Progress { reaction: progress_reaction.clone(), fact: format!("Current operation: {label}." ) });
                     }
                     "tool" if !cancelled => {
                         let label = value.get("label").or_else(|| value.get("name")).and_then(Value::as_str).unwrap_or("tool work");
-                        region.event(&UiEvent::Progress { reaction: "Checking that now.".into(), fact: format!("Tool activity: {label}." ) }, cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                        pending_live = Some(UiEvent::Progress { reaction: tool_reaction.clone(), fact: format!("Tool activity: {label}." ) });
                     }
                     "done" if !cancelled => {
                         if let Some(final_text) = value.get("text").and_then(Value::as_str) { text = strip_mood_tags(final_text); }
@@ -443,21 +490,76 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
             Err(mpsc::RecvTimeoutError::Timeout) => {},
             Err(mpsc::RecvTimeoutError::Disconnected) => finished = true,
         }
+        if !cancelled && started_at.elapsed() >= Duration::from_millis(300) && pending_live.is_some() && (last_draw.is_none() || last_draw.is_some_and(|value| value.elapsed() >= Duration::from_millis(125))) {
+            region.event(pending_live.as_ref().unwrap(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+            last_draw = Some(Instant::now());
+            pending_live = None;
+        }
     }
     if let Some(error) = terminal_error { return Err(error); }
     region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
     if cancelled {
         write_plain(io::stdout(), &UiEvent::Receipt { reaction: "Stopped.".into(), fact: "The active turn was cancelled and no assistant completion was persisted.".into(), receipt_id: turn_id.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     } else {
-        write_plain(io::stdout(), &UiEvent::PennyMessage { text: text.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+        write_plain(io::stdout(), &UiEvent::PennyReply { text: text.clone(), receipt_id: turn_id.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     }
-    Ok(InteractiveTurn { cancelled, exit_requested, text, turn_id, pending_input })
+    let receipt = json!({"schema":"penny.cli.receipt.v1","turnId":turn_id,"cancelled":cancelled,"text":text,"events":receipt_events});
+    Ok(InteractiveTurn { cancelled, exit_requested, text, turn_id, pending_input, receipt })
+}
+
+fn choose_session_panel(sessions: &[Value], no_color: bool) -> Result<Option<String>, CliError> {
+    use crossterm::event;
+    if sessions.is_empty() { return Ok(None); }
+    let rows = sessions.iter().map(|session| format!("{} · {} · {} messages{}", session.get("title").and_then(Value::as_str).unwrap_or("New chat"), session.get("id").and_then(Value::as_str).unwrap_or("?"), session.get("messageCount").and_then(Value::as_u64).unwrap_or(0), if session.get("archivedAt").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) { " · archived" } else { "" })).collect::<Vec<_>>();
+    let mut selection = panel::Selection::new(rows.len());
+    let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+    loop {
+        region.panel("Sessions", &rows, Some(selection.index()), no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        match selection.handle(event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?) {
+            panel::Outcome::Stay => {},
+            panel::Outcome::Close => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(None); },
+            panel::Outcome::Select(index) => {
+                let id = sessions.get(index).and_then(|session| session.get("id")).and_then(Value::as_str).map(str::to_string);
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                return Ok(id);
+            }
+        }
+    }
+}
+
+fn show_details_panel(details: Option<&Value>, no_color: bool) -> Result<(), CliError> {
+    use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+    let Some(details) = details else {
+        write_plain(io::stdout(), &UiEvent::Failure { reaction: copy::select("no-result", "details"), fact: "There is no receipt in this chat process yet.".into(), code: "receipt_not_found".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+        return Ok(());
+    };
+    let rows = vec![
+        format!("Receipt {}", details.get("turnId").and_then(Value::as_str).unwrap_or("unknown")),
+        format!("Terminal state: {}", if details.get("cancelled").and_then(Value::as_bool) == Some(true) { "cancelled" } else { "completed" }),
+        format!("Protocol events: {}", details.get("events").and_then(Value::as_array).map(Vec::len).unwrap_or(0)),
+        "Enter writes exact redacted JSON to scrollback".into(),
+    ];
+    let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+    loop {
+        region.panel("Receipt details", &rows, None, no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        let Event::Key(key) = event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? else { continue; };
+        if key.kind != KeyEventKind::Press && key.kind != KeyEventKind::Repeat { continue; }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(()); },
+            KeyCode::Enter => {
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                println!("{}", serde_json::to_string_pretty(details).unwrap());
+                return Ok(());
+            }
+            _ => {},
+        }
+    }
 }
 
 fn print_interactive_help() -> Result<(), CliError> {
     write_plain(io::stdout(), &UiEvent::Receipt {
-        reaction: "Here’s the map.".into(),
-        fact: "/status · /new [title] · /resume <id|last> · /sessions · /retry · /memory · /web · /voice · /writes · /help · /exit. Shift+Enter adds a line; Ctrl+C cancels an active turn, then exits on a second press.".into(),
+        reaction: copy::select("help", "interactive"),
+        fact: "/status · /new [title] · /resume <id|last> · /sessions · /retry · /details last · /portrait <mood> · /memory · /web · /voice · /writes · /help · /exit. F2 opens multiline; Ctrl+C cancels an active turn, then exits on a second press.".into(),
         receipt_id: "chat.help".into(),
     }).map_err(|error| CliError::runtime("output_error", error.to_string()))
 }
@@ -470,15 +572,22 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         return execute_ask(cli, prompt.trim());
     }
 
-    let (installed, host, endpoint) = runtime_context(true)?;
-    let mut token = client_token(&installed)?;
-    let (mut active_session, _) = match resolve_session(&endpoint, &token, cli) {
-        Err(error) if stale_client_credential(&error) => { token = bootstrap_client(&installed)?; resolve_session(&endpoint, &token, cli)? }
-        result => result?,
-    };
-    let mut session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{active_session}"), None, cli.timeout_ms)?;
+    let startup_session = cli.session.as_deref().unwrap_or(if cli.new_session { "new" } else { "resolving" });
+    if !cli.no_art && !cli.no_color && render::responsive_art_width(crossterm::terminal::size().map(|value| value.0).unwrap_or(80)).is_some() {
+        portrait::write(io::stdout(), portrait::Mood::Calm).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    }
+    write_plain(io::stdout(), &UiEvent::Startup { version: VERSION.into(), session: startup_session.into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    write_plain(io::stdout(), &UiEvent::Progress { reaction: copy::select("startup", startup_session), fact: "Runtime and model readiness are being resolved independently.".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    let (startup_sender, startup_receiver) = mpsc::channel();
+    let startup_cli = cli.clone();
+    thread::spawn(move || { let _ = startup_sender.send(discover_chat(&startup_cli)); });
+    let _terminal = InteractiveTerminal::enter().map_err(|error| CliError::runtime("terminal_setup_failed", error.to_string()))?;
+    let mut pending_input = VecDeque::new();
+    let mut composer_state = composer::Composer::new();
+    let (startup, mut pending_outcome) = await_chat_startup(cli, &startup_receiver, &mut pending_input, &mut composer_state)?;
+    let ChatStartup { installed, host, endpoint, mut active_session, mut session_value } = startup;
     let boot = host.pointer("/manifest/bootId").and_then(Value::as_str).unwrap_or("unknown");
-    write_plain(io::stdout(), &UiEvent::Startup { version: VERSION.into(), session: active_session.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    println!("  Session: {active_session}");
     write_plain(io::stdout(), &UiEvent::Readiness { runtime: format!("ready ({boot})"), model: "server-owned settings".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     for message in session_value.pointer("/session/messages").and_then(Value::as_array).cloned().unwrap_or_default() {
         let text = message.get("content").and_then(Value::as_str).unwrap_or("").to_string();
@@ -486,15 +595,19 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         write_plain(io::stdout(), &event).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     }
     print_interactive_help()?;
-    let _terminal = InteractiveTerminal::enter().map_err(|error| CliError::runtime("terminal_setup_failed", error.to_string()))?;
     let mut last_prompt = session_value.pointer("/session/messages").and_then(Value::as_array).and_then(|items| items.iter().rev().find(|item| item.get("role").and_then(Value::as_str) == Some("user"))).and_then(|item| item.get("content")).and_then(Value::as_str).unwrap_or("").to_string();
     let mut last_turn_id = session_value.pointer("/session/messages").and_then(Value::as_array).and_then(|items| items.iter().rev().find(|item| item.get("role").and_then(Value::as_str) == Some("user"))).and_then(|item| item.get("turnId")).and_then(Value::as_str).unwrap_or("").to_string();
-    let mut pending_input = VecDeque::new();
+    let mut latest_receipt: Option<Value> = None;
 
     loop {
-        let input = match read_composer(cli, &mut pending_input)? { ComposerResult::Exit => break, ComposerResult::Submit(value) => value };
+        let outcome = if let Some(value) = pending_outcome.take() { value } else { read_composer(cli, &mut pending_input, &mut composer_state)? };
+        let (input, allow_slash_command) = match outcome {
+            composer::Outcome::Exit => break,
+            composer::Outcome::Details => { show_details_panel(latest_receipt.as_ref(), cli.no_color)?; continue; },
+            composer::Outcome::Submit { text, allow_slash_command } => (text, allow_slash_command),
+        };
         let trimmed = input.trim();
-        if trimmed.starts_with('/') {
+        if allow_slash_command && trimmed.starts_with('/') {
             let mut parts = trimmed.split_whitespace();
             let command = parts.next().unwrap_or("");
             match command {
@@ -506,7 +619,23 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
                 }
                 "/sessions" => {
                     let listed = request_with_client(&installed, &endpoint, "GET", "/api/penny/sessions?includeArchived=1", None, cli.timeout_ms)?;
-                    emit_session_result(cli, "list", &listed)?;
+                    let sessions = listed.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if let Some(id) = choose_session_panel(&sessions, cli.no_color)? {
+                        session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{id}"), None, cli.timeout_ms)?;
+                        active_session = id;
+                        last_prompt = session_value.pointer("/session/messages").and_then(Value::as_array).and_then(|items| items.iter().rev().find(|item| item.get("role").and_then(Value::as_str) == Some("user"))).and_then(|item| item.get("content")).and_then(Value::as_str).unwrap_or("").to_string();
+                        last_turn_id = session_value.pointer("/session/messages").and_then(Value::as_array).and_then(|items| items.iter().rev().find(|item| item.get("role").and_then(Value::as_str) == Some("user"))).and_then(|item| item.get("turnId")).and_then(Value::as_str).unwrap_or("").to_string();
+                        emit_session_result(cli, "resume", &session_value)?;
+                    }
+                }
+                "/details" => show_details_panel(latest_receipt.as_ref(), cli.no_color)?,
+                "/portrait" => {
+                    let mood_name = parts.next().unwrap_or("calm");
+                    let mood = match mood_name { "calm" => portrait::Mood::Calm, "thinking" => portrait::Mood::Thinking, "annoyed" => portrait::Mood::Annoyed, _ => return Err(CliError::invalid("portrait mood must be calm, thinking, or annoyed")) };
+                    let columns = crossterm::terminal::size().map(|value| value.0).unwrap_or(80);
+                    if cli.no_art || cli.no_color || render::responsive_art_width(columns).is_none() {
+                        write_plain(io::stdout(), &UiEvent::Failure { reaction: copy::select("no-result", "portrait"), fact: format!("Portrait omitted at {columns} columns or under the active no-art/no-color setting; semantic labels remain available."), code: "portrait_not_legible".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+                    } else { portrait::write(io::stdout(), mood).map_err(|error| CliError::runtime("output_error", error.to_string()))?; }
                 }
                 "/new" => {
                     let id = generated_id("cli");
@@ -540,16 +669,74 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         write_plain(io::stdout(), &UiEvent::UserMessage { text: prompt.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
         session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{active_session}"), None, cli.timeout_ms)?;
         let revision = session_value.pointer("/session/revision").and_then(Value::as_u64).ok_or_else(|| CliError::runtime("session_response_invalid", "Session response has no revision"))?;
-        token = client_token(&installed)?;
+        let mut token = client_token(&installed)?;
         let turn = match execute_interactive_turn(cli, &endpoint, &token, &active_session, revision, &prompt, &retry_of) {
             Err(error) if stale_client_credential(&error) => { token = bootstrap_client(&installed)?; execute_interactive_turn(cli, &endpoint, &token, &active_session, revision, &prompt, &retry_of)? }
             result => result?,
         };
         if turn.exit_requested { break; }
-        if !turn.cancelled { last_prompt = prompt; last_turn_id = turn.turn_id; }
+        if !turn.cancelled { last_prompt = prompt; last_turn_id = turn.turn_id.clone(); }
         pending_input.extend(turn.pending_input);
+        latest_receipt = Some(turn.receipt);
         let _ = turn.text;
     }
+    Ok(())
+}
+
+fn executable_resolves_from_path(executable: &std::path::Path) -> bool {
+    let Some(file_name) = executable.file_name() else { return false; };
+    env::var_os("PATH").is_some_and(|value| env::split_paths(&value).any(|directory| {
+        let candidate = directory.join(file_name);
+        candidate.is_file() && candidate.canonicalize().ok() == executable.canonicalize().ok()
+    }))
+}
+
+fn execute_doctor(cli: &args::Cli) -> Result<(), CliError> {
+    let executable = env::current_exe().map_err(|error| CliError::runtime("runtime_discovery_failed", error.to_string()))?;
+    let installed = runtime::discover_from(&executable).map_err(|message| CliError::runtime("runtime_discovery_failed", message))?;
+    let inspected = runtime::invoke_host(&installed, "inspect", false).map_err(|message| CliError::runtime("runtime_inspect_failed", message))?;
+    let state = inspected.get("state").and_then(Value::as_str).unwrap_or("unknown");
+    let endpoint = inspected.pointer("/manifest/endpoint").and_then(Value::as_str).unwrap_or("");
+    let protocol = inspected.pointer("/manifest/protocolVersion").and_then(Value::as_str).unwrap_or("");
+    let runtime_status = if state == "ready" && !endpoint.is_empty() { request_json(endpoint, "GET", "/api/penny/status", None, None, cli.timeout_ms).ok() } else { None };
+    let capabilities = if state == "ready" && !endpoint.is_empty() { request_json(endpoint, "GET", "/api/penny/capabilities", None, None, cli.timeout_ms).ok() } else { None };
+    let credential_path = credentials::default_path();
+    let checks = json!([
+        {"name":"native-cli","ok":executable.is_file(),"path":executable},
+        {"name":"bundled-node","ok":installed.node.is_file(),"path":installed.node},
+        {"name":"runtime-host","ok":installed.host_script.is_file(),"path":installed.host_script},
+        {"name":"path-registration","ok":executable_resolves_from_path(&executable),"path":executable},
+        {"name":"runtime-state","ok":state == "ready","state":state,"code":inspected.get("code")},
+        {"name":"protocol","ok":state != "ready" || protocol == "penny.client.v1","expected":"penny.client.v1","actual":protocol},
+        {"name":"credential-store","ok":true,"initialized":credential_path.is_file(),"path":credential_path,"protection":if cfg!(windows) { "windows-dpapi-current-user" } else { "user-file-permissions" }},
+        {"name":"model-policy","ok":true,"implicitMutation":false,"status":runtime_status.as_ref().and_then(|value| value.pointer("/readiness/readinessState"))},
+    ]);
+    let result = json!({
+        "schema":"penny.cli.doctor.v1",
+        "ok":true,
+        "diagnosticOnly":true,
+        "fixesApplied":false,
+        "runtime":inspected,
+        "status":runtime_status,
+        "capabilities":capabilities,
+        "checks":checks,
+        "settings":{
+            "runtimeRoot":installed.root,
+            "configDir":env::var_os("PENNY_CONFIG_DIR").map(std::path::PathBuf::from),
+            "dataDir":env::var_os("PENNY_DATA_DIR").map(std::path::PathBuf::from),
+            "runtimeStateDir":env::var_os("PENNY_RUNTIME_STATE_DIR").map(std::path::PathBuf::from),
+            "providerBaseConfigured":env::var_os("PENNY_LMSTUDIO_BASE").is_some(),
+        },
+        "supportedExitCodes":[EXIT_SUCCESS,EXIT_INVALID_INPUT,EXIT_RUNTIME_UNAVAILABLE,EXIT_APPROVAL_REQUIRED,EXIT_PROVIDER_UNAVAILABLE,EXIT_RETRYABLE_TRANSPORT,EXIT_POLICY_REFUSAL,EXIT_PARTIAL],
+    });
+    if cli.output == OutputMode::Human {
+        write_plain(io::stdout(), &UiEvent::Receipt {
+            reaction: "Diagnostics are collected.".into(),
+            fact: format!("Runtime state: {state}. Protocol: {}. PATH registration: {}. No fixes or model changes were applied.", if protocol.is_empty() { "not available" } else { protocol }, if executable_resolves_from_path(&executable) { "present" } else { "not detected" }),
+            receipt_id: "doctor.read-only".into(),
+        }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+        println!("{}", serde_json::to_string_pretty(&result).unwrap());
+    } else { println!("{}", serde_json::to_string(&result).unwrap()); }
     Ok(())
 }
 
@@ -558,16 +745,30 @@ fn execute(cli: &args::Cli) -> Result<(), CliError> {
         Command::Version => { println!("penny {VERSION}"); Ok(()) }
         Command::Help => { print!("{}", help()); Ok(()) }
         Command::Completion { shell } => { print!("{}", completion(shell)?); Ok(()) }
-        Command::Runtime { action, force } => {
-            let executable = env::current_exe().map_err(|error| CliError::runtime("runtime_discovery_failed", error.to_string()))?;
-            let runtime = runtime::discover_from(&executable).map_err(|message| CliError::runtime("runtime_discovery_failed", message))?;
-            let host_action = match action.as_str() { "start" => "ensure", "status" => "inspect", "stop" => "stop", "logs" => "logs", other => return Err(CliError::invalid(format!("unsupported runtime action: {other}"))) };
-            let result = runtime::invoke_host(&runtime, host_action, *force).map_err(|message| CliError::runtime("runtime_host_error", message))?;
+        Command::Path { action } => {
+            let result = path_registration::apply(action).map_err(|message| {
+                if message.starts_with("path action must") { CliError::invalid(message) }
+                else { CliError::runtime("path_registration_failed", message) }
+            })?;
             println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&result).unwrap() } else { serde_json::to_string(&result).unwrap() });
             Ok(())
         }
-        Command::Status | Command::Doctor => {
-            let (_, host, endpoint) = runtime_context(matches!(cli.command, Command::Status))?;
+        Command::Runtime { action, force } => {
+            let executable = env::current_exe().map_err(|error| CliError::runtime("runtime_discovery_failed", error.to_string()))?;
+            let runtime = runtime::discover_from(&executable).map_err(|message| CliError::runtime("runtime_discovery_failed", message))?;
+            let result = if action == "restart" {
+                let stopped = runtime::invoke_host(&runtime, "stop", *force).map_err(|message| CliError::runtime("runtime_host_error", message))?;
+                let started = runtime::invoke_host(&runtime, "ensure", false).map_err(|message| CliError::runtime("runtime_host_error", message))?;
+                json!({"schema":"penny.runtime.restart.v1","ok":true,"stopped":stopped,"started":started})
+            } else {
+                let host_action = match action.as_str() { "start" => "ensure", "status" => "inspect", "stop" => "stop", "logs" => "logs", other => return Err(CliError::invalid(format!("unsupported runtime action: {other}"))) };
+                runtime::invoke_host(&runtime, host_action, *force).map_err(|message| CliError::runtime("runtime_host_error", message))?
+            };
+            println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&result).unwrap() } else { serde_json::to_string(&result).unwrap() });
+            Ok(())
+        }
+        Command::Status => {
+            let (_, host, endpoint) = runtime_context(true)?;
             let status = request_json(&endpoint, "GET", "/api/penny/status", None, None, cli.timeout_ms)?;
             if cli.output == OutputMode::Human {
                 let boot = host.pointer("/manifest/bootId").and_then(Value::as_str).unwrap_or("unknown");
@@ -576,6 +777,7 @@ fn execute(cli: &args::Cli) -> Result<(), CliError> {
             } else { println!("{}", serde_json::to_string(&json!({"schema":"penny.cli.status.v1","ok":true,"host":host,"status":status})).unwrap()); }
             Ok(())
         }
+        Command::Doctor => execute_doctor(cli),
         Command::Ask { prompt } => execute_ask(cli, prompt),
         Command::Sessions { action, values } => execute_sessions(cli, action, values),
         Command::Chat => execute_chat(cli),

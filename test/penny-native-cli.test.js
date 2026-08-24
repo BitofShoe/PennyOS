@@ -146,6 +146,26 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     PENNY_LMSTUDIO_DISABLE_CLI_DISCOVERY: '1',
   };
   try {
+    const pathStatus = await run(executable, ['path', 'status', '--json'], { env });
+    assert.equal(pathStatus.code, 0, pathStatus.stderr || pathStatus.stdout);
+    const pathResult = JSON.parse(pathStatus.stdout.trim());
+    assert.equal(pathResult.schema, 'penny.cli-path.v1');
+    assert.equal(pathResult.action, 'status');
+    assert.equal(pathResult.changed, false, 'PATH status must be read-only');
+    assert.equal(pathResult.scope, 'current-user');
+
+    const invalidPath = await run(executable, ['path', 'surprise', '--json'], { env });
+    assert.equal(invalidPath.code, 2);
+    assert.equal(JSON.parse(invalidPath.stdout.trim()).code, 'invalid_input');
+
+    const absentDoctor = await run(executable, ['doctor', '--json'], { env });
+    assert.equal(absentDoctor.code, 0, absentDoctor.stderr || absentDoctor.stdout);
+    const absentDiagnostics = JSON.parse(absentDoctor.stdout.trim());
+    assert.equal(absentDiagnostics.schema, 'penny.cli.doctor.v1');
+    assert.equal(absentDiagnostics.diagnosticOnly, true);
+    assert.equal(absentDiagnostics.fixesApplied, false);
+    assert.equal(absentDiagnostics.checks.find((check) => check.name === 'runtime-state').ok, false);
+
     const first = await run(executable, ['ask', 'First native turn', '--new-session', '--json', '--timeout-ms', '60000'], { env });
     assert.equal(first.code, 0, first.stderr || first.stdout);
     const firstResult = JSON.parse(first.stdout.trim());
@@ -178,6 +198,23 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     const done = events.findIndex((event) => event.event === 'done');
     assert.ok(firstDelta >= 0, 'stream must expose at least one message.delta event');
     assert.ok(done > firstDelta, 'done must follow message deltas');
+
+    const beforeRestart = await run(executable, ['runtime', 'status', '--json'], { env });
+    assert.equal(beforeRestart.code, 0, beforeRestart.stderr || beforeRestart.stdout);
+    const firstBootId = JSON.parse(beforeRestart.stdout.trim()).manifest.bootId;
+    const restarted = await run(executable, ['runtime', 'restart', '--json'], { env });
+    assert.equal(restarted.code, 0, restarted.stderr || restarted.stdout);
+    const restartResult = JSON.parse(restarted.stdout.trim());
+    assert.equal(restartResult.schema, 'penny.runtime.restart.v1');
+    assert.notEqual(restartResult.started.manifest.bootId, firstBootId);
+
+    const readyDoctor = await run(executable, ['doctor', '--json'], { env });
+    assert.equal(readyDoctor.code, 0, readyDoctor.stderr || readyDoctor.stdout);
+    const readyDiagnostics = JSON.parse(readyDoctor.stdout.trim());
+    assert.equal(readyDiagnostics.diagnosticOnly, true);
+    assert.equal(readyDiagnostics.fixesApplied, false);
+    assert.equal(readyDiagnostics.checks.find((check) => check.name === 'runtime-state').ok, true);
+    assert.equal(readyDiagnostics.checks.find((check) => check.name === 'protocol').actual, 'penny.client.v1');
 
     const sessionStore = JSON.parse(fs.readFileSync(sessionPath, 'utf8'));
     const persisted = sessionStore.sessions[firstResult.sessionId];

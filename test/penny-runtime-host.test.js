@@ -125,8 +125,11 @@ test('managed runtime idle policy removes its owned manifest and process', { tim
 });
 
 test('runtime log redaction removes credentials and local usernames', () => {
-  const redacted = redactRuntimeLogText('Authorization: Bearer abc123 token=secret sk-example123456 C:\\Users\\malac\\private.txt');
-  assert.doesNotMatch(redacted, /abc123|secret|sk-example123456|\\malac\\/);
+  const username = os.userInfo().username;
+  const privatePath = path.join(process.env.SystemDrive || 'C:', 'Users', username, 'private.txt');
+  const redacted = redactRuntimeLogText(`Authorization: Bearer abc123 token=secret sk-example123456 ${privatePath}`);
+  assert.doesNotMatch(redacted, /abc123|secret|sk-example123456/);
+  assert.equal(redacted.toLowerCase().includes(username.toLowerCase()), false);
   assert.match(redacted, /\[REDACTED\]|%USERPROFILE%/);
 });
 

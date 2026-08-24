@@ -6,6 +6,7 @@ const path = require('path');
 
 const {
   buildAtomicTempPath,
+  renameAtomicWithRetry,
   writeJsonFileAtomicSync,
 } = require('../lib/penny-atomic-json');
 
@@ -78,4 +79,19 @@ test('buildAtomicTempPath keeps temp files beside the target file', () => {
   assert.equal(path.dirname(tempPath), path.dirname(filePath));
   assert.match(path.basename(tempPath), /^\.penny-memory\.json\.42\./i);
   assert.match(path.basename(tempPath), /\.tmp$/i);
+});
+
+test('renameAtomicWithRetry tolerates transient Windows sharing violations', () => {
+  let attempts = 0;
+  renameAtomicWithRetry({
+    renameSync() {
+      attempts += 1;
+      if (attempts < 3) {
+        const error = new Error('temporarily locked');
+        error.code = 'EPERM';
+        throw error;
+      }
+    },
+  }, 'source.tmp', 'target.json', { attempts: 3, delayMs: 1 });
+  assert.equal(attempts, 3);
 });

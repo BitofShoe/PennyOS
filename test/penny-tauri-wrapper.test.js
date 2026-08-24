@@ -325,7 +325,7 @@ test('Windows clean proof script installs launches screenshots and uninstalls th
 
   assert.match(script, /AllowDevToolsOnPath/);
   assert.match(script, /Clean Windows proof requires node, npm, cargo, and rustc to be absent/);
-  assert.match(script, /PennyOS_0\.1\.0_x64-setup\.exe/);
+  assert.match(script, /PennyOS_0\.1\.4_x64-setup\.exe/);
   assert.match(script, /sideBySideInstaller/);
   assert.match(script, /\$ProofDir = \(Resolve-Path \$ProofDir\)\.Path/);
   assert.ok(
@@ -345,11 +345,24 @@ test('Windows clean proof script installs launches screenshots and uninstalls th
   assert.match(script, /LOCALAPPDATA/);
   assert.match(script, /uninstall\.exe/);
   assert.match(script, /remainingProcesses/);
+  assert.match(script, /Get-NormalizedPathEntries/);
+  assert.match(script, /where penny && penny --version/);
+  assert.match(script, /Get-Command penny/);
+  assert.match(script, /removedOnUninstall/);
+  assert.match(script, /dataRetainedByDefault/);
   assert.match(script, /penny-tauri-clean-windows-proof/);
 });
 
-test('NSIS uninstall hook stops only the manifest-verified shared runtime before files are removed', () => {
+test('NSIS hooks provide visible reversible per-user PATH choice and stop only the verified runtime on uninstall', () => {
   const hook = readText('src-tauri/windows/hooks.nsh');
+  assert.match(hook, /Page custom PennyPathPageCreate PennyPathPageLeave/);
+  assert.match(hook, /Add the Penny command to my current-user PATH/);
+  assert.match(hook, /WriteRegDWORD HKCU "Software\\PennyOS" "AddToPath"/);
+  assert.match(hook, /penny\.exe" path enable --json/);
+  assert.match(hook, /penny\.exe" path disable --json/);
+  assert.match(hook, /NSIS_HOOK_POSTUNINSTALL/);
+  assert.match(hook, /Delete \/REBOOTOK "\$INSTDIR\\penny-node\.exe"/);
+  assert.doesNotMatch(hook, /HKLM|HKEY_LOCAL_MACHINE/);
   assert.match(hook, /NSIS_HOOK_PREUNINSTALL/);
   assert.match(hook, /penny-runtime\\scripts\\penny-runtime-host\.js/);
   assert.match(hook, / stop --state-dir /);

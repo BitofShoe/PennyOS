@@ -148,16 +148,33 @@ function Test-InstallDataClean {
   }
 }
 
+function Get-NormalizedPathEntries {
+  param([AllowEmptyString()][string]$Value)
+  if (-not $Value) { return @() }
+  return @($Value.Split(';') |
+    ForEach-Object { $_.Trim().Trim('"').Replace('/', '\').TrimEnd('\').ToLowerInvariant() } |
+    Where-Object { $_ })
+}
+
+function Test-PathSequenceEqual {
+  param([array]$Left, [array]$Right)
+  if ($Left.Count -ne $Right.Count) { return $false }
+  for ($index = 0; $index -lt $Left.Count; $index += 1) {
+    if ($Left[$index] -cne $Right[$index]) { return $false }
+  }
+  return $true
+}
+
 $repoRoot = Resolve-RepoRoot
 if (-not $ProofDir) {
   $ProofDir = Join-Path $repoRoot "output\tauri-clean-windows-proof"
 }
 if (-not $Installer) {
-  $repoInstaller = Join-Path $repoRoot "output\tauri-consumer-smoke\windows-bundles\PennyOS_0.1.0_x64-setup.exe"
+  $repoInstaller = Join-Path $repoRoot "output\tauri-consumer-smoke\windows-bundles\PennyOS_0.1.4_x64-setup.exe"
   $sideBySideInstaller = if ($PSCommandPath) {
-    Join-Path (Split-Path -Parent $PSCommandPath) "PennyOS_0.1.0_x64-setup.exe"
+    Join-Path (Split-Path -Parent $PSCommandPath) "PennyOS_0.1.4_x64-setup.exe"
   } else {
-    Join-Path (Get-Location).Path "PennyOS_0.1.0_x64-setup.exe"
+    Join-Path (Get-Location).Path "PennyOS_0.1.4_x64-setup.exe"
   }
   if (Test-Path $repoInstaller) {
     $Installer = $repoInstaller
@@ -179,6 +196,18 @@ $screenshotPath = Join-Path $ProofDir "penny-tauri-clean-windows-proof-$stamp.pn
 $installerPath = (Resolve-Path $Installer).Path
 $normalPathDevTools = Get-DevToolPresence
 $preExistingStatus = Test-PennyStatus -ProbePort $Port
+$shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\PennyOS.lnk"
+$userPathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
+$pathMarkerKey = 'HKCU:\Software\PennyOS'
+$pathMarkerBefore = $null
+$pathMarkerExisted = $false
+if (Test-Path $pathMarkerKey) {
+  $markerProperties = Get-ItemProperty -LiteralPath $pathMarkerKey -ErrorAction SilentlyContinue
+  if ($null -ne $markerProperties.AddToPath) {
+    $pathMarkerExisted = $true
+    $pathMarkerBefore = [int]$markerProperties.AddToPath
+  }
+}
 
 $proof = [ordered]@{
   kind = "penny-tauri-clean-windows-proof"
@@ -194,6 +223,7 @@ $proof = [ordered]@{
   requiredDevToolsAbsent = -not [bool]$AllowDevToolsOnPath
   preExistingStatusReady = $preExistingStatus.Ready
   install = $null
+  pathRegistration = $null
   shortcut = $null
   launch = $null
   screenshot = $null
@@ -212,6 +242,8 @@ $oldPort = $env:PENNY_TAURI_PORT
 $oldTimeout = $env:PENNY_TAURI_READY_TIMEOUT_MS
 $oldLog = $env:PENNY_TAURI_LOG
 $oldSkipPrep = $env:PENNY_SKIP_LMSTUDIO_PREP
+$retentionProofRoot = Join-Path $env:APPDATA "com.bitofshoe.pennyos\cli-harness-retention-proof-$stamp"
+$outsideDirectory = Join-Path $env:TEMP "PennyOSCliPathProof-$stamp"
 
 try {
   if ((Test-AnyValue $normalPathDevTools) -and -not $AllowDevToolsOnPath) {
@@ -220,8 +252,14 @@ try {
   if ($preExistingStatus.Ready -and -not $AllowExistingPenny) {
     throw "Penny is already ready on port $Port before this proof launched it. Stop the existing server or use a different -Port."
   }
+  if ((Test-Path $shortcutPath) -and -not $AllowExistingPenny) {
+    throw "A PennyOS Start Menu shortcut already exists. This proof will not overwrite it without -AllowExistingPenny."
+  }
 
   if (Test-Path $InstallDir) {
+    if (-not $AllowExistingPenny) {
+      throw "The requested proof install directory already exists: $InstallDir"
+    }
     Remove-Item -LiteralPath $InstallDir -Recurse -Force
   }
 
@@ -234,11 +272,43 @@ try {
     exitCode = $installProcess.ExitCode
     installDirExists = (Test-Path $InstallDir)
     fileCount = if (Test-Path $InstallDir) { @(Get-ChildItem -LiteralPath $InstallDir -Recurse -File).Count } else { 0 }
-    keyFiles = Get-SelectedFiles -Root $InstallDir -Pattern "pennyos\.exe$|penny-node\.exe$|penny-runtime\\server\.js$|uninstall\.exe$"
+    keyFiles = Get-SelectedFiles -Root $InstallDir -Pattern "pennyos\.exe$|penny\.exe$|penny-node\.exe$|penny-runtime\\server\.js$|uninstall\.exe$"
   }
   if ($installProcess.ExitCode -ne 0) { throw "Installer exited with code $($installProcess.ExitCode)." }
 
-  $shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\PennyOS.lnk"
+  $userPathAfterInstall = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $beforeEntries = @(Get-NormalizedPathEntries $userPathBefore)
+  $afterEntries = @(Get-NormalizedPathEntries $userPathAfterInstall)
+  $normalizedInstallEntries = @(Get-NormalizedPathEntries $InstallDir)
+  $normalizedInstallDir = $normalizedInstallEntries[0]
+  $afterWithoutPenny = @($afterEntries | Where-Object { $_ -cne $normalizedInstallDir })
+  if ($afterEntries -notcontains $normalizedInstallDir) {
+    throw "Installer did not register its exact directory in the current-user PATH."
+  }
+  if (-not (Test-PathSequenceEqual $beforeEntries $afterWithoutPenny)) {
+    throw "Installer changed unrelated current-user PATH entries."
+  }
+
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $env:PATH = "$machinePath;$userPathAfterInstall"
+  New-Item -ItemType Directory -Force -Path $outsideDirectory | Out-Null
+  if (Test-Path (Join-Path $outsideDirectory 'penny.exe')) { throw "PATH proof directory was not empty." }
+  $cmdOutput = @(& $env:ComSpec /d /s /c "cd /d `"$outsideDirectory`" && where penny && penny --version" 2>&1 | ForEach-Object { [string]$_ })
+  $cmdExitCode = $LASTEXITCODE
+  $powershellOutput = @(& powershell.exe -NoLogo -NoProfile -Command "Set-Location ([IO.Path]::GetTempPath()); `$command = Get-Command penny -ErrorAction Stop; & `$command.Source --version; Write-Output ('SOURCE=' + `$command.Source)" 2>&1 | ForEach-Object { [string]$_ })
+  $powershellExitCode = $LASTEXITCODE
+  $proof.pathRegistration = [ordered]@{
+    scope = 'current-user'
+    before = $userPathBefore
+    afterInstall = $userPathAfterInstall
+    installDirRegistered = ($afterEntries -contains $normalizedInstallDir)
+    unrelatedEntriesPreserved = (Test-PathSequenceEqual $beforeEntries $afterWithoutPenny)
+    cmd = [ordered]@{ exitCode = $cmdExitCode; output = $cmdOutput; outsideRepo = $outsideDirectory }
+    powershell = [ordered]@{ exitCode = $powershellExitCode; output = $powershellOutput; outsideRepo = $outsideDirectory }
+  }
+  if ($cmdExitCode -ne 0 -or ($cmdOutput -join "`n") -notmatch 'penny 0\.1\.4') { throw "Fresh cmd prompt could not resolve and run penny from outside the repo." }
+  if ($powershellExitCode -ne 0 -or ($powershellOutput -join "`n") -notmatch 'penny 0\.1\.4') { throw "Fresh PowerShell could not resolve and run penny from outside the repo." }
+
   $shortcutInfo = Get-ShortcutInfo -Path $shortcutPath
   $proof.shortcut = $shortcutInfo
   if (-not $shortcutInfo.exists) { throw "Start Menu shortcut was not created: $shortcutPath" }
@@ -312,6 +382,9 @@ try {
     throw "Packaged install directory contains writable Penny state under penny-runtime\\data."
   }
 
+  New-Item -ItemType Directory -Force -Path $retentionProofRoot | Out-Null
+  Set-Content -LiteralPath (Join-Path $retentionProofRoot 'retained.txt') -Value 'PennyOS uninstall retention proof' -Encoding UTF8
+
   # Close only the desktop process. The shared runtime must remain available to
   # CLI clients until the uninstaller's exact-identity shutdown hook stops it.
   Stop-StartedProcesses -MainProcess $mainProcess -SidecarPids @()
@@ -352,6 +425,15 @@ try {
     if (Test-Path $InstallDir) { throw "Install directory still exists after uninstall: $InstallDir" }
     if (Test-Path $shortcutPath) { throw "Start Menu shortcut still exists after uninstall: $shortcutPath" }
     if ($remainingProcesses.Count -gt 0) { throw "Penny processes remained after uninstall." }
+    $userPathAfterUninstall = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $afterUninstallEntries = @(Get-NormalizedPathEntries $userPathAfterUninstall)
+    $proof.pathRegistration.afterUninstall = $userPathAfterUninstall
+    $proof.pathRegistration.removedOnUninstall = ($afterUninstallEntries -notcontains $normalizedInstallDir)
+    $proof.pathRegistration.unrelatedEntriesPreservedAfterUninstall = (Test-PathSequenceEqual $beforeEntries $afterUninstallEntries)
+    if (-not $proof.pathRegistration.removedOnUninstall) { throw "Uninstall left the Penny install directory on current-user PATH." }
+    if (-not $proof.pathRegistration.unrelatedEntriesPreservedAfterUninstall) { throw "Uninstall changed unrelated current-user PATH entries." }
+    $proof.uninstall.dataRetainedByDefault = Test-Path (Join-Path $retentionProofRoot 'retained.txt')
+    if (-not $proof.uninstall.dataRetainedByDefault) { throw "Silent/default uninstall removed app data without an explicit removal choice." }
     $startedSidecarPids = @()
   }
 
@@ -393,6 +475,27 @@ try {
   $env:PENNY_TAURI_READY_TIMEOUT_MS = $oldTimeout
   $env:PENNY_TAURI_LOG = $oldLog
   $env:PENNY_SKIP_LMSTUDIO_PREP = $oldSkipPrep
+
+  if ($pathMarkerExisted) {
+    New-Item -Path $pathMarkerKey -Force | Out-Null
+    New-ItemProperty -LiteralPath $pathMarkerKey -Name AddToPath -PropertyType DWord -Value $pathMarkerBefore -Force | Out-Null
+  } elseif (Test-Path $pathMarkerKey) {
+    Remove-ItemProperty -LiteralPath $pathMarkerKey -Name AddToPath -ErrorAction SilentlyContinue
+  }
+  if (Test-Path -LiteralPath $retentionProofRoot) {
+    $resolvedRetentionRoot = (Resolve-Path -LiteralPath $retentionProofRoot).Path
+    $expectedRetentionParent = Join-Path $env:APPDATA 'com.bitofshoe.pennyos'
+    if ($resolvedRetentionRoot.StartsWith($expectedRetentionParent, [StringComparison]::OrdinalIgnoreCase)) {
+      Remove-Item -LiteralPath $resolvedRetentionRoot -Recurse -Force
+    }
+  }
+  if (Test-Path -LiteralPath $outsideDirectory) {
+    $resolvedOutsideDirectory = (Resolve-Path -LiteralPath $outsideDirectory).Path
+    $expectedOutsideParent = [IO.Path]::GetTempPath()
+    if ($resolvedOutsideDirectory.StartsWith($expectedOutsideParent, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $resolvedOutsideDirectory) -like 'PennyOSCliPathProof-*') {
+      Remove-Item -LiteralPath $resolvedOutsideDirectory -Recurse -Force
+    }
+  }
 
   $proof.finishedAt = (Get-Date).ToString("o")
   $proof | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $proofPath -Encoding UTF8

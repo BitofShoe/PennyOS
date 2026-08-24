@@ -3,6 +3,7 @@ node_modules/
 src-tauri/gen/
 src-tauri/binaries/
 src-tauri/target/
+src-cli/target/
 qa-composer-visual/
 .qa-pw/
 output/
