@@ -1,16 +1,31 @@
 {
   "schema": "session.schema.json",
   "data": {
-    "protocolVersion": "penny.client.v1",
-    "sessionId": "session_fixture",
+    "schema": "penny.session.v1",
+    "id": "session_fixture",
     "revision": 4,
     "title": "Fixture session",
-    "state": "active",
     "createdAt": "2026-08-24T00:00:00.000Z",
     "updatedAt": "2026-08-24T00:01:00.000Z",
+    "deletedAt": "",
+    "archivedAt": "",
+    "source": "api",
     "messages": [
-      { "id": "message_user_1", "role": "user", "text": "Hello", "createdAt": "2026-08-24T00:00:01.000Z", "attachmentMetadata": [], "publicReceipts": [], "final": true },
-      { "id": "message_assistant_1", "role": "assistant", "text": "Hey.", "createdAt": "2026-08-24T00:00:02.000Z", "attachmentMetadata": [], "publicReceipts": [], "final": true }
-    ]
+      { "id": "message_user_1", "role": "user", "content": "Hello", "createdAt": "2026-08-24T00:00:01.000Z", "turnId": "turn_fixture_1" },
+      { "id": "message_assistant_1", "role": "assistant", "content": "Hey.", "createdAt": "2026-08-24T00:00:02.000Z", "turnId": "turn_fixture_1", "mood": "calm", "toolsUsed": [] }
+    ],
+    "turns": {
+      "turn_fixture_1": {
+        "id": "turn_fixture_1",
+        "status": "completed",
+        "idempotencyKey": "idem_fixture_1",
+        "requestHash": "fixture_request_hash",
+        "userMessageId": "message_user_1",
+        "assistantMessageId": "message_assistant_1",
+        "retryOf": "",
+        "createdAt": "2026-08-24T00:00:01.000Z",
+        "updatedAt": "2026-08-24T00:00:02.000Z"
+      }
+    }
   }
 }

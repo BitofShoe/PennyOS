@@ -31,6 +31,9 @@ import {
   createClientStreamReducer,
 } from './penny-stream-state.mjs';
 import {
+  createSharedSessionClient,
+} from './penny-shared-session-client.mjs';
+import {
   MOOD_THEMES as MOODS,
   CHAT_DECOR_CHIBI as CHAT_DECOR_CHIBI_RUNTIME,
   CHAT_DECOR_TECH as CHAT_DECOR_TECH_RUNTIME,
@@ -130,6 +133,8 @@ const state = {
   memory: structuredClone(DEFAULT_MEMORY),
   memoryInspector: null,
   workspaceWrites: null,
+  sharedSessionRevision: null,
+  sharedSessionReady: false,
 };
 
 const API_TOKEN_STORAGE_KEY = 'penny:api-token';
@@ -223,6 +228,10 @@ const els = {
   saveWebSettings: document.getElementById('saveWebSettings'),
   webSettingsNote: document.getElementById('webSettingsNote'),
   newChat: document.getElementById('newChat'),
+  exportTranscript: document.getElementById('exportTranscript'),
+  deleteTranscript: document.getElementById('deleteTranscript'),
+  restoreBrowserSnapshot: document.getElementById('restoreBrowserSnapshot'),
+  sharedSessionStatus: document.getElementById('sharedSessionStatus'),
   clearMemory: document.getElementById('clearMemory'),
   refreshMemory: document.getElementById('refreshMemory'),
   clearAllMemories: document.getElementById('clearAllMemories'),
@@ -302,6 +311,8 @@ function apiFetch(url, options = {}) {
   });
 }
 
+const sharedSessionClient = createSharedSessionClient({ apiFetch, storageRef: localStorage, locationRef: window.location });
+
 function renderApiTokenControls() {
   const token = getApiAccessToken();
   if (els.apiTokenInput && els.apiTokenInput.value !== token) els.apiTokenInput.value = token;
@@ -333,6 +344,9 @@ function cancelActiveChatRequest({ removeStreamingDraft = false, clearLoading = 
   runtimeVoice.stop();
   if (removeStreamingDraft) removeTrailingStreamingAssistantDraft();
   if (clearLoading) state.loading = false;
+  if (canceledRequestId !== null && state.sharedSessionReady) {
+    window.setTimeout(() => { void initializeSharedSessions(); }, 75);
+  }
   return canceledRequestId !== null;
 }
 
@@ -1045,6 +1059,91 @@ function loadState() {
   state.presence = state.messages.length ? 'present' : 'idle';
 }
 
+async function initializeSharedSessions() {
+  renderSharedSessionControls();
+  if (!sharedSessionClient.isEnabled()) return null;
+  try {
+    const result = await sharedSessionClient.bootstrap({
+      sessionId: state.memory.sessionId,
+      messages: state.messages,
+      title: state.messages[0]?.content ? String(state.messages[0].content).slice(0, 80) : 'Browser chat',
+      sourceKey: STORAGE_KEY,
+    });
+    if (!result.session) return null;
+    state.memory = { ...state.memory, sessionId: result.session.id };
+    state.messages = result.session.messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      ...(message.mood ? { mood: message.mood } : {}),
+      ...(Array.isArray(message.toolsUsed) ? { toolsUsed: message.toolsUsed } : {}),
+      ...(message.attachment?.imageCount ? { hadImage: true, imageCount: message.attachment.imageCount } : {}),
+      ...(message.attachment?.hadTextFile ? { fileMeta: { name: message.attachment.fileName || 'attached text file' } } : {}),
+    }));
+    state.sharedSessionRevision = Number(result.session.revision);
+    state.sharedSessionReady = true;
+    state.turns = state.messages.filter((message) => message.role === 'assistant').length;
+    state.presence = state.messages.length ? 'present' : 'idle';
+    renderMessages();
+    renderMemory();
+    updateTheme();
+    saveState();
+    renderSharedSessionControls();
+    if (result.migrated) setComposerNotice('This chat now syncs through Penny. Your previous browser snapshot remains available during the migration window.', 'muted', 'shared-session');
+    return result;
+  } catch (error) {
+    state.sharedSessionReady = false;
+    renderSharedSessionControls();
+    setComposerNotice(error?.message || 'Shared chat history could not be loaded; this browser is still using its local snapshot.', 'warn', 'shared-session');
+    return null;
+  }
+}
+
+function renderSharedSessionControls() {
+  const enabled = sharedSessionClient.isEnabled();
+  const migration = sharedSessionClient.migrationStatus();
+  if (els.exportTranscript) els.exportTranscript.disabled = !(enabled && state.sharedSessionReady);
+  if (els.deleteTranscript) els.deleteTranscript.disabled = !(enabled && state.sharedSessionReady);
+  if (els.restoreBrowserSnapshot) els.restoreBrowserSnapshot.hidden = !(migration?.reversible === true);
+  if (els.sharedSessionStatus) {
+    els.sharedSessionStatus.textContent = enabled
+      ? (state.sharedSessionReady
+        ? `Shared chat active - revision ${state.sharedSessionRevision}. Transcript deletion does not delete remembered facts.`
+        : 'Shared chat is enabled and waiting for the session service.')
+      : 'Shared chat history is off for this browser. Add ?pennySharedSessions=1 to opt in during the migration window.';
+  }
+}
+
+async function exportVisibleTranscript() {
+  const payload = await sharedSessionClient.exportSession(state.memory.sessionId);
+  if (!payload) throw new Error('Shared chat export is unavailable.');
+  const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `penny-chat-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function deleteVisibleTranscriptOnly() {
+  const result = await sharedSessionClient.purgeTranscript({ sessionId: state.memory.sessionId, revision: state.sharedSessionRevision });
+  if (!result?.session) throw new Error('Shared transcript deletion is unavailable.');
+  state.messages = [];
+  state.turns = 0;
+  state.sharedSessionRevision = Number(result.session.revision);
+  state.sharedSessionReady = true;
+  state.presence = 'idle';
+  renderMessages();
+  renderMemory();
+  updateTheme();
+  saveState();
+  renderSharedSessionControls();
+  setComposerNotice('Visible chat deleted. Remembered facts and archive data were not changed.', 'muted', 'shared-session');
+}
+
 function applyDebugSpriteOverrides() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -1653,7 +1752,15 @@ async function sendMessage() {
     const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true };
     if (imageData.length) body.images = imageData;
     if (fileData) body.file = fileData;
-    const res = await apiFetch('/api/penny/chat?stream=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+    const sharedTurn = state.sharedSessionReady
+      ? sharedSessionClient.prepareTurn({ sessionId: state.memory.sessionId, revision: state.sharedSessionRevision, body })
+      : null;
+    const res = await apiFetch(sharedTurn?.endpoint || '/api/penny/chat?stream=1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(sharedTurn?.headers || {}) },
+      body: JSON.stringify(sharedTurn?.body || body),
+      signal,
+    });
     if (!chatRequestGuard.isActive(requestId)) return;
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok) {
@@ -1714,6 +1821,11 @@ async function sendMessage() {
           return;
         }
         if (event === 'error') {
+          if (data?.session && sharedSessionClient.acceptServerSession(data.session)) {
+            state.sharedSessionRevision = Number(data.session.revision);
+            state.sharedSessionReady = true;
+            renderSharedSessionControls();
+          }
           throw new Error(readPublicProviderFailure(data, {
             fallbackMessage: 'Penny could not complete that streaming request.',
           }).message);
@@ -1741,6 +1853,11 @@ async function sendMessage() {
     const shouldSpeakAfterReply = state.memory.voiceOn === true && runtimeVoice.isEnabled();
     state.presence = 'present';
     state.turns = finalData.meta?.turns || state.turns + 1;
+    if (finalData.session && sharedSessionClient.acceptServerSession(finalData.session)) {
+      state.sharedSessionRevision = Number(finalData.session.revision);
+      state.sharedSessionReady = true;
+      renderSharedSessionControls();
+    }
     applyMemory(finalData.memory, { preserveVoiceOn: shouldSpeakAfterReply });
     if (finalData.meta?.responseLimit?.hit === true) {
       setComposerNotice('Penny hit the model output limit. Turn off LM Studio thinking mode for normal chat, then retry or ask her to continue.', 'warn', 'response-limit');
@@ -2006,6 +2123,27 @@ els.workspaceWritesPanel?.addEventListener('click', async (event) => {
     reportMemoryIssue('workspace edit review failed', error);
   }
 });
+els.exportTranscript?.addEventListener('click', async () => {
+  try {
+    await exportVisibleTranscript();
+  } catch (error) {
+    setComposerNotice(error?.message || 'Visible chat export failed.', 'warn', 'shared-session');
+  }
+});
+els.deleteTranscript?.addEventListener('click', async () => {
+  const confirmed = window.confirm('Delete only this visible transcript? Remembered facts and archive data will stay untouched.');
+  if (!confirmed) return;
+  try {
+    await deleteVisibleTranscriptOnly();
+  } catch (error) {
+    setComposerNotice(error?.message || 'Visible transcript deletion failed.', 'warn', 'shared-session');
+  }
+});
+els.restoreBrowserSnapshot?.addEventListener('click', () => {
+  const confirmed = window.confirm('Restore the pre-migration browser chat and turn shared history off for this browser?');
+  if (!confirmed) return;
+  if (sharedSessionClient.restoreLegacyBackup({ sourceKey: STORAGE_KEY })) window.location.reload();
+});
 els.newChat?.addEventListener('click', async () => {
   cancelActiveChatRequest();
   const freshSessionId = createSessionId();
@@ -2022,6 +2160,18 @@ els.newChat?.addEventListener('click', async () => {
   renderMemory();
   updateTheme();
   saveState();
+  if (sharedSessionClient.isEnabled()) {
+    try {
+      const session = await sharedSessionClient.createSession({ sessionId: freshSessionId, title: 'New chat' });
+      state.sharedSessionRevision = Number(session?.revision);
+      state.sharedSessionReady = !!session;
+      renderSharedSessionControls();
+    } catch (error) {
+      state.sharedSessionReady = false;
+      renderSharedSessionControls();
+      setComposerNotice(error?.message || 'The new shared chat could not be created.', 'warn', 'shared-session');
+    }
+  }
   await syncMemoryToDisk();
 });
 els.clearMemory?.addEventListener('click', async () => {
@@ -2038,10 +2188,24 @@ els.clearMemory?.addEventListener('click', async () => {
     decisionReason: 'Resetting the local shell reset the expression shell to calm.',
   });
   state.presence = 'idle';
-  renderMessages(); renderMemory(); updateTheme(); saveState(); await syncMemoryToDisk();
+  renderMessages(); renderMemory(); updateTheme(); saveState();
+  if (sharedSessionClient.isEnabled()) {
+    try {
+      const session = await sharedSessionClient.createSession({ sessionId: freshSessionId, title: 'New chat' });
+      state.sharedSessionRevision = Number(session?.revision);
+      state.sharedSessionReady = !!session;
+      renderSharedSessionControls();
+    } catch (error) {
+      state.sharedSessionReady = false;
+      renderSharedSessionControls();
+      setComposerNotice(error?.message || 'The new shared chat could not be created.', 'warn', 'shared-session');
+    }
+  }
+  await syncMemoryToDisk();
 });
 
 loadState();
+void initializeSharedSessions();
 applyDebugSpriteOverrides();
 renderMessages();
 renderMemory();

@@ -72,7 +72,11 @@
         "archiveIsAdvisory": { "type": "boolean" },
         "paidSearchRequired": { "type": "boolean" },
         "approvalRequired": { "type": "boolean" },
-        "ambientMicrophone": { "type": "boolean" }
+        "ambientMicrophone": { "type": "boolean" },
+        "revisionControl": { "type": "boolean" },
+        "idempotency": { "type": "boolean" },
+        "migrationSourceRetained": { "type": "boolean" },
+        "transcriptMemorySeparation": { "type": "boolean" }
       },
       "additionalProperties": false
     }

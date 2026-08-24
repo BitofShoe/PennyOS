@@ -193,3 +193,22 @@ test('memory export admits the configured header token without a JSON content ty
   assert.equal(security.validateApiRequest(request, url).ok, true);
   assert.equal(request.headers['content-type'], undefined);
 });
+
+test('all session and turn persistence routes require a strong token', () => {
+  const security = buildSecurity();
+  const cases = [
+    ['GET', '/api/penny/sessions'],
+    ['POST', '/api/penny/sessions'],
+    ['GET', '/api/penny/sessions/example'],
+    ['PATCH', '/api/penny/sessions/example'],
+    ['DELETE', '/api/penny/sessions/example'],
+    ['GET', '/api/penny/sessions/example/export'],
+    ['POST', '/api/penny/sessions/example/turns'],
+    ['POST', '/api/penny/turns/example/cancel'],
+  ];
+  for (const [method, pathname] of cases) {
+    const contentType = ['POST', 'PATCH'].includes(method) ? 'application/json' : '';
+    assert.equal(security.validateApiRequest(req({ method, contentType }), new URL(`http://localhost:4317${pathname}`)).code, 'token_required');
+    assert.equal(security.validateApiRequest(req({ method, contentType, token: 'test-token' }), new URL(`http://localhost:4317${pathname}`)).ok, true);
+  }
+});

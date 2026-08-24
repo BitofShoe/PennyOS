@@ -17,7 +17,7 @@
     "features": {
       "runtimeStatus": { "state": "available", "route": "/api/penny/status" },
       "legacyChat": { "state": "compatibility", "route": "/api/penny/chat", "deprecation": "one migration window" },
-      "sessions": { "state": "planned", "route": "/api/penny/sessions" },
+      "sessions": { "state": "available", "route": "/api/penny/sessions", "revisionControl": true, "idempotency": true, "migrationSourceRetained": true, "transcriptMemorySeparation": true },
       "turnCancel": { "state": "planned", "route": "/api/penny/turns/{turnId}/cancel" },
       "attachments": { "state": "available", "image": true, "textFile": true, "rawRetention": false },
       "memory": { "state": "available", "canonicalAuthority": "penny-explicit-memory", "archiveIsAdvisory": true },

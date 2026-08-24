@@ -157,6 +157,15 @@ const {
   createPennyRouteHandlers,
 } = require('./lib/penny-route-handlers');
 const {
+  createPennySessionRoutes,
+} = require('./lib/penny-session-routes');
+const {
+  createPennySessionStore,
+} = require('./lib/penny-session-store');
+const {
+  createPennyTurnRegistry,
+} = require('./lib/penny-turn-registry');
+const {
   applyProtocolResponseHeaders,
   createProtocolRequestContext,
 } = require('./lib/penny-client-protocol');
@@ -213,6 +222,9 @@ const PENNY_VOICE_DIR = path.join(__dirname, 'penny-voice');
 const MEMORY_FILE = process.env.PENNY_MEMORY_FILE
   ? path.resolve(__dirname, process.env.PENNY_MEMORY_FILE)
   : path.join(DATA_DIR, 'penny-memory.json');
+const SESSION_FILE = process.env.PENNY_SESSION_FILE
+  ? path.resolve(__dirname, process.env.PENNY_SESSION_FILE)
+  : path.join(DATA_DIR, 'penny-sessions.json');
 const MEMORY_SEED_FILE = process.env.PENNY_MEMORY_SEED_FILE
   ? path.resolve(__dirname, process.env.PENNY_MEMORY_SEED_FILE)
   : path.join(DATA_SEED_DIR, 'penny-memory.seed.json');
@@ -790,6 +802,18 @@ const beginEventStream = serverHttpApi.beginEventStream;
 const sendEventStream = serverHttpApi.sendEventStream;
 const startEventStreamKeepAlive = (res, options = {}) => serverHttpApi.startEventStreamKeepAlive(res, { intervalMs: STREAM_KEEPALIVE_MS, ...options });
 const serveFile = (res, filePath, options = {}) => serverHttpApi.serveFile(res, filePath, options);
+const pennySessionStore = createPennySessionStore({
+  fs,
+  path,
+  filePath: SESSION_FILE,
+});
+const pennyTurnRegistry = createPennyTurnRegistry();
+const { handleSessionRoutes } = createPennySessionRoutes({
+  sessionStore: pennySessionStore,
+  turnRegistry: pennyTurnRegistry,
+  sendJson,
+  safeReadBody,
+});
 
 function reportLmStudioReasoning({ transport = '', lane = 'chat', model = '', reasoningText = '' } = {}) {
   if (!LOG_LMSTUDIO_REASONING) return;
@@ -3754,6 +3778,9 @@ const routeHandlers = createPennyRouteHandlers({
   denyPendingWorkspaceWrite: denyPendingWorkspaceWriteTool,
   runSidecarWorkflow: sidecarWorkflowApi.runSidecarWorkflow,
   runtimeVoice: runtimeVoiceApi,
+  handleSessionRoutes,
+  sessionStore: pennySessionStore,
+  turnRegistry: pennyTurnRegistry,
   sessionState,
   constants: {
     OPENCLAW_ENABLED,
@@ -3770,6 +3797,7 @@ const routeHandlers = createPennyRouteHandlers({
     RESPONSES_THEN_CHAT_FALLBACK,
     LMSTUDIO_MAX_OUTPUT_TOKENS,
     MEMORY_FILE,
+    SESSION_FILE,
     MEMORY_ARCHIVE_FILE,
     MEMORY_EMBEDDINGS_FILE,
     WEB_SEARCH_ENABLED,

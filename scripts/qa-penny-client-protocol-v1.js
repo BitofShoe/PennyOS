@@ -28,7 +28,8 @@ async function runPennyClientProtocolConformance() {
       pass: capabilitiesResponse.status === 200
         && capabilities.protocolVersion === 'penny.client.v1'
         && capabilities.requestId === 'req_blackbox_caps'
-        && capabilities.features.sessions.state === 'planned',
+        && capabilities.features.sessions.state === 'available'
+        && capabilities.features.sessions.revisionControl === true,
     });
 
     const events = [];
@@ -50,6 +51,115 @@ async function runPennyClientProtocolConformance() {
         && events.filter(({ event }) => event === 'done').length === 1
         && events.every(({ data }) => data.protocolVersion === 'penny.client.v1' && data.requestId === 'req_blackbox_stream'),
       events: events.map(({ event }) => event),
+    });
+
+    const createSessionResponse = await fetch(`${endpoint}/api/penny/sessions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'cross-client-blackbox', title: 'Desktop fixture' }),
+    });
+    const createdSession = await createSessionResponse.json();
+    const sharedEvents = [];
+    const sharedTurnBody = {
+      stream: true,
+      expectedRevision: createdSession.session?.revision,
+      idempotencyKey: 'idem-cross-client-blackbox',
+      messages: [{ role: 'user', content: 'Resume this shared turn.' }],
+      memories: { brainMode: 'local' },
+    };
+    const sharedTurnResponse = await fetch(`${endpoint}/api/penny/sessions/cross-client-blackbox/turn?stream=1`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Penny-Turn-Id': 'turn_cross_client_blackbox',
+      },
+      body: JSON.stringify(sharedTurnBody),
+    });
+    const sharedParser = createPennySseParser({ onEvent: (event) => sharedEvents.push(event) });
+    sharedParser.push(await sharedTurnResponse.text());
+    sharedParser.finish();
+    const resumedResponse = await fetch(`${endpoint}/api/penny/sessions/cross-client-blackbox`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const resumedSession = await resumedResponse.json();
+    const replayEvents = [];
+    const replayResponse = await fetch(`${endpoint}/api/penny/sessions/cross-client-blackbox/turn?stream=1`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Penny-Turn-Id': 'turn_cross_client_reconnect',
+      },
+      body: JSON.stringify(sharedTurnBody),
+    });
+    const replayParser = createPennySseParser({ onEvent: (event) => replayEvents.push(event) });
+    replayParser.push(await replayResponse.text());
+    replayParser.finish();
+    const replayedSessionResponse = await fetch(`${endpoint}/api/penny/sessions/cross-client-blackbox`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const replayedSession = await replayedSessionResponse.json();
+    cases.push({
+      id: 'cross-client-session-turn',
+      pass: createSessionResponse.status === 201
+        && sharedTurnResponse.status === 200
+        && sharedEvents.filter(({ event }) => event === 'done').length === 1
+        && resumedSession.session?.messages?.length === 2
+        && resumedSession.session?.messages?.[0]?.content === 'Resume this shared turn.'
+        && resumedSession.session?.messages?.[1]?.role === 'assistant'
+        && replayResponse.status === 200
+        && replayEvents.filter(({ event }) => event === 'done').length === 1
+        && replayEvents.find(({ event }) => event === 'done')?.data?.meta?.idempotent === true
+        && replayedSession.session?.messages?.length === 2,
+      revision: replayedSession.session?.revision,
+      messageCount: replayedSession.session?.messages?.length,
+    });
+
+    await fetch(`${endpoint}/api/penny/sessions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'cancel-api-blackbox', title: 'Cancellation fixture' }),
+    });
+    const cancellableResponse = await fetch(`${endpoint}/api/penny/sessions/cancel-api-blackbox/turn?stream=1`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Penny-Turn-Id': 'turn_cancel_api_blackbox',
+      },
+      body: JSON.stringify({
+        stream: true,
+        expectedRevision: 1,
+        idempotencyKey: 'idem-cancel-api-blackbox',
+        messages: [{ role: 'user', content: '[wait-for-cancel]' }],
+        memories: { brainMode: 'local' },
+      }),
+    });
+    const cancelResponse = await fetch(`${endpoint}/api/penny/turns/turn_cancel_api_blackbox/cancel`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'blackbox-user-stop' }),
+    });
+    const cancelReceipt = await cancelResponse.json();
+    const cancelledEvents = [];
+    const cancelledParser = createPennySseParser({ onEvent: (event) => cancelledEvents.push(event) });
+    cancelledParser.push(await cancellableResponse.text());
+    cancelledParser.finish();
+    const cancelledSessionResponse = await fetch(`${endpoint}/api/penny/sessions/cancel-api-blackbox`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const cancelledSession = await cancelledSessionResponse.json();
+    cases.push({
+      id: 'cancel-api-no-stale-finalization',
+      pass: cancelResponse.status === 200
+        && cancelReceipt.cancellation?.cancelled === true
+        && cancelledEvents.filter(({ event }) => event === 'cancelled').length === 1
+        && cancelledEvents.filter(({ event }) => event === 'done').length === 0
+        && cancelledSession.session?.messages?.length === 1
+        && cancelledSession.session?.turns?.turn_cancel_api_blackbox?.status === 'cancelled',
+      events: cancelledEvents.map(({ event }) => event),
+      messageCount: cancelledSession.session?.messages?.length,
     });
 
     const resetEvents = [];

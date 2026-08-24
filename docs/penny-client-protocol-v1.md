@@ -51,7 +51,7 @@ Raw image/file retention is off. Metadata may later enter the visible session re
 - `requestId` correlates one HTTP operation and is safe to expose in verbose/JSON output.
 - `turnId` identifies one conversational turn across stream, cancellation, persistence, speech, and adapters.
 - Client-supplied request IDs are accepted only when they match the bounded public-ID grammar. Invalid IDs are replaced.
-- Phase 2 session turns require `expectedRevision`; conflicts return a stable revision error without partial append.
+- Session turns require `expectedRevision`; conflicts return `revision_conflict` without a partial append.
 - Retriable non-interactive submissions require an idempotency key. Reconnect must never submit the same turn twice.
 - IDs are correlation values, not credentials.
 
@@ -77,7 +77,7 @@ Cancellation rules:
 - first Ctrl+C or an explicit cancel request cancels the active turn;
 - client disconnect cancels the same root signal;
 - cancelled turns cannot append an assistant message, archive episode, speech result, or completion record;
-- an already accepted user input may remain visible; it must be labeled cancelled/incomplete by the server-owned session service in Phase 2;
+- an already accepted user input remains visible and its turn is labeled `cancelled` by the server-owned session service;
 - late provider/tool/speech results are ignored after cancellation;
 - a second terminal event is suppressed.
 
@@ -119,16 +119,30 @@ All API mutations require `Content-Type: application/json`. Host and Origin are 
 
 ## Sessions and visible transcript contract
 
-The session schema freezes the Phase 2 target:
+The session service implements the Phase 2 contract:
 
-- append-only visible user/assistant messages with revisioned metadata;
+- append-only visible user/assistant messages between explicit purge or bounded retention compaction, with revisioned metadata;
 - only attachment metadata, public receipts, public status summaries, and final response metadata;
 - no hidden chain-of-thought, provider secret, raw model trace, or implicit canonical memory;
-- atomic/versioned persistence, deterministic recovery, corruption quarantine, export, archive, and delete;
+- atomic/versioned persistence, a bounded checksummed recovery journal, deterministic corrupt/truncated-log recovery, export, soft delete, and restore;
 - transcript delete and canonical-memory delete are separate operations;
-- raw attachment retention remains off by default.
+- raw attachment retention remains off by default;
+- default retention is 100 sessions, 200 visible messages per session, and three recovery snapshots.
 
-Until Phase 2 lands, `features.sessions.state` remains `planned` and browser localStorage remains a compatibility owner. No client may infer cross-client continuity from the v1 schema alone.
+`features.sessions.state` is `available`. The browser can opt in with `?pennySharedSessions=1` or the local `penny:shared-sessions-enabled` flag. Its first opt-in imports `penny:v3` once, preserves an untouched `penny:v3:migration-backup:v1` rollback copy, and records `penny:shared-session-migration:v1`. The original localStorage value is never deleted during this migration window.
+
+Session routes are strong-token routes:
+
+| Operation | Route |
+| --- | --- |
+| list/create | `GET/POST /api/penny/sessions` |
+| load/rename/archive-or-unarchive/soft-delete | `GET/PATCH/DELETE /api/penny/sessions/:id` |
+| restore/purge/export | `POST .../:id/restore`, `POST .../:id/purge`, `GET .../:id/export` |
+| execute a revisioned model turn | `POST /api/penny/sessions/:id/turn` |
+| cancel a live turn | `POST /api/penny/turns/:turnId/cancel` |
+| explicit persistence lifecycle/retry | `POST /api/penny/sessions/:id/turns[/.../:turnId/(complete|cancel|fail|retry)]` |
+
+Transcript purge clears visible messages and turn records but explicitly reports `canonicalMemoryDeleted: false` and `archiveDeleted: false`. Canonical memory continues to use the separate memory routes and data stores.
 
 ## Domain operations and permissions
 
@@ -151,8 +165,8 @@ Conformance runs with `npm run check:client-protocol`. It validates every golden
 ## Deprecation sequence
 
 1. Keep `/api/penny/chat` and browser localStorage behavior working while v1 schemas and fixtures are frozen.
-2. Add server-owned sessions/turn routes and the shared client in Phase 2 behind an explicit feature flag.
-3. Run browser and new-client parity with revision/idempotency/migration rollback receipts.
+2. Server-owned sessions/turn routes and the shared browser client are available behind the explicit Phase 2 feature flag.
+3. Browser and new-client parity, revision/idempotency, restart recovery, corruption recovery, and migration rollback are covered by the Phase 2 receipts.
 4. Make the session turn route the browser default only after parity proof.
 5. Retain legacy chat for one documented migration window, with explicit compatibility telemetry and no semantic expansion.
 6. Remove only in a later breaking release after installed-client version skew and rollback are proven.

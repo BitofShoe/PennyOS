@@ -2,7 +2,7 @@
   "schema": "route-inventory.schema.json",
   "data": {
     "protocolVersion": "penny.client.v1",
-    "capturedFrom": "public/js/penny-app.js, public/js/penny-runtime-voice.mjs, lib/penny-route-handlers.js, lib/penny-api-security.js at normalized Phase 0 HEAD 17e4b32",
+    "capturedFrom": "public/js/penny-app.js, public/js/penny-shared-session-client.mjs, lib/penny-route-handlers.js, lib/penny-session-routes.js, lib/penny-api-security.js at Phase 2 implementation",
     "security": {
       "bindDefault": "loopback",
       "hostValidation": true,
@@ -10,7 +10,7 @@
       "jsonContentTypeRequiredForPostPatchPut": true,
       "loopbackCookie": "HttpOnly; SameSite=Strict",
       "lanModeRequiresTokenForAllApi": true,
-      "protocolHeaders": ["X-Penny-Protocol-Version", "X-Penny-Request-Id"]
+      "protocolHeaders": ["X-Penny-Protocol-Version", "X-Penny-Request-Id", "X-Penny-Turn-Id"]
     },
     "attachmentLimits": {
       "imageCount": 4,
@@ -21,11 +21,24 @@
       "imageMimeTypes": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"],
       "rawRetention": false
     },
-    "streamEvents": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error"],
+    "streamEvents": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"],
     "routes": [
       { "method": "GET", "path": "/api/penny/capabilities", "browserUsed": false, "mutation": false, "token": "not-required-loopback-default", "request": "none", "response": "penny.client.v1 capabilities and limits", "failureCodes": ["host_rejected", "origin_rejected"] },
       { "method": "GET", "path": "/api/penny/status", "browserUsed": true, "mutation": false, "token": "not-required-loopback-default", "request": "optional refresh=1", "response": "runtime, provider, model, memory, web, readiness and performance facts", "failureCodes": ["host_rejected", "origin_rejected", "runtime_error"] },
       { "method": "POST", "path": "/api/penny/chat", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "legacy sessionId, messages, memories, images/image, file, stream", "response": "JSON turn result or typed SSE stream", "failureCodes": ["token_required", "json_required", "missing_trusted_user_input", "untrusted_host_context_rejected", "invalid_request", "provider_unavailable", "runtime_error"], "notes": "Compatibility route; foreign roles and provider controls are rejected and only latest user input has memory authority." },
+      { "method": "GET", "path": "/api/penny/sessions", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "optional includeDeleted, includeArchived, and limit", "response": "session summaries and retention/recovery status", "failureCodes": ["token_required", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/sessions", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "optional sessionId, title, and source", "response": "new penny.session.v1 record", "failureCodes": ["token_required", "json_required", "invalid_session_id", "session_exists", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/sessions/migrate-localstorage", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId, title, visible messages, sourceKey, optional expectedRevision", "response": "imported session plus reversible source-retained migration receipt", "failureCodes": ["token_required", "json_required", "revision_conflict", "session_store_error"] },
+      { "method": "GET", "path": "/api/penny/sessions/:id", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "session id and optional includeDeleted", "response": "penny.session.v1 visible transcript", "failureCodes": ["token_required", "invalid_session_id", "session_not_found", "session_deleted", "session_store_error"] },
+      { "method": "PATCH", "path": "/api/penny/sessions/:id", "browserUsed": false, "mutation": true, "token": "strong-route", "request": "expectedRevision plus title or archived boolean", "response": "revisioned session", "failureCodes": ["token_required", "json_required", "revision_conflict", "session_not_found", "session_store_error"] },
+      { "method": "DELETE", "path": "/api/penny/sessions/:id", "browserUsed": false, "mutation": true, "token": "strong-route", "request": "revision query or If-Match", "response": "soft-delete receipt with memory/archive boundaries", "failureCodes": ["token_required", "revision_conflict", "session_not_found", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/sessions/:id/restore", "browserUsed": false, "mutation": true, "token": "strong-route", "request": "expectedRevision", "response": "restored session", "failureCodes": ["token_required", "json_required", "revision_conflict", "session_not_found", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/sessions/:id/purge", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "expectedRevision", "response": "visible transcript purge receipt; canonical memory and archive unchanged", "failureCodes": ["token_required", "json_required", "revision_conflict", "session_not_found", "session_store_error"] },
+      { "method": "GET", "path": "/api/penny/sessions/:id/export", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "session id", "response": "versioned visible-transcript export without raw attachment bytes", "failureCodes": ["token_required", "session_not_found", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/sessions/:id/turn", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "trusted user input, expectedRevision, idempotencyKey, optional retryOf and current-turn attachments", "response": "revisioned JSON result or typed SSE stream", "failureCodes": ["token_required", "json_required", "expected_revision_required", "idempotency_key_required", "revision_conflict", "idempotency_conflict", "turn_in_progress", "turn_cancelled", "turn_failed", "provider_unavailable", "runtime_error"] },
+      { "method": "POST", "path": "/api/penny/sessions/:id/turns", "browserUsed": false, "mutation": true, "token": "strong-route", "request": "visible user message, expectedRevision, idempotencyKey, optional retryOf", "response": "persisted in-progress turn", "failureCodes": ["token_required", "json_required", "revision_conflict", "idempotency_conflict", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/sessions/:id/turns/:turnId/(complete|cancel|fail|retry)", "browserUsed": false, "mutation": true, "token": "strong-route", "request": "expectedRevision and action-specific result or retry idempotency", "response": "revisioned terminal or retry turn receipt", "failureCodes": ["token_required", "json_required", "revision_conflict", "turn_not_found", "turn_not_active", "session_store_error"] },
+      { "method": "POST", "path": "/api/penny/turns/:turnId/cancel", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "optional public cancellation reason", "response": "live root-cancellation receipt", "failureCodes": ["token_required", "json_required", "turn_cancel_unavailable"] },
       { "method": "GET", "path": "/api/penny/memory", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "sessionId query", "response": "canonical explicit memory record", "failureCodes": ["token_required", "invalid-schema", "memory_store_unavailable"] },
       { "method": "POST", "path": "/api/penny/memory", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId and memory", "response": "merged canonical memory record", "failureCodes": ["token_required", "json_required", "invalid-schema", "memory_store_unavailable"] },
       { "method": "PATCH", "path": "/api/penny/memory", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId and patch", "response": "patched canonical memory record", "failureCodes": ["token_required", "json_required", "invalid-schema", "memory_store_unavailable"] },

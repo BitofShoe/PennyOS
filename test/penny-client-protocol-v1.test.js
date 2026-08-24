@@ -51,7 +51,9 @@ test('capability builder emits a schema-valid truthful migration boundary', () =
   const capabilities = { ...buildCapabilities({ productVersion: '0.1.4', bootId: 'boot_test' }), ...context };
   const result = validateJsonSchema(schema, capabilities);
   assert.equal(result.valid, true, JSON.stringify(result.errors));
-  assert.equal(capabilities.features.sessions.state, 'planned');
+  assert.equal(capabilities.features.sessions.state, 'available');
+  assert.equal(capabilities.features.sessions.revisionControl, true);
+  assert.equal(capabilities.features.sessions.migrationSourceRetained, true);
   assert.equal(capabilities.features.openAiCompatibility.fidelity, 'reduced');
   assert.equal(capabilities.provenance.memoryExtractionAuthority, 'trusted_user_input-only');
 });

@@ -521,10 +521,18 @@
                     Browser cache is just the local shell. Durable memory, archives, logs, and config stay on disk until you clear those scopes or delete app data.
                   </p>
 
+                  <p class="storage-note">
+                    Chat history and remembered facts are separate. Shared history keeps up to 100 chats and 200 visible messages per chat; raw attachments are never retained. Deleting this transcript leaves remembered facts and the advisory archive alone.
+                  </p>
+
                   <div class="button-stack settings-action-grid">
                     <button id="newChat" class="secondary-btn" type="button">New chat</button>
+                    <button id="exportTranscript" class="secondary-btn" type="button" disabled>Export this chat</button>
+                    <button id="deleteTranscript" class="secondary-btn danger" type="button" disabled>Delete this transcript only</button>
+                    <button id="restoreBrowserSnapshot" class="secondary-btn" type="button" hidden>Restore pre-migration browser chat</button>
                     <button id="clearMemory" class="secondary-btn danger" type="button">Reset local shell</button>
                   </div>
+                  <div class="card-note" id="sharedSessionStatus">Shared chat history is off for this browser.</div>
                 </div>
               </section>
             </div>

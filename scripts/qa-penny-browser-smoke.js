@@ -13,6 +13,7 @@ const STAMP = new Date().toISOString().replace(/[:.]/g, '-');
 const PORT = Number(process.env.PENNY_BROWSER_SMOKE_PORT || 4364);
 const BASE_URL = process.env.PENNY_BROWSER_SMOKE_BASE_URL || `http://127.0.0.1:${PORT}`;
 const IMAGE_ONLY = process.env.PENNY_BROWSER_SMOKE_IMAGE_ONLY === '1';
+const SHARED_SESSIONS = process.env.PENNY_BROWSER_SMOKE_SHARED_SESSIONS === '1';
 const OUTPUT_PATH = path.join(OUTPUT_DIR, `penny-browser-smoke-${STAMP}.json`);
 const SCREENSHOT_PATH = path.join(OUTPUT_DIR, `penny-browser-smoke-${STAMP}.png`);
 const ATTACHMENT_SCREENSHOT_PATH = path.join(OUTPUT_DIR, `penny-browser-smoke-attachments-${STAMP}.png`);
@@ -536,6 +537,7 @@ async function main() {
   ];
   const folderFixturePath = createTextFolderFixture(tmpDir);
   const memoryFile = path.join(tmpDir, 'penny-memory.browser-smoke.json');
+  const sessionFile = path.join(tmpDir, 'penny-sessions.browser-smoke.json');
   const archiveFile = path.join(tmpDir, 'penny-memory-archive.browser-smoke.json');
   const embeddingsFile = path.join(tmpDir, 'penny-memory-embeddings.browser-smoke.json');
   const openLoopFile = path.join(tmpDir, 'penny-open-loops.browser-smoke.json');
@@ -545,6 +547,7 @@ async function main() {
     ...process.env,
     PORT: String(PORT),
     PENNY_MEMORY_FILE: memoryFile,
+    PENNY_SESSION_FILE: sessionFile,
     PENNY_MEMORY_ARCHIVE_FILE: archiveFile,
     PENNY_MEMORY_EMBEDDINGS_FILE: embeddingsFile,
     PENNY_OPEN_LOOP_FILE: openLoopFile,
@@ -567,7 +570,7 @@ async function main() {
 
   const report = {
     startedAt: new Date().toISOString(),
-    baseUrl: `${BASE_URL}/?debug=1`,
+    baseUrl: `${BASE_URL}/?debug=1${SHARED_SESSIONS ? '&pennySharedSessions=1' : ''}`,
     sessionId: SESSION_ID,
     imageOnly: IMAGE_ONLY,
     currentStep: 'starting',
@@ -654,7 +657,10 @@ async function main() {
         const [input, init] = args;
         const url = typeof input === 'string' ? input : String(input?.url || '');
         const requestBody = typeof init?.body === 'string' ? init.body : '';
-        const isChatStream = /\/api\/penny\/chat(\?|$)/.test(url) && (/stream=1/.test(url) || /"stream"\s*:\s*true/.test(requestBody));
+        const isChatStream = (
+          /\/api\/penny\/chat(\?|$)/.test(url)
+          || /\/api\/penny\/sessions\/[^/?]+\/turn(\?|$)/.test(url)
+        ) && (/stream=1/.test(url) || /"stream"\s*:\s*true/.test(requestBody));
         const isVoiceSpeech = /\/api\/penny\/voice\/speech$/.test(url);
         const response = await originalFetch(...args);
         if (isVoiceSpeech) {
@@ -711,8 +717,24 @@ async function main() {
     report.currentStep = 'open_ui';
     persistReport(report);
     console.log('Opening Penny UI...');
-    await page.goto(`${BASE_URL}/?debug=1`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto(`${BASE_URL}/?debug=1${SHARED_SESSIONS ? '&pennySharedSessions=1' : ''}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(1000);
+
+    if (SHARED_SESSIONS) {
+      report.currentStep = 'shared_session_migration_ready';
+      persistReport(report);
+      await waitForPagePredicate(page, () => /shared chat active/i.test(String(document.querySelector('#sharedSessionStatus')?.textContent || ''))
+        && document.querySelector('#exportTranscript')?.disabled === false
+        && document.querySelector('#deleteTranscript')?.disabled === false
+        && !!window.localStorage.getItem('penny:v3:migration-backup:v1'), undefined, { timeout: 10000 });
+      const sharedStatus = await page.textContent('#sharedSessionStatus');
+      report.checks.push({
+        name: 'shared_session_migrates_with_reversible_local_backup',
+        ok: /revision\s+\d+/i.test(String(sharedStatus || '')),
+        status: String(sharedStatus || '').trim(),
+      });
+      persistReport(report);
+    }
 
     report.currentStep = 'default_sprite_catalog_renders_all_moods';
     persistReport(report);
@@ -868,6 +890,18 @@ async function main() {
         seconds: chatSeconds,
         moodPill: String(moodPill || '').trim(),
       });
+      if (SHARED_SESSIONS) {
+        const sharedTurnDebug = await page.evaluate(() => ({
+          url: String(window.__pennyDebug?.lastChatFetch?.url || ''),
+          status: String(document.querySelector('#sharedSessionStatus')?.textContent || ''),
+        }));
+        report.checks.push({
+          name: 'browser_chat_uses_shared_revisioned_turn_route',
+          ok: /\/api\/penny\/sessions\/[^/]+\/turn\?stream=1/.test(sharedTurnDebug.url)
+            && /shared chat active/i.test(sharedTurnDebug.status),
+          ...sharedTurnDebug,
+        });
+      }
       persistReport(report);
 
       report.currentStep = 'runtime_voice_speaks_chat_reply';
@@ -1327,6 +1361,35 @@ async function main() {
       canonicalErrorVisible: /could not complete that model request/i.test(privacyBrowserSinks.domText),
     });
     persistReport(report);
+
+    if (SHARED_SESSIONS) {
+      report.currentStep = 'delete_transcript_only_boundary';
+      persistReport(report);
+      const memoryBeforeTranscriptDelete = await page.evaluate(async () => {
+        const sessionId = JSON.parse(window.localStorage.getItem('penny:v3') || '{}')?.memory?.sessionId || '';
+        const response = await fetch(`/api/penny/memory?sessionId=${encodeURIComponent(sessionId)}`);
+        return response.json();
+      });
+      page.once('dialog', (dialog) => dialog.accept());
+      await page.click('.tab[data-panel="settings"]');
+      await page.click('#deleteTranscript');
+      await waitForPagePredicate(page, () => {
+        const snapshot = JSON.parse(window.localStorage.getItem('penny:v3') || '{}');
+        return Array.isArray(snapshot.messages)
+          && snapshot.messages.length === 0
+          && /visible chat deleted/i.test(String(document.querySelector('#composerNotice')?.textContent || ''));
+      }, undefined, { timeout: 10000 });
+      const memoryAfterTranscriptDelete = await page.evaluate(async () => {
+        const sessionId = JSON.parse(window.localStorage.getItem('penny:v3') || '{}')?.memory?.sessionId || '';
+        const response = await fetch(`/api/penny/memory?sessionId=${encodeURIComponent(sessionId)}`);
+        return response.json();
+      });
+      report.checks.push({
+        name: 'transcript_delete_leaves_canonical_memory_unchanged',
+        ok: JSON.stringify(memoryBeforeTranscriptDelete.memory || null) === JSON.stringify(memoryAfterTranscriptDelete.memory || null),
+      });
+      persistReport(report);
+    }
 
     report.currentStep = 'clear_memory_resets_override_and_turns';
     persistReport(report);
