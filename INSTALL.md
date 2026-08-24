@@ -89,6 +89,12 @@ PENNY_TAURI_LOG=logs/penny-tauri-server.log
 
 `PENNY_TAURI_NODE` and `PENNY_TAURI_SERVER_ROOT` are development fallback knobs for a checkout launch when the bundled runtime resource is not available; the packaged path should use the bundled `penny-node` sidecar and resource tree.
 
+## Native CLI and ACP
+
+The Windows package installs `penny.exe` beside the bundled runtime. Use `penny`, `penny ask`, `penny status`, and the command families shown by `penny --help` for direct terminal use. `penny acp` is the agent-client entrypoint: configure a compatible ACP client to launch the installed `penny.exe` with the single argument `acp` and communicate over stdin/stdout. Do not point clients at a development checkout or invoke `scripts/penny-acp-agent.js` directly.
+
+The ACP adapter speaks stable wire protocol v1, starts or attaches to the same loopback runtime as the desktop, and revokes its least-privilege runtime credential when stdio closes. It advertises no filesystem, terminal, or delegated MCP authority. Workspace writes remain staged and trigger an ACP allow-once/reject-once permission request. See [the ACP compatibility contract](docs/penny-acp-compatibility.md) for the exact supported methods and claim boundary.
+
 `npm run doctor` is the same local environment check as `npm run preflight`. It reports Node/npm posture, local endpoint reachability, selected models, lane availability, compatible-model substitution, semantic-memory degradation, web-reading state, and LAN/token posture. Those states are separate; the deprecated `fallbackActive` field is only a compatibility projection.
 
 For llama.cpp or another already-running OpenAI-compatible endpoint, set the endpoint and backend in `.env`:

@@ -18,6 +18,7 @@ const RUNTIME_ENTRIES = Object.freeze([
   { source: 'package.json', target: 'package.json', type: 'file' },
   { source: '.env.example', target: '.env.example', type: 'file' },
   { source: path.join('scripts', 'penny-runtime-host.js'), target: path.join('scripts', 'penny-runtime-host.js'), type: 'file' },
+  { source: path.join('scripts', 'penny-acp-agent.js'), target: path.join('scripts', 'penny-acp-agent.js'), type: 'file' },
   { source: 'lib', target: 'lib', type: 'dir' },
   { source: 'public', target: 'public', type: 'dir' },
   { source: path.join('penny-voice', 'runtime'), target: path.join('penny-voice', 'runtime'), type: 'dir' },

@@ -295,6 +295,21 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.doesNotMatch(storedCredential, /penny_client_/i);
     assert.match(storedCredential, /ciphertext_hex/);
 
+    const acpHandshake = await run(executable, ['acp'], {
+      env,
+      input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } })}\n`,
+    });
+    assert.equal(acpHandshake.code, 0, acpHandshake.stderr || acpHandshake.stdout);
+    const acpHandshakeResult = JSON.parse(acpHandshake.stdout.trim());
+    assert.equal(acpHandshakeResult.result.protocolVersion, 1);
+    assert.equal(acpHandshakeResult.result.agentInfo.name, 'pennyos');
+    assert.equal(acpHandshakeResult.result.agentCapabilities.loadSession, true);
+    const credentialsAfterAcp = JSON.parse(fs.readFileSync(clientCredentialsPath, 'utf8'));
+    const acpClients = Object.values(credentialsAfterAcp.clients).filter((client) => client.id.startsWith('penny-acp_'));
+    assert.equal(acpClients.length, 1);
+    assert.deepEqual(acpClients[0].scopes, ['chat', 'workspace-request']);
+    assert.ok(acpClients[0].revokedAt, 'native ACP base credential must be revoked after stdio closes');
+
     const listedWrites = await run(executable, ['writes', 'list', '--json'], { env });
     assert.equal(listedWrites.code, 0, listedWrites.stderr || listedWrites.stdout);
     assert.equal(JSON.parse(listedWrites.stdout.trim()).pending[0].id, 'native-cli-explicit-approval');

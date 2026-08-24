@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::process::ExitCode;
+use std::process::{Command as ProcessCommand, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -27,15 +27,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn help() -> &'static str {
-    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit output path for binary results\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm an explicit mutation\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
+    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny acp                   Serve stable ACP v1 over stdio\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit output path for binary results\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm an explicit mutation\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
 }
 
 fn completion(shell: &str) -> Result<String, CliError> {
     match shell {
-        "powershell" => Ok("Register-ArgumentCompleter -Native -CommandName penny -ScriptBlock { param($wordToComplete) 'ask','chat','status','doctor','sessions','memory','web','writes','voice','model','provider','runtime','completion' | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_,$_,'ParameterValue',$_) } }\n".into()),
-        "bash" => Ok("complete -W 'ask chat status doctor sessions memory web writes voice model provider runtime completion' penny\n".into()),
-        "zsh" => Ok("compdef '_arguments 1:command:(ask chat status doctor sessions memory web writes voice model provider runtime completion)' penny\n".into()),
-        "fish" => Ok("complete -c penny -f -a 'ask chat status doctor sessions memory web writes voice model provider runtime completion'\n".into()),
+        "powershell" => Ok("Register-ArgumentCompleter -Native -CommandName penny -ScriptBlock { param($wordToComplete) 'ask','chat','status','doctor','sessions','memory','web','writes','voice','model','provider','acp','runtime','completion' | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_,$_,'ParameterValue',$_) } }\n".into()),
+        "bash" => Ok("complete -W 'ask chat status doctor sessions memory web writes voice model provider acp runtime completion' penny\n".into()),
+        "zsh" => Ok("compdef '_arguments 1:command:(ask chat status doctor sessions memory web writes voice model provider acp runtime completion)' penny\n".into()),
+        "fish" => Ok("complete -c penny -f -a 'ask chat status doctor sessions memory web writes voice model provider acp runtime completion'\n".into()),
         _ => Err(CliError::invalid("completion shell must be powershell, bash, zsh, or fish")),
     }
 }
@@ -73,6 +73,51 @@ fn client_token(installed: &runtime::InstalledRuntime) -> Result<String, CliErro
     let path = credentials::default_path();
     if let Some(token) = credentials::load(&path).map_err(|message| CliError::runtime("credential_load_failed", message))? { return Ok(token); }
     bootstrap_client(installed)
+}
+
+fn execute_acp() -> Result<(), CliError> {
+    let (installed, _, endpoint) = runtime_context(true)?;
+    let invocation_cwd = env::current_dir().map_err(|error| CliError::runtime("acp_cwd_unavailable", error.to_string()))?;
+    let client_id = generated_id("penny-acp");
+    let issued = runtime::invoke_host_with_args(
+        &installed,
+        "issue-client",
+        false,
+        &[
+            "--client-id".into(), client_id.clone(),
+            "--label".into(), "Penny ACP stdio adapter".into(),
+            "--scopes".into(), "chat,workspace-request".into(),
+        ],
+    ).map_err(|message| CliError::runtime("credential_issuance_failed", message))?;
+    let token = issued.get("token").and_then(Value::as_str)
+        .ok_or_else(|| CliError::runtime("credential_issuance_failed", "Penny runtime host did not disclose the ACP client token"))?
+        .to_string();
+    let script = installed.root.join("scripts").join("penny-acp-agent.js");
+    if !script.is_file() {
+        let _ = runtime::invoke_host_with_args(&installed, "revoke-client", false, &["--client-id".into(), client_id]);
+        return Err(CliError::runtime("acp_adapter_missing", format!("Penny ACP adapter is missing: {}", script.display())));
+    }
+    let status = ProcessCommand::new(&installed.node)
+        .arg(&script)
+        .current_dir(&installed.root)
+        .env("PENNY_ACP_ENDPOINT", endpoint)
+        .env("PENNY_ACP_CLIENT_TOKEN", token)
+        .env("PENNY_ACP_CLIENT_ID", &client_id)
+        .env("PENNY_ACP_MANAGED_CREDENTIAL", "1")
+        .env("PENNY_ACP_CWD", invocation_cwd)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status();
+    let revoke = runtime::invoke_host_with_args(&installed, "revoke-client", false, &["--client-id".into(), client_id]);
+    let status = status.map_err(|error| CliError::runtime("acp_start_failed", format!("Could not start Penny ACP: {error}")))?;
+    if let Err(message) = revoke {
+        return Err(CliError::runtime("credential_revocation_failed", message));
+    }
+    if !status.success() {
+        return Err(CliError::runtime("acp_adapter_failed", format!("Penny ACP exited with {status}")));
+    }
+    Ok(())
 }
 
 fn stale_client_credential(error: &CliError) -> bool {
@@ -1275,6 +1320,7 @@ fn execute(cli: &args::Cli) -> Result<(), CliError> {
         Command::Voice { action, values } => execute_voice(cli, action, values),
         Command::Model { action, values } => execute_model(cli, action, values),
         Command::Provider { action, values } => execute_provider(cli, action, values),
+        Command::Acp => execute_acp(),
         Command::Chat => execute_chat(cli),
     }
 }

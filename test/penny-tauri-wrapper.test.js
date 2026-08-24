@@ -196,6 +196,7 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(targets.includes('public/js/penny-runtime-voice.mjs'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-v1.4/manifest.json'));
   assert.ok(targets.includes('scripts/penny-runtime-host.js'));
+  assert.ok(targets.includes('scripts/penny-acp-agent.js'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json'));
   for (const manifest of [
     'public/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json',
@@ -221,7 +222,7 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(!targets.includes('public/js/penny-sidecar-panel.mjs'));
   assert.ok(!targets.some((target) => /^lib\/penny-sidecar-[^/]+\.js$/.test(target)));
   assert.ok(!targets.includes('lib/penny-local-llm-app-catalog.js'));
-  assert.deepEqual(targets.filter((target) => target.startsWith('scripts/')), ['scripts/penny-runtime-host.js']);
+  assert.deepEqual(targets.filter((target) => target.startsWith('scripts/')).sort(), ['scripts/penny-acp-agent.js', 'scripts/penny-runtime-host.js']);
   assert.ok(!targets.some((target) => target.startsWith('test/')));
   assert.ok(!targets.some((target) => target.startsWith('node_modules/')));
   assert.ok(!targets.some((target) => target.startsWith('src-tauri/')));

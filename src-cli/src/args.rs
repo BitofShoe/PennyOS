@@ -20,6 +20,7 @@ pub enum Command {
     Voice { action: String, values: Vec<String> },
     Model { action: String, values: Vec<String> },
     Provider { action: String, values: Vec<String> },
+    Acp,
     Runtime { action: String, force: bool },
     Path { action: String },
     Completion { shell: String },
@@ -119,6 +120,10 @@ where
         Some("voice") => Command::Voice { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
         Some("model") => Command::Model { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
         Some("provider") => Command::Provider { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
+        Some("acp") => {
+            if positional.len() > 1 { return Err("penny acp does not accept positional arguments".to_string()); }
+            Command::Acp
+        }
         Some("runtime") => Command::Runtime {
             action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
             force,
@@ -185,5 +190,11 @@ mod tests {
         assert_eq!(voice.destination.as_deref(), Some("reply.wav"));
         let provider = parsed(&["provider", "connect-openai", "--secret-stdin", "--force"]);
         assert!(provider.secret_stdin);
+    }
+
+    #[test]
+    fn acp_is_a_dedicated_stdio_transport_command() {
+        assert_eq!(parsed(&["acp"]).command, Command::Acp);
+        assert!(parse(["acp", "extra"].into_iter().map(OsString::from)).is_err());
     }
 }

@@ -46,6 +46,19 @@ test('session store keeps visible transcript separate from memory and raw attach
   assert.equal(exported.boundaries.rawAttachments, 'never-retained');
 });
 
+test('ACP working directory metadata is bounded to an absolute path and survives listing', () => {
+  const { store } = fixture();
+  const cwd = path.resolve('fixture-acp-workspace');
+  const session = store.createSession({ id: 'acp-cwd-session', source: 'penny-acp', cwd });
+  assert.equal(session.cwd, cwd);
+  assert.equal(store.listSessions()[0].cwd, cwd);
+  assert.equal(store.getSession(session.id).cwd, cwd);
+  assert.throws(
+    () => store.createSession({ id: 'bad-acp-cwd', cwd: 'relative/workspace' }),
+    (error) => error.code === 'invalid_session_cwd' && error.statusCode === 400,
+  );
+});
+
 test('optimistic revisions and idempotency prevent duplicate turns after reconnect', () => {
   const { store } = fixture();
   const session = store.createSession({ id: 'reconnect-session' });

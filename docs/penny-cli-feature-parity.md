@@ -21,6 +21,7 @@ This matrix is the release contract for desktop-to-CLI parity. Both clients call
 | Voice runtime status/configuration | voice status/config routes | `penny voice status/configure` or `/voice` | `--json` | Same runtime facts; configuration uses one-use `settings` scope. |
 | Speech output | voice speech route | `penny voice speak --out <path>` | `--json` | Same synthesis; explicit file destination and confirmed overwrite. |
 | Shell completion and PATH repair | installer/runtime authority | `penny completion`, `penny path` | command-specific JSON where applicable | CLI-only ergonomic surface; does not change Penny semantics. |
+| Agent Client Protocol | shared session/turn/write-approval routes | `penny acp` | stable ACP v1 NDJSON on stdio | Same transcript, streaming, cancellation, and staged-write policy; no filesystem or terminal authority. |
 | Avatar animation and desktop motion | desktop visual renderer | marker/register labels and eight authored terminal atlases | no-art fallback | Visual-only adaptation, explicitly not pixel parity. Operational facts do not depend on art. |
 | Drag-and-drop attachment chrome | desktop visual renderer | typed path plus bounded preview | attachment metadata in turn receipt | Visual-only adaptation; attachment semantics and limits are shared. |
 | Memory graph and inspector diagrams | desktop visual renderer | structured inspector JSON | full inspector payload | Visual-only adaptation; no graph is claimed in terminal. |

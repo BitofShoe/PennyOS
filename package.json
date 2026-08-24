@@ -69,6 +69,8 @@
     "docs/README.md",
     "docs/penny-for-new-developers.md",
     "docs/penny-configuration-profiles.md",
+    "docs/penny-acp-compatibility.md",
+    "docs/penny-cli-feature-parity.md",
     "docs/penny-release-decisions-2026-05-18.md",
     "docs/penny-tauri-wrapper-options-2026-05-19.md",
     "docs/penny-harness-engineering-link-review-2026-06-10.md",
@@ -118,12 +120,14 @@
     "check:runtime-contract": "node --test test/penny-runtime-contract-receipt.test.js test/penny-runtime-contract-receipts-check.test.js",
     "check:client-protocol": "node --test test/penny-client-protocol-v1.test.js test/penny-client-protocol-blackbox.test.js test/penny-memory-state.test.js test/penny-api-security.test.js && node scripts/qa-penny-client-protocol-v1.js --out output/penny-client-protocol-v1-conformance.json",
     "check:runtime-host": "node --test test/penny-runtime-host.test.js test/penny-client-credentials.test.js test/penny-tauri-wrapper.test.js",
+    "check:acp": "node --test test/penny-acp-adapter.test.js",
+    "qa:acp": "node scripts/qa-penny-acp.js",
     "eval:p0-fixture-pack": "node scripts/eval-penny-p0-fixture-pack.js --fixture",
     "check:p0-fixture-pack": "node --test test/penny-p0-eval-pack.test.js && npm run eval:p0-fixture-pack -- --out output/p0-eval-pack-release-check.json",
     "check:frontend-privacy": "node scripts/check-frontend-privacy.js",
     "check:public-path-leaks": "node scripts/check-public-path-leaks.js",
     "check:engine": "node scripts/check-release-engine.js",
-    "check:release": "npm run check:engine && npm run check:required-files && npm run check:expression-assets && npm run check:avatar-motion-assets && npm run check:all-mood-composition-assets && npm run check:all-mood-idle-assets && npm run check:all-mood-mouth-vocabulary-assets && npm run check:release-artifacts && npm run check:frontend-privacy && npm run check:public-path-leaks && npm run check:harness-receipts && npm run check:runtime-contract && npm run check:client-protocol && npm run check:p0-fixture-pack && npm run check:native-cli && node --check server.js && npm test && npm run check:release-artifacts",
+    "check:release": "npm run check:engine && npm run check:required-files && npm run check:expression-assets && npm run check:avatar-motion-assets && npm run check:all-mood-composition-assets && npm run check:all-mood-idle-assets && npm run check:all-mood-mouth-vocabulary-assets && npm run check:release-artifacts && npm run check:frontend-privacy && npm run check:public-path-leaks && npm run check:harness-receipts && npm run check:runtime-contract && npm run check:client-protocol && npm run check:p0-fixture-pack && npm run check:native-cli && npm run check:acp && node --check server.js && npm test && npm run check:release-artifacts",
     "check": "npm run check:release",
     "prepack": "npm run check:engine && npm run check:required-files && npm run check:expression-assets && npm run check:avatar-motion-assets && npm run check:all-mood-composition-assets && npm run check:all-mood-idle-assets && npm run check:all-mood-mouth-vocabulary-assets && npm run check:release-artifacts && npm run check:frontend-privacy && npm run check:public-path-leaks && npm run check:harness-receipts && node --check server.js",
     "qa:voice-redo": "node scripts/qa-penny-voice-redo.js",
@@ -228,6 +232,8 @@
     "@yarflam/potion-base-8m": "1.0.4"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.11.2"
+    "@agentclientprotocol/sdk": "1.4.0",
+    "@tauri-apps/cli": "2.11.2",
+    "zod": "4.4.3"
   }
 }
