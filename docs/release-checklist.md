@@ -66,6 +66,11 @@ Expected release properties:
 - Tauri staging creates `src-tauri/gen/penny-runtime/`, `src-tauri/gen/penny-runtime-manifest.json`, and `src-tauri/binaries/penny-node-<target-triple>` while excluding live memory, `.env`, `node_modules`, logs, tmp/output/artifacts, and `src-tauri/target`
 - the installed Tauri app launches Penny without Node, npm, Rust, Cargo, or a repo checkout on the end user's `PATH`
 - the installed Tauri app binds `127.0.0.1`, waits for `/api/penny/status`, writes app-data logs/state, and opens the normal Penny UI
+- desktop and CLI attach through the shared manifest host, converge on one boot under 20 concurrent launches, and reject unrelated port owners without killing them
+- forced-crash and stale-manifest recovery produce a new verified boot; version conflicts fail without disrupting the existing runtime
+- client tokens are hash-only at rest, default under-scoped, immediately revocable, and rejected before mutation when under-scoped
+- runtime logs rotate, redact secrets/user names, and are available through `penny runtime logs` / the status-scoped runtime log route
+- NSIS uninstall stops only the exact verified runtime and leaves no `pennyos.exe` or `penny-node.exe` orphan while preserving user data
 - missing LM Studio/llama.cpp/OpenAI-compatible endpoint or OpenAI API provider readiness is reported honestly and is not disguised as a packaging failure
 
 Tauri clean Windows proof:

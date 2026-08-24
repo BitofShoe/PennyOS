@@ -36,7 +36,7 @@ When a task crosses backend, frontend, tests, and docs, break the work into read
 Today the app is a single-process local web application with one large Node server and one browser UI:
 
 - `src-tauri/*`
-Optional desktop wrapper and package path. In packaged mode it opens a native PennyOS window, launches bundled `penny-node` against bundled `penny-runtime/server.js`, binds `127.0.0.1`, passes writable memory/config/log paths into app data, waits for `GET /api/penny/status`, and navigates to the existing local web UI. Debug/source runs can still fall back to `node server.js`.
+Optional desktop wrapper and package path. In packaged mode it opens a native PennyOS window and invokes the shared runtime host through bundled `penny-node`. The host validates an atomic manifest plus live capabilities identity, attaches to or launches exactly one bundled `penny-runtime/server.js` on `127.0.0.1`, passes writable memory/config/log/runtime paths into app data, and lets desktop and CLI clients share one boot. Tauri waits for `GET /api/penny/status` and navigates to the existing local web UI. Source and packaged launches use the same host contract; see `docs/penny-runtime-host-v1.md`.
 - `start-penny-tauri.ps1` and `scripts/penny-tauri-prereq-check.js`
 Desktop build/dev readiness helpers. They check Rust/Tauri/WebView prerequisites and preserve `PENNY_SKIP_LMSTUDIO_PREP=1` by default so desktop startup does not disturb loaded model state.
 - `server.js`

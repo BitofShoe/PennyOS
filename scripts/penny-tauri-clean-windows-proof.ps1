@@ -251,6 +251,9 @@ try {
   $env:PENNY_TAURI_READY_TIMEOUT_MS = [string]($TimeoutSeconds * 1000)
   $env:PENNY_TAURI_LOG = $serverLog
   $env:PENNY_SKIP_LMSTUDIO_PREP = "1"
+  $env:PENNY_DATA_DIR = Join-Path $ProofDir "isolated-data"
+  $env:PENNY_CONFIG_DIR = Join-Path $ProofDir "isolated-config"
+  $env:PENNY_RUNTIME_STATE_DIR = Join-Path $ProofDir "isolated-runtime"
 
   $launchStarted = Get-Date
   $mainProcess = Start-Process -FilePath $shortcutInfo.target -WorkingDirectory $shortcutInfo.workingDirectory -PassThru
@@ -309,9 +312,20 @@ try {
     throw "Packaged install directory contains writable Penny state under penny-runtime\\data."
   }
 
-  Stop-StartedProcesses -MainProcess $mainProcess -SidecarPids $startedSidecarPids
+  # Close only the desktop process. The shared runtime must remain available to
+  # CLI clients until the uninstaller's exact-identity shutdown hook stops it.
+  Stop-StartedProcesses -MainProcess $mainProcess -SidecarPids @()
   $mainProcess = $null
-  $startedSidecarPids = @()
+  Start-Sleep -Milliseconds 750
+  $afterDesktopClose = Test-PennyStatus -ProbePort $Port
+  $proof.sharedRuntimeAfterDesktopClose = [ordered]@{
+    ready = $afterDesktopClose.Ready
+    statusCode = $afterDesktopClose.StatusCode
+    sidecarPids = $startedSidecarPids
+  }
+  if (-not $afterDesktopClose.Ready) {
+    throw "Shared Penny runtime did not remain ready after the desktop process closed."
+  }
 
   $uninstallPath = Join-Path $InstallDir "uninstall.exe"
   $uninstallStarted = Get-Date
@@ -338,6 +352,7 @@ try {
     if (Test-Path $InstallDir) { throw "Install directory still exists after uninstall: $InstallDir" }
     if (Test-Path $shortcutPath) { throw "Start Menu shortcut still exists after uninstall: $shortcutPath" }
     if ($remainingProcesses.Count -gt 0) { throw "Penny processes remained after uninstall." }
+    $startedSidecarPids = @()
   }
 
   $proof.verdict = "passed"

@@ -36,6 +36,11 @@
     },
     "externalBin": [
       "binaries/penny-node"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
   }
 }

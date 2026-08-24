@@ -148,7 +148,7 @@ Transcript purge clears visible messages and turn records but explicitly reports
 
 The generic operation schema covers session, turn, memory, web, workspace-write, voice, provider, and runtime actions. Every operation declares whether it mutates and whether approval is not required, required, pending, granted, or denied.
 
-Planned per-client scopes are `status`, `chat`, `voice`, `workspace-request`, `workspace-approve`, `memory-read`, `memory-write`, `settings`, and `admin`. The current cookie/token remains a migration mechanism. A CLI or adapter will not receive approval/admin authority merely because it is local.
+Implemented per-client scopes are `status`, `chat`, `voice`, `workspace-request`, `workspace-approve`, `memory-read`, `memory-write`, `settings`, and `admin`. Administrative access issues a one-time token through `/api/penny/clients`; only its hash is persisted, and revocation is immediate. Default clients receive status, chat, voice, workspace-request, and memory-read only. The current cookie/token remains a migration mechanism. A CLI or adapter does not receive settings, write-approval, or admin authority merely because it is local. See `docs/penny-runtime-host-v1.md`.
 
 ## Schema and fixture map
 

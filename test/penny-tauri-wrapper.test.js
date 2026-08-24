@@ -92,9 +92,10 @@ test('Tauri config loads a local splash screen before the Rust wrapper navigates
   assert.deepEqual(config.bundle.resources, {
     'gen/penny-runtime/': 'penny-runtime/',
   });
+  assert.equal(config.bundle.windows.nsis.installerHooks, 'windows/hooks.nsh');
 });
 
-test('Rust Tauri wrapper starts bundled Penny runtime on loopback and waits for the real status route', () => {
+test('Rust Tauri wrapper starts or attaches through the shared runtime host and waits for the real status route', () => {
   const mainRs = readText('src-tauri/src/main.rs');
 
   assert.match(mainRs, /PENNY_TAURI_PORT/);
@@ -110,7 +111,11 @@ test('Rust Tauri wrapper starts bundled Penny runtime on loopback and waits for 
   assert.match(mainRs, /penny-runtime/);
   assert.match(mainRs, /server\.js/);
   assert.match(mainRs, /sidecar\("penny-node"\)/);
-  assert.match(mainRs, /\.arg\("server\.js"\)/);
+  assert.match(mainRs, /\.arg\("scripts\/penny-runtime-host\.js"\)/);
+  assert.match(mainRs, /\.arg\("ensure"\)/);
+  assert.match(mainRs, /--state-dir/);
+  assert.match(mainRs, /PENNY_RUNTIME_STATE_DIR/);
+  assert.match(mainRs, /PENNY_RUNTIME_IDLE_MS/);
   assert.doesNotMatch(mainRs, /\.arg\(&paths\.server_js\)/);
   assert.match(mainRs, /BaseDirectory::AppData/);
   assert.match(mainRs, /BaseDirectory::AppConfig/);
@@ -119,6 +124,8 @@ test('Rust Tauri wrapper starts bundled Penny runtime on loopback and waits for 
   assert.match(mainRs, /PENNY_CONFIG_DIR/);
   assert.match(mainRs, /PENNY_ENV_FILE/);
   assert.match(mainRs, /PENNY_MEMORY_FILE/);
+  assert.match(mainRs, /PENNY_SESSION_FILE/);
+  assert.match(mainRs, /PENNY_CLIENT_CREDENTIALS_FILE/);
   assert.match(mainRs, /PENNY_MEMORY_ARCHIVE_FILE/);
   assert.match(mainRs, /PENNY_MEMORY_EMBEDDINGS_FILE/);
   assert.match(mainRs, /PENNY_MEMORY_LEDGER_FILE/);
@@ -143,14 +150,13 @@ test('Rust Tauri wrapper starts bundled Penny runtime on loopback and waits for 
   assert.match(mainRs, /exited before Penny became ready/);
 });
 
-test('Rust Tauri wrapper does not attach packaged builds to an existing Penny-looking port', () => {
+test('Rust Tauri wrapper delegates identity and port collision decisions to the shared host', () => {
   const mainRs = readText('src-tauri/src/main.rs');
   const startFn = mainRs.match(/fn start_penny_server[\s\S]*?\n}\n\nfn escape_loading_status_message/)?.[0] || '';
-  const packagedAttachGuard = startFn.indexOf('PennyOS packaged runtime will not attach to an existing server');
-
-  assert.match(startFn, /PennyOS packaged runtime will not attach to an existing server/);
-  assert.match(startFn, /status_probe\(port\)[\s\S]*return Err\(/);
-  assert.equal(startFn.indexOf('return Ok(None);', packagedAttachGuard), -1);
+  assert.doesNotMatch(startFn, /status_probe\(port\)/);
+  assert.doesNotMatch(startFn, /return Ok\(None\)/);
+  assert.match(mainRs, /penny-runtime-host\.js/);
+  assert.match(mainRs, /\.arg\("ensure"\)/);
 });
 
 test('Tauri sidecar staging manifest bundles runtime resources without private state', () => {
@@ -189,6 +195,7 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(targets.includes('public/index.html'));
   assert.ok(targets.includes('public/js/penny-runtime-voice.mjs'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-v1.4/manifest.json'));
+  assert.ok(targets.includes('scripts/penny-runtime-host.js'));
   assert.ok(targets.includes('public/sprites/packs/penny-2d25d-motion-gate-a1.1-v1/manifest.json'));
   for (const manifest of [
     'public/sprites/packs/penny-2d25d-all-mood-motion-m5.1-v1/manifest.json',
@@ -214,7 +221,7 @@ test('Tauri sidecar staging manifest bundles runtime resources without private s
   assert.ok(!targets.includes('public/js/penny-sidecar-panel.mjs'));
   assert.ok(!targets.some((target) => /^lib\/penny-sidecar-[^/]+\.js$/.test(target)));
   assert.ok(!targets.includes('lib/penny-local-llm-app-catalog.js'));
-  assert.ok(!targets.some((target) => target.startsWith('scripts/')));
+  assert.deepEqual(targets.filter((target) => target.startsWith('scripts/')), ['scripts/penny-runtime-host.js']);
   assert.ok(!targets.some((target) => target.startsWith('test/')));
   assert.ok(!targets.some((target) => target.startsWith('node_modules/')));
   assert.ok(!targets.some((target) => target.startsWith('src-tauri/')));
@@ -339,6 +346,18 @@ test('Windows clean proof script installs launches screenshots and uninstalls th
   assert.match(script, /uninstall\.exe/);
   assert.match(script, /remainingProcesses/);
   assert.match(script, /penny-tauri-clean-windows-proof/);
+});
+
+test('NSIS uninstall hook stops only the manifest-verified shared runtime before files are removed', () => {
+  const hook = readText('src-tauri/windows/hooks.nsh');
+  assert.match(hook, /NSIS_HOOK_PREUNINSTALL/);
+  assert.match(hook, /penny-runtime\\scripts\\penny-runtime-host\.js/);
+  assert.match(hook, / stop --state-dir /);
+  assert.match(hook, /--runtime-root/);
+  assert.match(hook, /--server/);
+  assert.match(hook, /--executable/);
+  assert.match(hook, /--force --json/);
+  assert.doesNotMatch(hook, /taskkill|Stop-Process/);
 });
 
 test('Windows Tauri launcher preserves model state and checks desktop prerequisites', () => {

@@ -74,6 +74,10 @@ impl PennyServer {
         };
 
         match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                *guard = None;
+                None
+            }
             Ok(Some(status)) => {
                 *guard = None;
                 Some(format!(
@@ -96,6 +100,7 @@ struct PackagedPaths {
     config_dir: PathBuf,
     env_file: PathBuf,
     log_path: PathBuf,
+    runtime_state_dir: PathBuf,
 }
 
 fn env_u16(name: &str, fallback: u16) -> u16 {
@@ -349,8 +354,15 @@ fn resolve_app_path(
 
 fn packaged_paths(app: &tauri::AppHandle) -> Result<PackagedPaths, String> {
     let runtime_root = resolve_app_path(app, "penny-runtime", BaseDirectory::Resource)?;
-    let app_data_dir = resolve_app_path(app, "data", BaseDirectory::AppData)?;
-    let config_dir = resolve_app_path(app, "", BaseDirectory::AppConfig)?;
+    let app_data_dir = env::var("PENNY_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(resolve_app_path(app, "data", BaseDirectory::AppData)?);
+    let config_dir = env::var("PENNY_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(resolve_app_path(app, "", BaseDirectory::AppConfig)?);
+    let runtime_state_dir = env::var("PENNY_RUNTIME_STATE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| config_dir.join("runtime"));
     let log_path = env::var("PENNY_TAURI_LOG")
         .map(PathBuf::from)
         .unwrap_or(resolve_app_path(
@@ -366,12 +378,14 @@ fn packaged_paths(app: &tauri::AppHandle) -> Result<PackagedPaths, String> {
         app_data_dir,
         config_dir,
         log_path,
+        runtime_state_dir,
     })
 }
 
 fn create_packaged_dirs(paths: &PackagedPaths) {
     let _ = fs::create_dir_all(&paths.app_data_dir);
     let _ = fs::create_dir_all(&paths.config_dir);
+    let _ = fs::create_dir_all(&paths.runtime_state_dir);
     if let Some(parent) = paths.log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -397,6 +411,14 @@ fn packaged_env_vars(paths: &PackagedPaths, port: u16) -> Vec<(&'static str, Str
         (
             "PENNY_MEMORY_FILE",
             path_text(&data.join("penny-memory.json")),
+        ),
+        (
+            "PENNY_SESSION_FILE",
+            path_text(&data.join("penny-sessions.json")),
+        ),
+        (
+            "PENNY_CLIENT_CREDENTIALS_FILE",
+            path_text(&config.join("penny-client-credentials.json")),
         ),
         (
             "PENNY_MEMORY_ARCHIVE_FILE",
@@ -431,10 +453,22 @@ fn packaged_env_vars(paths: &PackagedPaths, port: u16) -> Vec<(&'static str, Str
             path_text(&config.join(".penny-local-preferences.json")),
         ),
         ("PENNY_TAURI_LOG", path_text(&paths.log_path)),
+        (
+            "PENNY_RUNTIME_STATE_DIR",
+            path_text(&paths.runtime_state_dir),
+        ),
+        (
+            "PENNY_RUNTIME_IDLE_MS",
+            env::var("PENNY_RUNTIME_IDLE_MS").unwrap_or_else(|_| "300000".to_string()),
+        ),
     ]
 }
 
-fn start_dev_penny_server(port: u16, root: PathBuf) -> Result<Option<PennyChild>, String> {
+fn start_dev_penny_server(
+    port: u16,
+    root: PathBuf,
+    runtime_state_dir: PathBuf,
+) -> Result<Option<PennyChild>, String> {
     let server_js = root.join("server.js");
     if !server_js.exists() {
         return Err(format!(
@@ -452,7 +486,19 @@ fn start_dev_penny_server(port: u16, root: PathBuf) -> Result<Option<PennyChild>
 
     let mut command = StdCommand::new(node);
     command
+        .arg(root.join("scripts").join("penny-runtime-host.js"))
+        .arg("ensure")
+        .arg("--state-dir")
+        .arg(runtime_state_dir)
+        .arg("--runtime-root")
+        .arg(&root)
+        .arg("--server")
         .arg(server_js)
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--idle-ms")
+        .arg(env::var("PENNY_RUNTIME_IDLE_MS").unwrap_or_else(|_| "300000".to_string()))
+        .arg("--json")
         .current_dir(&root)
         .env("PORT", port.to_string())
         .env("HOST", "127.0.0.1")
@@ -484,14 +530,16 @@ fn spawn_sidecar_log_task(
                 CommandEvent::Stderr(bytes) => append_server_log_bytes(&log_path, "stderr", &bytes),
                 CommandEvent::Error(error) => append_server_log(&log_path, "error", &error),
                 CommandEvent::Terminated(payload) => {
-                    let message = format!(
-                        "The Penny server exited before Penny became ready (code {:?}, signal {:?}). Check {}.",
-                        payload.code,
-                        payload.signal,
-                        path_text(&log_path)
-                    );
-                    append_server_log(&log_path, "terminated", &message);
-                    server_state.record_exit_message(message);
+                    if payload.code.unwrap_or(1) != 0 {
+                        let message = format!(
+                            "The Penny runtime host exited before Penny became ready (code {:?}, signal {:?}). Check {}.",
+                            payload.code,
+                            payload.signal,
+                            path_text(&log_path)
+                        );
+                        append_server_log(&log_path, "terminated", &message);
+                        server_state.record_exit_message(message);
+                    }
                     break;
                 }
                 _ => {}
@@ -520,7 +568,9 @@ fn start_packaged_penny_server(
         .shell()
         .sidecar("penny-node")
         .map_err(|error| format!("Could not resolve bundled Penny sidecar: {error}"))?
-        .arg("server.js")
+        .arg("scripts/penny-runtime-host.js")
+        .arg("ensure")
+        .arg("--json")
         .current_dir(&paths.runtime_root);
 
     for (key, value) in packaged_env_vars(&paths, port) {
@@ -543,29 +593,23 @@ fn start_penny_server(
         || env::var_os("PENNY_TAURI_SERVER_ROOT").is_some()
         || env::var_os("PENNY_TAURI_NODE").is_some()
     {
-        if status_probe(port) {
-            return Ok(None);
-        }
         let root = dev_penny_root().ok_or_else(|| {
             "Could not find Penny server.js. Set PENNY_TAURI_SERVER_ROOT to the Penny checkout."
                 .to_string()
         })?;
-        return start_dev_penny_server(port, root);
+        let state_dir = packaged_paths(app)
+            .map(|paths| paths.runtime_state_dir)
+            .unwrap_or_else(|_| root.join(".penny-runtime"));
+        return start_dev_penny_server(port, root, state_dir);
     }
 
     if cfg!(debug_assertions) && !force_packaged_runtime() {
         if let Some(root) = dev_penny_root() {
-            if status_probe(port) {
-                return Ok(None);
-            }
-            return start_dev_penny_server(port, root);
+            let state_dir = packaged_paths(app)
+                .map(|paths| paths.runtime_state_dir)
+                .unwrap_or_else(|_| root.join(".penny-runtime"));
+            return start_dev_penny_server(port, root, state_dir);
         }
-    }
-
-    if status_probe(port) {
-        return Err(format!(
-            "PennyOS packaged runtime will not attach to an existing server on port {port}. Stop that server or choose a different PENNY_TAURI_PORT."
-        ));
     }
 
     match start_packaged_penny_server(app, port, server_state) {
@@ -573,14 +617,20 @@ fn start_penny_server(
         Err(packaged_error) => {
             if cfg!(debug_assertions) && !force_packaged_runtime() {
                 if let Some(root) = dev_penny_root() {
-                    return start_dev_penny_server(port, root);
+                    let state_dir = packaged_paths(app)
+                        .map(|paths| paths.runtime_state_dir)
+                        .unwrap_or_else(|_| root.join(".penny-runtime"));
+                    return start_dev_penny_server(port, root, state_dir);
                 }
             }
             if env_enabled("PENNY_TAURI_ALLOW_DEV_FALLBACK") {
                 let Some(root) = dev_penny_root() else {
                     return Err(packaged_error);
                 };
-                return start_dev_penny_server(port, root);
+                let state_dir = packaged_paths(app)
+                    .map(|paths| paths.runtime_state_dir)
+                    .unwrap_or_else(|_| root.join(".penny-runtime"));
+                return start_dev_penny_server(port, root, state_dir);
             }
             Err(packaged_error)
         }

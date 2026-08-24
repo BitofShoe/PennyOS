@@ -165,6 +165,10 @@ const {
 const {
   createPennyTurnRegistry,
 } = require('./lib/penny-turn-registry');
+const { createServerRuntimeLifecycle } = require('./lib/penny-runtime-manifest');
+const { createPennyClientCredentialStore } = require('./lib/penny-client-credentials');
+const { createPennyClientRoutes } = require('./lib/penny-client-routes');
+const { createPennyRuntimeRoutes } = require('./lib/penny-runtime-routes');
 const {
   applyProtocolResponseHeaders,
   createProtocolRequestContext,
@@ -207,6 +211,12 @@ const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
 const RUNTIME_BOOT_ID = String(process.env.PENNY_RUNTIME_BOOT_ID || '').trim()
   || `boot_${crypto.randomUUID().replace(/-/g, '')}`;
+const runtimeLifecycle = createServerRuntimeLifecycle({
+  bootId: RUNTIME_BOOT_ID,
+  productVersion: PRODUCT_VERSION,
+  serverPath: __filename,
+  runtimeRoot: __dirname,
+});
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_SEED_DIR = path.join(__dirname, 'data');
 const DATA_DIR = process.env.PENNY_DATA_DIR
@@ -225,6 +235,9 @@ const MEMORY_FILE = process.env.PENNY_MEMORY_FILE
 const SESSION_FILE = process.env.PENNY_SESSION_FILE
   ? path.resolve(__dirname, process.env.PENNY_SESSION_FILE)
   : path.join(DATA_DIR, 'penny-sessions.json');
+const CLIENT_CREDENTIALS_FILE = process.env.PENNY_CLIENT_CREDENTIALS_FILE
+  ? path.resolve(__dirname, process.env.PENNY_CLIENT_CREDENTIALS_FILE)
+  : path.join(CONFIG_DIR, 'penny-client-credentials.json');
 const MEMORY_SEED_FILE = process.env.PENNY_MEMORY_SEED_FILE
   ? path.resolve(__dirname, process.env.PENNY_MEMORY_SEED_FILE)
   : path.join(DATA_SEED_DIR, 'penny-memory.seed.json');
@@ -791,9 +804,15 @@ const {
 } = promptAssetLoader;
 const serverHttpApi = createPennyServerHttpApi({ mimeTypes: MIME_TYPES });
 const sendJson = serverHttpApi.sendJson;
+const pennyClientCredentialStore = createPennyClientCredentialStore({
+  fs,
+  path,
+  filePath: CLIENT_CREDENTIALS_FILE,
+});
 const apiSecurity = createPennyApiSecurity({
   sendJson,
   lanAddresses: listLanIPv4Addresses,
+  clientCredentialStore: pennyClientCredentialStore,
 });
 const safeReadBody = (req, options = {}) => serverHttpApi.safeReadBody(req, { maxBytes: MAX_REQUEST_BODY_BYTES, ...options });
 const postJsonLongRunning = serverHttpApi.postJsonLongRunning;
@@ -813,6 +832,16 @@ const { handleSessionRoutes } = createPennySessionRoutes({
   turnRegistry: pennyTurnRegistry,
   sendJson,
   safeReadBody,
+});
+const { handleClientRoutes } = createPennyClientRoutes({
+  credentialStore: pennyClientCredentialStore,
+  sendJson,
+  safeReadBody,
+});
+const { handleRuntimeRoutes } = createPennyRuntimeRoutes({
+  runtimeLifecycle,
+  runtimeLogPath: process.env.PENNY_RUNTIME_LOG || '',
+  sendJson,
 });
 
 function reportLmStudioReasoning({ transport = '', lane = 'chat', model = '', reasoningText = '' } = {}) {
@@ -3778,6 +3807,8 @@ const routeHandlers = createPennyRouteHandlers({
   denyPendingWorkspaceWrite: denyPendingWorkspaceWriteTool,
   runSidecarWorkflow: sidecarWorkflowApi.runSidecarWorkflow,
   runtimeVoice: runtimeVoiceApi,
+  handleRuntimeRoutes,
+  handleClientRoutes,
   handleSessionRoutes,
   sessionStore: pennySessionStore,
   turnRegistry: pennyTurnRegistry,
@@ -3798,6 +3829,7 @@ const routeHandlers = createPennyRouteHandlers({
     LMSTUDIO_MAX_OUTPUT_TOKENS,
     MEMORY_FILE,
     SESSION_FILE,
+    CLIENT_CREDENTIALS_FILE,
     MEMORY_ARCHIVE_FILE,
     MEMORY_EMBEDDINGS_FILE,
     WEB_SEARCH_ENABLED,
@@ -3814,6 +3846,7 @@ const routeHandlers = createPennyRouteHandlers({
 });
 
 const server = http.createServer(async (req, res) => {
+  runtimeLifecycle.touch();
   let url;
   try {
     url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -3880,9 +3913,12 @@ function startServer(options = {}) {
   const silent = options.silent === true;
   purgeTestSessionsFromStore();
   return server.listen(port, host, () => {
-    if (silent) return;
     const address = server.address();
     const boundPort = address && typeof address === 'object' ? address.port : port;
+    runtimeLifecycle.writeReady({ host, port: boundPort });
+    runtimeLifecycle.startIdleWatch(server);
+    runtimeLifecycle.startInstallWatch(server);
+    if (silent) return;
     console.log(`Penny companion running at http://localhost:${boundPort} (LM Studio chat timeout ${LMSTUDIO_TIMEOUT_MS}ms)`);
     if (PENNY_LAN_SHARE) {
       const addrs = listLanIPv4Addresses();
@@ -3894,6 +3930,13 @@ function startServer(options = {}) {
 }
 
 if (require.main === module) {
+  server.once('close', () => runtimeLifecycle.cleanup());
+  const shutdown = () => server.close(() => {
+    runtimeLifecycle.cleanup();
+    process.exit(0);
+  });
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
   startServer();
 }
 
