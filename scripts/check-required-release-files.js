@@ -67,6 +67,7 @@ const REQUIRED = [
   'src-cli/Cargo.lock',
   'src-cli/src/main.rs',
   'src-cli/src/args.rs',
+  'src-cli/src/attachment.rs',
   'src-cli/src/contract.rs',
   'src-cli/src/composer.rs',
   'src-cli/src/copy.rs',

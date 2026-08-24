@@ -62,6 +62,24 @@ async function main() {
     const issued = store.issue({ clientId, label: 'Penny native CLI', scopes: DEFAULT_CLIENT_SCOPES });
     result = { schema: 'penny.runtime.client-bootstrap.v1', ok: true, ...issued, tokenDisclosure: 'one-time' };
   }
+  else if (args.command === 'issue-client') {
+    const paths = runtimePaths(common.stateDir);
+    const credentialFile = process.env.PENNY_CLIENT_CREDENTIALS_FILE || path.join(process.env.PENNY_CONFIG_DIR || paths.configDir, 'penny-client-credentials.json');
+    const store = createPennyClientCredentialStore({ fs, path, filePath: credentialFile });
+    const clientId = String(args.clientId || '').trim();
+    const scopes = String(args.scopes || '').split(',').map((scope) => scope.trim()).filter(Boolean);
+    if (!clientId) throw Object.assign(new Error('issue-client requires --client-id.'), { code: 'invalid_client_id' });
+    const issued = store.issue({ clientId, label: String(args.label || 'Penny explicit one-time action'), scopes });
+    result = { schema: 'penny.runtime.client-issuance.v1', ok: true, ...issued, tokenDisclosure: 'one-time' };
+  }
+  else if (args.command === 'revoke-client') {
+    const paths = runtimePaths(common.stateDir);
+    const credentialFile = process.env.PENNY_CLIENT_CREDENTIALS_FILE || path.join(process.env.PENNY_CONFIG_DIR || paths.configDir, 'penny-client-credentials.json');
+    const store = createPennyClientCredentialStore({ fs, path, filePath: credentialFile });
+    const clientId = String(args.clientId || '').trim();
+    if (!clientId) throw Object.assign(new Error('revoke-client requires --client-id.'), { code: 'invalid_client_id' });
+    result = { schema: 'penny.runtime.client-revocation.v1', ok: true, client: store.revoke(clientId) };
+  }
   else throw Object.assign(new Error(`Unknown runtime host command: ${args.command}`), { code: 'invalid_runtime_command' });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

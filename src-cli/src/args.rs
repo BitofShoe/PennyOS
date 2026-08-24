@@ -14,6 +14,7 @@ pub enum Command {
     Status,
     Doctor,
     Sessions { action: String, values: Vec<String> },
+    Writes { action: String, id: Option<String> },
     Runtime { action: String, force: bool },
     Path { action: String },
     Completion { shell: String },
@@ -32,6 +33,7 @@ pub struct Cli {
     pub new_session: bool,
     pub idempotency_key: Option<String>,
     pub force: bool,
+    pub attachments: Vec<String>,
 }
 
 fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
@@ -58,6 +60,7 @@ where
     let mut idempotency_key = None;
     let mut positional = Vec::new();
     let mut force = false;
+    let mut attachments = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let item = &args[index];
@@ -74,6 +77,7 @@ where
             }
             "--session" => session = Some(value(&args, &mut index, item)?),
             "--idempotency-key" => idempotency_key = Some(value(&args, &mut index, item)?),
+            "--attach" => attachments.push(value(&args, &mut index, item)?),
             "--version" | "-V" => positional.push("version".to_string()),
             "--help" | "-h" => positional.push("help".to_string()),
             _ if item.starts_with('-') => return Err(format!("unknown option: {item}")),
@@ -95,6 +99,10 @@ where
             action: positional.get(1).cloned().unwrap_or_else(|| "list".to_string()),
             values: positional.get(2..).unwrap_or(&[]).to_vec(),
         },
+        Some("writes") => Command::Writes {
+            action: positional.get(1).cloned().unwrap_or_else(|| "list".to_string()),
+            id: positional.get(2).cloned(),
+        },
         Some("runtime") => Command::Runtime {
             action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
             force,
@@ -110,7 +118,7 @@ where
     if new_session && session.is_some() {
         return Err("--new-session and --session cannot be used together".to_string());
     }
-    Ok(Cli { command, output, no_color, no_art, timeout_ms, session, new_session, idempotency_key, force })
+    Ok(Cli { command, output, no_color, no_art, timeout_ms, session, new_session, idempotency_key, force, attachments })
 }
 
 #[cfg(test)]
@@ -139,6 +147,13 @@ mod tests {
     fn path_registration_is_an_explicit_command() {
         assert_eq!(parsed(&["path"]).command, Command::Path { action: "status".into() });
         assert_eq!(parsed(&["path", "enable", "--json"]).command, Command::Path { action: "enable".into() });
+    }
+
+    #[test]
+    fn attachments_are_repeatable_and_do_not_become_prompt_text() {
+        let cli = parsed(&["ask", "inspect this", "--attach", "one.md", "--attach", "two.png", "--json"]);
+        assert_eq!(cli.attachments, ["one.md", "two.png"]);
+        assert_eq!(cli.command, Command::Ask { prompt: "inspect this".into() });
     }
 
     #[test]

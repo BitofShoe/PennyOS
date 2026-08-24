@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
@@ -51,7 +52,7 @@ function sendJson(res, payload) {
 }
 
 async function startModelFixture() {
-  const stats = { chatRequests: 0, streamingRequests: 0 };
+  const stats = { chatRequests: 0, streamingRequests: 0, chatBodies: [] };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (req.method === 'GET' && url.pathname === '/v1/models') {
@@ -65,6 +66,7 @@ async function startModelFixture() {
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
       const body = JSON.parse((await readBody(req)) || '{}');
       stats.chatRequests += 1;
+      stats.chatBodies.push(body);
       const reply = `Native CLI reply ${stats.chatRequests}.`;
       if (body.stream === true) {
         stats.streamingRequests += 1;
@@ -126,6 +128,38 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
   const executable = nativeCliPath();
   const credentialPath = path.join(tempRoot, 'config', 'penny-cli-credential.json');
   const sessionPath = path.join(tempRoot, 'data', 'penny-sessions.json');
+  const clientCredentialsPath = path.join(tempRoot, 'config', 'penny-client-credentials.json');
+  const pendingWritesPath = path.join(tempRoot, 'data', 'penny-pending-workspace-writes.json');
+  const writeTargetRelative = `output/penny-native-cli-write-fixture-${process.pid}.txt`;
+  const writeTarget = path.join(ROOT, ...writeTargetRelative.split('/'));
+  const stagedText = 'NATIVE_CLI_EXPLICIT_APPROVAL_OK\n';
+  const now = Date.now();
+  const textAttachment = path.join(tempRoot, 'turn-note.md');
+  const imageAttachment = path.join(tempRoot, 'pixel.png');
+  fs.writeFileSync(textAttachment, '# Current-turn fixture\nATTACHMENT_SENTINEL_7b4f\n', 'utf8');
+  fs.writeFileSync(imageAttachment, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  fs.mkdirSync(path.dirname(pendingWritesPath), { recursive: true });
+  fs.writeFileSync(pendingWritesPath, `${JSON.stringify({
+    schema: 'penny-pending-workspace-writes.v1',
+    updatedAt: new Date(now).toISOString(),
+    pending: [{
+      id: 'native-cli-explicit-approval',
+      path: writeTargetRelative,
+      operation: 'write_project_file',
+      action: 'created',
+      before: '',
+      after: stagedText,
+      baseHash: crypto.createHash('sha256').update('').digest('hex'),
+      nextHash: crypto.createHash('sha256').update(stagedText).digest('hex'),
+      bytes: Buffer.byteLength(stagedText),
+      lines: 2,
+      createdAt: now,
+      expiresAt: now + 300_000,
+      patch: `--- a/${writeTargetRelative}\n+++ b/${writeTargetRelative}\n+${stagedText.trim()}\n`,
+      summary: `write_project_file pending approval for ${writeTargetRelative}`,
+      metadata: { source: 'native-cli-e2e' },
+    }],
+  }, null, 2)}\n`, 'utf8');
   const env = {
     ...process.env,
     PENNY_CLI_NODE: process.execPath,
@@ -134,7 +168,8 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     PENNY_RUNTIME_STATE_DIR: path.join(tempRoot, 'runtime'),
     PENNY_CONFIG_DIR: path.join(tempRoot, 'config'),
     PENNY_DATA_DIR: path.join(tempRoot, 'data'),
-    PENNY_CLIENT_CREDENTIALS_FILE: path.join(tempRoot, 'config', 'penny-client-credentials.json'),
+    PENNY_CLIENT_CREDENTIALS_FILE: clientCredentialsPath,
+    PENNY_PENDING_WORKSPACE_WRITES_FILE: pendingWritesPath,
     PENNY_TAURI_PORT: String(runtimePort),
     PENNY_LMSTUDIO_BASE: model.baseUrl,
     PENNY_LMSTUDIO_NATIVE_BASE: model.baseUrl.replace(/\/v1$/, '/api/v1'),
@@ -166,18 +201,39 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.equal(absentDiagnostics.fixesApplied, false);
     assert.equal(absentDiagnostics.checks.find((check) => check.name === 'runtime-state').ok, false);
 
-    const first = await run(executable, ['ask', 'First native turn', '--new-session', '--json', '--timeout-ms', '60000'], { env });
+    const first = await run(executable, ['ask', 'First native turn', '--attach', textAttachment, '--attach', imageAttachment, '--new-session', '--json', '--timeout-ms', '60000'], { env });
     assert.equal(first.code, 0, first.stderr || first.stdout);
     const firstResult = JSON.parse(first.stdout.trim());
     assert.equal(firstResult.schema, 'penny.cli.ask-result.v1');
     assert.equal(firstResult.ok, true);
     assert.match(firstResult.result.text, /Native CLI reply 1/);
     assert.match(firstResult.sessionId, /^cli_/);
+    const firstModelBody = JSON.stringify(model.stats.chatBodies[0]);
+    assert.match(firstModelBody, /ATTACHMENT_SENTINEL_7b4f/, 'bounded text attachment must reach the current model turn');
+    assert.match(firstModelBody, /data:image\/png;base64,/, 'bounded image attachment must reach the current model turn');
 
     const storedCredential = fs.readFileSync(credentialPath, 'utf8');
     assert.match(storedCredential, /windows-dpapi-current-user/);
     assert.doesNotMatch(storedCredential, /penny_client_/i);
     assert.match(storedCredential, /ciphertext_hex/);
+
+    const listedWrites = await run(executable, ['writes', 'list', '--json'], { env });
+    assert.equal(listedWrites.code, 0, listedWrites.stderr || listedWrites.stdout);
+    assert.equal(JSON.parse(listedWrites.stdout.trim()).pending[0].id, 'native-cli-explicit-approval');
+    const shownWrite = await run(executable, ['writes', 'show', 'native-cli-explicit-approval', '--json'], { env });
+    assert.equal(shownWrite.code, 0, shownWrite.stderr || shownWrite.stdout);
+    assert.match(JSON.parse(shownWrite.stdout.trim()).write.patch, /NATIVE_CLI_EXPLICIT_APPROVAL_OK/);
+    const approvedWrite = await run(executable, ['writes', 'approve', 'native-cli-explicit-approval', '--json'], { env });
+    assert.equal(approvedWrite.code, 0, approvedWrite.stderr || approvedWrite.stdout);
+    const approvalReceipt = JSON.parse(approvedWrite.stdout.trim());
+    assert.equal(approvalReceipt.decision, 'approve');
+    assert.equal(approvalReceipt.authorization.oneTime, true);
+    assert.equal(approvalReceipt.authorization.revoked, true);
+    assert.equal(fs.readFileSync(writeTarget, 'utf8'), stagedText);
+    const clientState = JSON.parse(fs.readFileSync(clientCredentialsPath, 'utf8'));
+    const actionClient = Object.values(clientState.clients).find((client) => client.id === approvalReceipt.authorization.clientId);
+    assert.deepEqual(actionClient.scopes, ['workspace-approve']);
+    assert.ok(actionClient.revokedAt, 'one-time approval credential must be durably revoked after the decision');
 
     const externalRotation = await run(process.execPath, ['scripts/penny-runtime-host.js', 'bootstrap-client', '--json'], { env });
     assert.equal(externalRotation.code, 0, externalRotation.stderr || externalRotation.stdout);
@@ -221,6 +277,9 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.ok(persisted, 'server-owned session must persist across CLI processes');
     assert.equal(persisted.messages.filter((message) => message.role === 'user').length, 3);
     assert.equal(persisted.messages.filter((message) => message.role === 'assistant').length, 3);
+    const firstUserMessage = persisted.messages.find((message) => message.role === 'user');
+    assert.deepEqual(firstUserMessage.attachment, { imageCount: 1, hadTextFile: true, fileName: 'turn-note.md' });
+    assert.doesNotMatch(JSON.stringify(sessionStore), /ATTACHMENT_SENTINEL_7b4f|data:image\/png;base64,/, 'session persistence must retain attachment metadata, never raw bytes');
     assert.equal(model.stats.chatRequests, 3);
     assert.equal(model.stats.streamingRequests, 1);
 
@@ -256,6 +315,7 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     const stopped = await run(executable, ['runtime', 'stop', '--force', '--json'], { env, timeout: 30_000 }).catch(() => null);
     if (stopped) assert.equal(stopped.code, 0, stopped.stderr || stopped.stdout);
     await model.close();
+    fs.rmSync(writeTarget, { force: true });
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });

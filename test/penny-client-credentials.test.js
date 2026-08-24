@@ -83,6 +83,24 @@ test('local runtime host bootstrap rotates a default native CLI credential witho
   assert.equal(store.authenticate(second.token, { touch: false }).ok, true);
 });
 
+test('runtime host issues and revokes a narrowly scoped explicit-action credential', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-client-explicit-action-'));
+  const credentials = path.join(root, 'clients.json');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, PENNY_RUNTIME_STATE_DIR: path.join(root, 'runtime'), PENNY_CONFIG_DIR: root, PENNY_CLIENT_CREDENTIALS_FILE: credentials };
+  const host = path.join(__dirname, '..', 'scripts', 'penny-runtime-host.js');
+  const issued = JSON.parse(execFileSync(process.execPath, [host, 'issue-client', '--json', '--client-id', 'approval-once', '--label', 'Explicit approval', '--scopes', 'workspace-approve'], { env, encoding: 'utf8' }).trim());
+  assert.equal(issued.ok, true);
+  assert.deepEqual(issued.client.scopes, ['workspace-approve']);
+  const store = createPennyClientCredentialStore({ fs, path, filePath: credentials });
+  assert.equal(store.authenticate(issued.token, { touch: false }).ok, true);
+  const revoked = JSON.parse(execFileSync(process.execPath, [host, 'revoke-client', '--json', '--client-id', 'approval-once'], { env, encoding: 'utf8' }).trim());
+  assert.equal(revoked.ok, true);
+  assert.ok(revoked.client.revokedAt);
+  assert.equal(store.authenticate(issued.token, { touch: false }).code, 'client_token_revoked');
+  assert.equal(fs.readFileSync(credentials, 'utf8').includes(issued.token), false);
+});
+
 test('scope enforcement rejects a settings mutation before its handler', (t) => {
   const { root, store } = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

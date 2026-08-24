@@ -1,4 +1,5 @@
 mod args;
+mod attachment;
 mod composer;
 mod copy;
 mod contract;
@@ -25,15 +26,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn help() -> &'static str {
-    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
+    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny writes [list|show|approve|deny] [ID]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
 }
 
 fn completion(shell: &str) -> Result<String, CliError> {
     match shell {
-        "powershell" => Ok("Register-ArgumentCompleter -Native -CommandName penny -ScriptBlock { param($wordToComplete) 'ask','chat','status','doctor','sessions','runtime','completion' | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_,$_,'ParameterValue',$_) } }\n".into()),
-        "bash" => Ok("complete -W 'ask chat status doctor sessions runtime completion' penny\n".into()),
-        "zsh" => Ok("compdef '_arguments 1:command:(ask chat status doctor sessions runtime completion)' penny\n".into()),
-        "fish" => Ok("complete -c penny -f -a 'ask chat status doctor sessions runtime completion'\n".into()),
+        "powershell" => Ok("Register-ArgumentCompleter -Native -CommandName penny -ScriptBlock { param($wordToComplete) 'ask','chat','status','doctor','sessions','writes','runtime','completion' | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_,$_,'ParameterValue',$_) } }\n".into()),
+        "bash" => Ok("complete -W 'ask chat status doctor sessions writes runtime completion' penny\n".into()),
+        "zsh" => Ok("compdef '_arguments 1:command:(ask chat status doctor sessions writes runtime completion)' penny\n".into()),
+        "fish" => Ok("complete -c penny -f -a 'ask chat status doctor sessions writes runtime completion'\n".into()),
         _ => Err(CliError::invalid("completion shell must be powershell, bash, zsh, or fish")),
     }
 }
@@ -138,7 +139,7 @@ fn resolve_session(endpoint: &str, token: &str, cli: &args::Cli) -> Result<(Stri
     Ok((id, revision))
 }
 
-fn execute_ask_with_token(cli: &args::Cli, prompt: &str, endpoint: &str, token: &str) -> Result<(), CliError> {
+fn execute_ask_with_token(cli: &args::Cli, prompt: &str, attachments: &[attachment::Attachment], endpoint: &str, token: &str) -> Result<(), CliError> {
     let (session_id, revision) = resolve_session(&endpoint, &token, cli)?;
     let idempotency = cli.idempotency_key.clone().unwrap_or_else(|| generated_id("idem"));
     let path = format!("/api/penny/sessions/{session_id}/turn");
@@ -148,6 +149,7 @@ fn execute_ask_with_token(cli: &args::Cli, prompt: &str, endpoint: &str, token: 
         "idempotencyKey":idempotency,
         "stream":false
     });
+    attachment::apply_to_payload(attachments, &mut payload).map_err(CliError::invalid)?;
     if cli.output != OutputMode::Json {
         payload["stream"] = Value::Bool(true);
         let mut terminal_error: Option<CliError> = None;
@@ -179,12 +181,13 @@ fn execute_ask_with_token(cli: &args::Cli, prompt: &str, endpoint: &str, token: 
 }
 
 fn execute_ask(cli: &args::Cli, prompt: &str) -> Result<(), CliError> {
+    let attachments = cli.attachments.iter().map(|value| attachment::Attachment::load(value).map_err(CliError::invalid)).collect::<Result<Vec<_>, _>>()?;
     let (installed, _, endpoint) = runtime_context(true)?;
     let token = client_token(&installed)?;
-    match execute_ask_with_token(cli, prompt, &endpoint, &token) {
+    match execute_ask_with_token(cli, prompt, &attachments, &endpoint, &token) {
         Err(error) if stale_client_credential(&error) => {
             let replacement = bootstrap_client(&installed)?;
-            execute_ask_with_token(cli, prompt, &endpoint, &replacement)
+            execute_ask_with_token(cli, prompt, &attachments, &endpoint, &replacement)
         }
         result => result,
     }
@@ -293,11 +296,12 @@ fn execute_sessions(cli: &args::Cli, action: &str, values: &[String]) -> Result<
     emit_session_result(cli, action, &result)
 }
 
-fn read_composer(cli: &args::Cli, pending: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer) -> Result<composer::Outcome, CliError> {
+fn read_composer(cli: &args::Cli, pending: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer, attachment_count: usize) -> Result<composer::Outcome, CliError> {
     use crossterm::event;
     let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
     loop {
-        region.composer(composer.draft(), composer.mode_label(), composer.hint(), &composer.summary(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        let hint = format!("{} · {attachment_count} attachment{}", composer.hint(), if attachment_count == 1 { "" } else { "s" });
+        region.composer(composer.draft(), composer.mode_label(), &hint, &composer.summary(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
         let next = if let Some(value) = pending.pop_front() { value } else { event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? };
         if let Some(outcome) = composer.handle(next) {
             region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
@@ -325,7 +329,7 @@ fn discover_chat(cli: &args::Cli) -> Result<ChatStartup, CliError> {
     Ok(ChatStartup { installed, host, endpoint, active_session, session_value })
 }
 
-fn await_chat_startup(cli: &args::Cli, receiver: &mpsc::Receiver<Result<ChatStartup, CliError>>, pending_input: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer) -> Result<(ChatStartup, Option<composer::Outcome>), CliError> {
+fn await_chat_startup(cli: &args::Cli, receiver: &mpsc::Receiver<Result<ChatStartup, CliError>>, pending_input: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer, attachment_count: usize) -> Result<(ChatStartup, Option<composer::Outcome>), CliError> {
     use crossterm::event;
     let mut pending_outcome = None;
     let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
@@ -339,7 +343,8 @@ fn await_chat_startup(cli: &args::Cli, receiver: &mpsc::Receiver<Result<ChatStar
             Err(mpsc::TryRecvError::Empty) => {},
         }
         if pending_outcome.is_none() {
-            region.composer(composer.draft(), composer.mode_label(), composer.hint(), &composer.summary(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+            let hint = format!("{} · {attachment_count} attachment{}", composer.hint(), if attachment_count == 1 { "" } else { "s" });
+            region.composer(composer.draft(), composer.mode_label(), &hint, &composer.summary(), cli.no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
             if event::poll(Duration::from_millis(25)).map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? {
                 let input = event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?;
                 if let Some(outcome) = composer.handle(input) {
@@ -392,7 +397,7 @@ fn cancel_turn(endpoint: &str, token: &str, turn_id: &str, timeout_ms: u64) -> R
     Ok(())
 }
 
-fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, session_id: &str, revision: u64, prompt: &str, retry_of: &str) -> Result<InteractiveTurn, CliError> {
+fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, session_id: &str, revision: u64, prompt: &str, retry_of: &str, attachments: &[attachment::Attachment]) -> Result<InteractiveTurn, CliError> {
     use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
     let idempotency = generated_id("idem");
     let mut payload = json!({
@@ -401,6 +406,7 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
         "idempotencyKey":idempotency,
         "stream":true
     });
+    attachment::apply_to_payload(attachments, &mut payload).map_err(CliError::invalid)?;
     if !retry_of.is_empty() { payload["retryOf"] = Value::String(retry_of.to_string()); }
     let path = format!("/api/penny/sessions/{session_id}/turn");
     let endpoint_owned = endpoint.to_string();
@@ -527,6 +533,31 @@ fn choose_session_panel(sessions: &[Value], no_color: bool) -> Result<Option<Str
     }
 }
 
+fn confirm_attachment_panel(value: &attachment::Attachment, no_color: bool) -> Result<bool, CliError> {
+    use crossterm::event;
+    let mut rows = value.rows();
+    let fact_rows = rows.len();
+    rows.push("Keep for the next turn".into());
+    rows.push("Cancel without attaching".into());
+    let mut selection = panel::Selection::new(2);
+    let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+    loop {
+        region.panel("Attachment preview · current turn only", &rows, Some(fact_rows + selection.index()), no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        match selection.handle(event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?) {
+            panel::Outcome::Stay => {},
+            panel::Outcome::Close | panel::Outcome::Select(1) => {
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                return Ok(false);
+            }
+            panel::Outcome::Select(0) => {
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                return Ok(true);
+            }
+            panel::Outcome::Select(_) => {},
+        }
+    }
+}
+
 fn show_details_panel(details: Option<&Value>, no_color: bool) -> Result<(), CliError> {
     use crossterm::event::{self, Event, KeyCode, KeyEventKind};
     let Some(details) = details else {
@@ -556,10 +587,163 @@ fn show_details_panel(details: Option<&Value>, no_color: bool) -> Result<(), Cli
     }
 }
 
+fn show_rows_panel(title: &str, rows: &[String], no_color: bool) -> Result<(), CliError> {
+    use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+    let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+    loop {
+        region.panel(title, rows, None, no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        let Event::Key(key) = event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))? else { continue; };
+        if key.kind != KeyEventKind::Press && key.kind != KeyEventKind::Repeat { continue; }
+        if matches!(key.code, KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter) {
+            region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+            return Ok(());
+        }
+    }
+}
+
+fn pending_workspace_writes(installed: &runtime::InstalledRuntime, endpoint: &str, timeout_ms: u64) -> Result<Value, CliError> {
+    request_with_client(installed, endpoint, "GET", "/api/penny/workspace-writes", None, timeout_ms)
+}
+
+fn resolve_pending_write<'a>(listed: &'a Value, id: Option<&str>) -> Result<&'a Value, CliError> {
+    let pending = listed.get("pending").and_then(Value::as_array).ok_or_else(|| CliError::runtime("workspace_writes_invalid", "Penny returned no pending-write collection"))?;
+    if pending.is_empty() { return Err(CliError::invalid("there are no pending workspace writes")); }
+    match id {
+        Some(requested) => pending.iter().find(|write| write.get("id").and_then(Value::as_str) == Some(requested)).ok_or_else(|| CliError::invalid(format!("pending workspace write {requested} was not found"))),
+        None if pending.len() == 1 => Ok(&pending[0]),
+        None => Err(CliError::invalid("more than one workspace write is pending; provide its ID")),
+    }
+}
+
+fn explicit_workspace_decision(installed: &runtime::InstalledRuntime, endpoint: &str, decision: &str, id: &str, timeout_ms: u64) -> Result<Value, CliError> {
+    if !matches!(decision, "approve" | "deny") { return Err(CliError::invalid("workspace decision must be approve or deny")); }
+    let client_id = generated_id("penny-native-cli-workspace-decision");
+    let issue_args = vec![
+        "--client-id".to_string(), client_id.clone(),
+        "--label".to_string(), format!("Penny native CLI explicit {decision}"),
+        "--scopes".to_string(), "workspace-approve".to_string(),
+    ];
+    let issuance = runtime::invoke_host_with_args(installed, "issue-client", false, &issue_args)
+        .map_err(|message| CliError::runtime("approval_credential_issue_failed", message))?;
+    let token = issuance.get("token").and_then(Value::as_str).ok_or_else(|| CliError::runtime("approval_credential_issue_failed", "Penny runtime host did not disclose the one-time action token"))?;
+    let action_result = request_json(endpoint, "POST", &format!("/api/penny/workspace-writes/{decision}"), Some(token), Some(&json!({"id":id})), timeout_ms);
+    let revoke_args = vec!["--client-id".to_string(), client_id.clone()];
+    let revocation = runtime::invoke_host_with_args(installed, "revoke-client", false, &revoke_args);
+    match (action_result, revocation) {
+        (Ok(write), Ok(revoked)) => Ok(json!({
+            "schema":"penny.cli.workspace-write-decision.v1",
+            "ok":true,
+            "decision":decision,
+            "writeId":id,
+            "write":write.get("write").cloned().unwrap_or(write),
+            "authorization":{"clientId":client_id,"scopes":["workspace-approve"],"oneTime":true,"revoked":true,"revocation":revoked}
+        })),
+        (Err(error), Ok(_)) => Err(error),
+        (Ok(_), Err(message)) => Err(CliError::runtime("approval_credential_revoke_failed_after_decision", format!("The {decision} decision completed, but its one-time credential could not be revoked: {message}"))),
+        (Err(error), Err(_)) => Err(error),
+    }
+}
+
+fn choose_workspace_write_panel(writes: &[Value], no_color: bool) -> Result<Option<String>, CliError> {
+    use crossterm::event;
+    if writes.is_empty() { return Ok(None); }
+    let rows = writes.iter().map(|write| format!("{} · {} · {}", write.get("path").and_then(Value::as_str).unwrap_or("unknown target"), write.get("action").and_then(Value::as_str).unwrap_or("change"), write.get("id").and_then(Value::as_str).unwrap_or("?"))).collect::<Vec<_>>();
+    let mut selection = panel::Selection::new(rows.len());
+    let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+    loop {
+        region.panel("Pending workspace writes", &rows, Some(selection.index()), no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        match selection.handle(event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?) {
+            panel::Outcome::Stay => {}
+            panel::Outcome::Close => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(None); }
+            panel::Outcome::Select(index) => {
+                let id = writes.get(index).and_then(|write| write.get("id")).and_then(Value::as_str).map(str::to_string);
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                return Ok(id);
+            }
+        }
+    }
+}
+
+fn review_workspace_write_panel(write: &Value, no_color: bool) -> Result<Option<&'static str>, CliError> {
+    use crossterm::event;
+    let path = write.get("path").and_then(Value::as_str).unwrap_or("unknown target");
+    let action = write.get("action").and_then(Value::as_str).unwrap_or("change");
+    let operation = write.get("operation").and_then(Value::as_str).unwrap_or("workspace tool request");
+    let rows = vec![
+        format!("Action: {action}"),
+        format!("Target: {path}"),
+        format!("Effect: write {} bytes across {} lines", write.get("bytes").and_then(Value::as_u64).unwrap_or(0), write.get("lines").and_then(Value::as_u64).unwrap_or(0)),
+        "Reversibility: modifies the working file; use version control or a backup to undo".into(),
+        format!("Provenance: {operation} · pending ID {}", write.get("id").and_then(Value::as_str).unwrap_or("?")),
+        "Details — print exact patch".into(),
+        "Deny — discard this staged write".into(),
+        "Approve — apply exactly this staged write".into(),
+    ];
+    let mut selection = panel::ApprovalSelection::new();
+    loop {
+        let mut region = InlineRegion::new().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        region.panel("Workspace write approval · neutral default", &rows, Some(5 + selection.index()), no_color).map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+        match selection.handle(event::read().map_err(|error| CliError::runtime("terminal_input_failed", error.to_string()))?) {
+            panel::ApprovalOutcome::Stay => {}
+            panel::ApprovalOutcome::Close => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(None); }
+            panel::ApprovalOutcome::Details => {
+                region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
+                println!("{}", write.get("patch").and_then(Value::as_str).unwrap_or("No patch preview is available."));
+            }
+            panel::ApprovalOutcome::Deny => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(Some("deny")); }
+            panel::ApprovalOutcome::Approve => { region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?; return Ok(Some("approve")); }
+        }
+    }
+}
+
+fn interactive_workspace_writes(installed: &runtime::InstalledRuntime, endpoint: &str, cli: &args::Cli) -> Result<(), CliError> {
+    let listed = pending_workspace_writes(installed, endpoint, cli.timeout_ms)?;
+    let writes = listed.get("pending").and_then(Value::as_array).cloned().unwrap_or_default();
+    if writes.is_empty() {
+        write_plain(io::stdout(), &UiEvent::Failure { reaction: copy::select("no-result", "writes"), fact: "There are no pending workspace writes to review.".into(), code: "workspace_writes_empty".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+        return Ok(());
+    }
+    let Some(id) = choose_workspace_write_panel(&writes, cli.no_color)? else { return Ok(()); };
+    let write = resolve_pending_write(&listed, Some(&id))?;
+    let Some(decision) = review_workspace_write_panel(write, cli.no_color)? else { return Ok(()); };
+    let receipt = explicit_workspace_decision(installed, endpoint, decision, &id, cli.timeout_ms)?;
+    write_plain(io::stdout(), &UiEvent::Receipt {
+        reaction: if decision == "approve" { "Applied exactly that staged write.".into() } else { "Discarded that staged write.".into() },
+        fact: format!("Decision: {decision}. Target: {}. One-time workspace-approve credential revoked. Receipt is available in scrollback.", write.get("path").and_then(Value::as_str).unwrap_or("unknown")),
+        receipt_id: id,
+    }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    println!("{}", serde_json::to_string_pretty(&receipt).unwrap());
+    Ok(())
+}
+
+fn execute_writes(cli: &args::Cli, action: &str, id: Option<&str>) -> Result<(), CliError> {
+    let (installed, _, endpoint) = runtime_context(true)?;
+    let listed = pending_workspace_writes(&installed, &endpoint, cli.timeout_ms)?;
+    let result = match action {
+        "list" => json!({"schema":"penny.cli.workspace-writes.v1","ok":true,"count":listed.get("count"),"pending":listed.get("pending"),"directWritesEnabled":listed.get("directWritesEnabled")}),
+        "show" => {
+            let write = resolve_pending_write(&listed, id)?;
+            json!({"schema":"penny.cli.workspace-write.v1","ok":true,"write":write})
+        }
+        "approve" | "deny" => {
+            let write = resolve_pending_write(&listed, id)?;
+            let write_id = write.get("id").and_then(Value::as_str).ok_or_else(|| CliError::runtime("workspace_writes_invalid", "Pending write has no ID"))?;
+            explicit_workspace_decision(&installed, &endpoint, action, write_id, cli.timeout_ms)?
+        }
+        other => return Err(CliError::invalid(format!("unsupported writes action: {other}"))),
+    };
+    if cli.output == OutputMode::Human && action == "show" {
+        println!("{}", result.pointer("/write/patch").and_then(Value::as_str).unwrap_or("No patch preview is available."));
+    } else {
+        println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&result).unwrap() } else { serde_json::to_string(&result).unwrap() });
+    }
+    Ok(())
+}
+
 fn print_interactive_help() -> Result<(), CliError> {
     write_plain(io::stdout(), &UiEvent::Receipt {
         reaction: copy::select("help", "interactive"),
-        fact: "/status · /new [title] · /resume <id|last> · /sessions · /retry · /details last · /portrait <mood> · /memory · /web · /voice · /writes · /help · /exit. F2 opens multiline; Ctrl+C cancels an active turn, then exits on a second press.".into(),
+        fact: "/status · /new [title] · /resume <id|last> · /sessions · /attach <path> · /attachments · /detach <n|all> · /retry · /details last · /portrait <mood> · /memory · /web · /voice · /writes · /help · /exit. F2 opens multiline; Ctrl+C cancels an active turn, then exits on a second press.".into(),
         receipt_id: "chat.help".into(),
     }).map_err(|error| CliError::runtime("output_error", error.to_string()))
 }
@@ -571,6 +755,10 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         if prompt.trim().is_empty() { return Err(CliError::invalid("redirected penny chat requires prompt text on stdin; use penny ask for one-turn scripts")); }
         return execute_ask(cli, prompt.trim());
     }
+
+    let mut pending_attachments = cli.attachments.iter().map(|value| attachment::Attachment::load(value).map_err(CliError::invalid)).collect::<Result<Vec<_>, _>>()?;
+    let mut attachment_probe = json!({});
+    attachment::apply_to_payload(&pending_attachments, &mut attachment_probe).map_err(CliError::invalid)?;
 
     let startup_session = cli.session.as_deref().unwrap_or(if cli.new_session { "new" } else { "resolving" });
     if !cli.no_art && !cli.no_color && render::responsive_art_width(crossterm::terminal::size().map(|value| value.0).unwrap_or(80)).is_some() {
@@ -584,7 +772,7 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
     let _terminal = InteractiveTerminal::enter().map_err(|error| CliError::runtime("terminal_setup_failed", error.to_string()))?;
     let mut pending_input = VecDeque::new();
     let mut composer_state = composer::Composer::new();
-    let (startup, mut pending_outcome) = await_chat_startup(cli, &startup_receiver, &mut pending_input, &mut composer_state)?;
+    let (startup, mut pending_outcome) = await_chat_startup(cli, &startup_receiver, &mut pending_input, &mut composer_state, pending_attachments.len())?;
     let ChatStartup { installed, host, endpoint, mut active_session, mut session_value } = startup;
     let boot = host.pointer("/manifest/bootId").and_then(Value::as_str).unwrap_or("unknown");
     println!("  Session: {active_session}");
@@ -595,12 +783,15 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         write_plain(io::stdout(), &event).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     }
     print_interactive_help()?;
+    if !pending_attachments.is_empty() {
+        write_plain(io::stdout(), &UiEvent::Receipt { reaction: copy::select("attachment", "startup"), fact: format!("{} attachment{} staged for the next turn only; raw bytes will not be retained in the visible transcript.", pending_attachments.len(), if pending_attachments.len() == 1 { "" } else { "s" }), receipt_id: "attachments.pending".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    }
     let mut last_prompt = session_value.pointer("/session/messages").and_then(Value::as_array).and_then(|items| items.iter().rev().find(|item| item.get("role").and_then(Value::as_str) == Some("user"))).and_then(|item| item.get("content")).and_then(Value::as_str).unwrap_or("").to_string();
     let mut last_turn_id = session_value.pointer("/session/messages").and_then(Value::as_array).and_then(|items| items.iter().rev().find(|item| item.get("role").and_then(Value::as_str) == Some("user"))).and_then(|item| item.get("turnId")).and_then(Value::as_str).unwrap_or("").to_string();
     let mut latest_receipt: Option<Value> = None;
 
     loop {
-        let outcome = if let Some(value) = pending_outcome.take() { value } else { read_composer(cli, &mut pending_input, &mut composer_state)? };
+        let outcome = if let Some(value) = pending_outcome.take() { value } else { read_composer(cli, &mut pending_input, &mut composer_state, pending_attachments.len())? };
         let (input, allow_slash_command) = match outcome {
             composer::Outcome::Exit => break,
             composer::Outcome::Details => { show_details_panel(latest_receipt.as_ref(), cli.no_color)?; continue; },
@@ -629,6 +820,39 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
                     }
                 }
                 "/details" => show_details_panel(latest_receipt.as_ref(), cli.no_color)?,
+                "/attach" => {
+                    let path = trimmed.strip_prefix("/attach").unwrap_or("").trim();
+                    let candidate = attachment::Attachment::load(path).map_err(CliError::invalid)?;
+                    let mut proposed = pending_attachments.clone();
+                    proposed.push(candidate.clone());
+                    let mut probe = json!({});
+                    attachment::apply_to_payload(&proposed, &mut probe).map_err(CliError::invalid)?;
+                    if confirm_attachment_panel(&candidate, cli.no_color)? {
+                        pending_attachments = proposed;
+                        write_plain(io::stdout(), &UiEvent::Receipt { reaction: copy::select("attachment", &candidate.name), fact: format!("{} is staged for the next turn only. Pending attachments: {}.", candidate.name, pending_attachments.len()), receipt_id: "attachments.staged".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+                    } else {
+                        write_plain(io::stdout(), &UiEvent::Receipt { reaction: copy::select("no-result", "attachment-cancel"), fact: "Attachment preview closed without staging the file.".into(), receipt_id: "attachments.cancelled".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+                    }
+                }
+                "/attachments" => {
+                    if pending_attachments.is_empty() {
+                        write_plain(io::stdout(), &UiEvent::Failure { reaction: copy::select("no-result", "attachments"), fact: "There are no files staged for the next turn.".into(), code: "attachments_empty".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+                    } else {
+                        let mut rows = pending_attachments.iter().enumerate().map(|(index, value)| format!("{}. {} · {} bytes · {}", index + 1, value.name, value.bytes, if value.kind == attachment::Kind::Image { "image" } else { "text/code" })).collect::<Vec<_>>();
+                        rows.push("Retention: current turn only".into());
+                        show_rows_panel("Pending attachments · current turn only", &rows, cli.no_color)?;
+                    }
+                }
+                "/detach" => {
+                    let requested = parts.next().unwrap_or("all");
+                    if requested == "all" { pending_attachments.clear(); }
+                    else {
+                        let index = requested.parse::<usize>().map_err(|_| CliError::invalid("/detach requires a 1-based attachment number or all"))?;
+                        if index == 0 || index > pending_attachments.len() { return Err(CliError::invalid("attachment number is out of range")); }
+                        pending_attachments.remove(index - 1);
+                    }
+                    write_plain(io::stdout(), &UiEvent::Receipt { reaction: copy::select("attachment", "detach"), fact: format!("Pending attachment count: {}. No transcript or memory state changed.", pending_attachments.len()), receipt_id: "attachments.detached".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+                }
                 "/portrait" => {
                     let mood_name = parts.next().unwrap_or("calm");
                     let mood = match mood_name { "calm" => portrait::Mood::Calm, "thinking" => portrait::Mood::Thinking, "annoyed" => portrait::Mood::Annoyed, _ => return Err(CliError::invalid("portrait mood must be calm, thinking, or annoyed")) };
@@ -659,7 +883,8 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
                     emit_session_result(cli, "resume", &session_value)?;
                 }
                 "/retry" if last_prompt.is_empty() => write_plain(io::stdout(), &UiEvent::Failure { reaction: "Nothing to replay yet.".into(), fact: "This session has no prior user turn.".into(), code: "retry_unavailable".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
-                "/memory" | "/web" | "/voice" | "/writes" => write_plain(io::stdout(), &UiEvent::Receipt { reaction: "That opens as a typed command.".into(), fact: format!("Exit chat and run `penny {}`; mutations still require explicit approval.", &command[1..]), receipt_id: "chat.command-fallback".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
+                "/writes" => interactive_workspace_writes(&installed, &endpoint, cli)?,
+                "/memory" | "/web" | "/voice" => write_plain(io::stdout(), &UiEvent::Receipt { reaction: "That opens as a typed command.".into(), fact: format!("Exit chat and run `penny {}`; mutations still require explicit approval.", &command[1..]), receipt_id: "chat.command-fallback".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
                 "/retry" => {},
                 _ => write_plain(io::stdout(), &UiEvent::Failure { reaction: "I don’t know that slash command.".into(), fact: "Use /help to list supported chat commands.".into(), code: "unknown_chat_command".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
             }
@@ -670,10 +895,11 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{active_session}"), None, cli.timeout_ms)?;
         let revision = session_value.pointer("/session/revision").and_then(Value::as_u64).ok_or_else(|| CliError::runtime("session_response_invalid", "Session response has no revision"))?;
         let mut token = client_token(&installed)?;
-        let turn = match execute_interactive_turn(cli, &endpoint, &token, &active_session, revision, &prompt, &retry_of) {
-            Err(error) if stale_client_credential(&error) => { token = bootstrap_client(&installed)?; execute_interactive_turn(cli, &endpoint, &token, &active_session, revision, &prompt, &retry_of)? }
+        let turn = match execute_interactive_turn(cli, &endpoint, &token, &active_session, revision, &prompt, &retry_of, &pending_attachments) {
+            Err(error) if stale_client_credential(&error) => { token = bootstrap_client(&installed)?; execute_interactive_turn(cli, &endpoint, &token, &active_session, revision, &prompt, &retry_of, &pending_attachments)? }
             result => result?,
         };
+        pending_attachments.clear();
         if turn.exit_requested { break; }
         if !turn.cancelled { last_prompt = prompt; last_turn_id = turn.turn_id.clone(); }
         pending_input.extend(turn.pending_input);
@@ -780,6 +1006,7 @@ fn execute(cli: &args::Cli) -> Result<(), CliError> {
         Command::Doctor => execute_doctor(cli),
         Command::Ask { prompt } => execute_ask(cli, prompt),
         Command::Sessions { action, values } => execute_sessions(cli, action, values),
+        Command::Writes { action, id } => execute_writes(cli, action, id.as_deref()),
         Command::Chat => execute_chat(cli),
     }
 }

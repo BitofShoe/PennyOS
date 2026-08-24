@@ -39,9 +39,14 @@ pub fn discover_from(executable: &Path) -> Result<InstalledRuntime, String> {
 }
 
 pub fn invoke_host(runtime: &InstalledRuntime, action: &str, force: bool) -> Result<Value, String> {
+    invoke_host_with_args(runtime, action, force, &[])
+}
+
+pub fn invoke_host_with_args(runtime: &InstalledRuntime, action: &str, force: bool, extra: &[String]) -> Result<Value, String> {
     let mut command = Command::new(&runtime.node);
     command.arg(&runtime.host_script).arg(action).arg("--json").current_dir(&runtime.root);
     if force { command.arg("--force"); }
+    command.args(extra);
     let output = command.output().map_err(|error| format!("could not run Penny runtime host: {error}"))?;
     let text = String::from_utf8_lossy(&output.stdout);
     let line = text.lines().filter(|line| !line.trim().is_empty()).last().ok_or_else(|| "Penny runtime host returned no result".to_string())?;
@@ -61,4 +66,3 @@ mod tests {
         assert!(value.contains("penny-node"));
     }
 }
-
