@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/compatibility-goldens.schema.json",
+  "title": "Frozen Penny browser compatibility goldens",
+  "type": "object",
+  "required": ["protocolVersion", "capturedFrom", "goldens"],
+  "properties": {
+    "protocolVersion": { "const": "penny.client.v1" },
+    "capturedFrom": { "type": "string", "minLength": 1 },
+    "goldens": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "method", "path", "status", "kind", "body", "preservedFields"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]+$" },
+          "method": { "enum": ["GET", "POST", "PATCH"] },
+          "path": { "type": "string", "pattern": "^/api/penny/" },
+          "status": { "type": "integer", "minimum": 100 },
+          "kind": { "enum": ["json", "sse"] },
+          "request": { "type": "object" },
+          "event": { "type": "string" },
+          "body": { "type": "object" },
+          "preservedFields": { "type": "array", "minItems": 1, "items": { "type": "string" }, "uniqueItems": true },
+          "notes": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

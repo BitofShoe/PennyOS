@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/operation.schema.json",
+  "title": "Penny client v1 domain operation",
+  "type": "object",
+  "required": ["protocolVersion", "requestId", "domain", "action", "mutation", "approval"],
+  "properties": {
+    "protocolVersion": { "const": "penny.client.v1" },
+    "requestId": { "$ref": "#/$defs/id" },
+    "domain": { "enum": ["session", "turn", "memory", "web", "workspace_write", "voice", "provider", "runtime"] },
+    "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "mutation": { "type": "boolean" },
+    "approval": { "enum": ["not_required", "required", "granted", "denied", "pending"] },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "$defs": { "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+}

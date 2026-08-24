@@ -85,6 +85,7 @@ test('sensitive mutation routes require a token outside LAN mode', () => {
     '/api/penny/web-settings',
     '/api/penny/voice/config',
     '/api/penny/voice/speech',
+    '/api/penny/voice/diagnostics',
   ];
 
   for (const pathname of cases) {

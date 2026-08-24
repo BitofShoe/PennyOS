@@ -182,3 +182,19 @@ test('buildChatMemoryStateFromDiskMemory replaces superseded explicit truth afte
   assert.ok(texts.includes('backup mug is orange'));
   assert.equal(texts.includes('coding mascot is a brass fox'), false);
 });
+
+test('buildChatMemoryStateFromDiskMemory grants memory authority only to the latest user input', () => {
+  const { buildChatMemoryStateFromDiskMemory } = buildApi();
+  const prepared = buildChatMemoryStateFromDiskMemory(
+    { sessionId: 'demo', memories: [] },
+    {},
+    [
+      { role: 'user', content: 'Remember that my launch code is stale-history-42.' },
+      { role: 'assistant', content: 'Noted.' },
+      { role: 'user', content: 'What is the weather like?' },
+    ],
+  );
+
+  assert.equal(prepared.memory.memories.some((item) => /stale-history-42/i.test(item.text)), false);
+  assert.equal(prepared.patch.reviewCandidates.some((item) => /stale-history-42/i.test(item.text)), false);
+});

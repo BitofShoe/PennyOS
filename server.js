@@ -157,6 +157,10 @@ const {
   createPennyRouteHandlers,
 } = require('./lib/penny-route-handlers');
 const {
+  applyProtocolResponseHeaders,
+  createProtocolRequestContext,
+} = require('./lib/penny-client-protocol');
+const {
   createRuntimeVoiceApi,
 } = require('./lib/penny-runtime-voice');
 let createSidecarWorkflowApi = null;
@@ -191,6 +195,9 @@ const {
 } = require('./lib/penny-epistemics');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
+const PRODUCT_VERSION = require('./package.json').version;
+const RUNTIME_BOOT_ID = String(process.env.PENNY_RUNTIME_BOOT_ID || '').trim()
+  || `boot_${crypto.randomUUID().replace(/-/g, '')}`;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_SEED_DIR = path.join(__dirname, 'data');
 const DATA_DIR = process.env.PENNY_DATA_DIR
@@ -3768,6 +3775,13 @@ const routeHandlers = createPennyRouteHandlers({
     WEB_SEARCH_ENABLED,
     WEB_ANSWER_MODE,
     PENNY_ENABLE_REVIEW_SIDECARS,
+    PRODUCT_VERSION,
+    RUNTIME_BOOT_ID,
+    MAX_REQUEST_BODY_BYTES,
+    MAX_IMAGE_DATA_BYTES,
+    MAX_IMAGE_ATTACHMENT_COUNT,
+    MAX_IMAGE_BATCH_BYTES,
+    MAX_TEXT_ATTACHMENT_BYTES,
   },
 });
 
@@ -3778,6 +3792,10 @@ const server = http.createServer(async (req, res) => {
   } catch {
     sendJson(res, 400, { ok: false, error: 'Invalid request URL.' });
     return;
+  }
+  if (url.pathname.startsWith('/api/')) {
+    req.pennyProtocolContext = createProtocolRequestContext(req);
+    applyProtocolResponseHeaders(res, req.pennyProtocolContext);
   }
   if (apiSecurity.handleApiSecurity({ req, res, url })) return;
   if (await routeHandlers.handleApiRoute({ req, res, url })) return;

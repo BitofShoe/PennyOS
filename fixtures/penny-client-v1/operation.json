@@ -1,0 +1,12 @@
+{
+  "schema": "operation.schema.json",
+  "data": {
+    "protocolVersion": "penny.client.v1",
+    "requestId": "req_fixture_operation",
+    "domain": "workspace_write",
+    "action": "approve",
+    "mutation": true,
+    "approval": "required",
+    "payload": { "writeId": "write_fixture" }
+  }
+}

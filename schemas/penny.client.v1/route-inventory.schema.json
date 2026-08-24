@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/route-inventory.schema.json",
+  "title": "Penny browser compatibility route inventory",
+  "type": "object",
+  "required": ["protocolVersion", "capturedFrom", "security", "attachmentLimits", "streamEvents", "routes"],
+  "properties": {
+    "protocolVersion": { "const": "penny.client.v1" },
+    "capturedFrom": { "type": "string", "minLength": 1 },
+    "security": { "type": "object" },
+    "attachmentLimits": { "type": "object" },
+    "streamEvents": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["method", "path", "browserUsed", "mutation", "token", "request", "response", "failureCodes"],
+        "properties": {
+          "method": { "enum": ["GET", "POST", "PATCH"] },
+          "path": { "type": "string", "pattern": "^/api/penny/" },
+          "browserUsed": { "type": "boolean" },
+          "mutation": { "type": "boolean" },
+          "token": { "enum": ["not-required-loopback-default", "strong-route", "all-api-in-lan-or-token-mode"] },
+          "request": { "type": "string" },
+          "response": { "type": "string" },
+          "failureCodes": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+          "notes": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

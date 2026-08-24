@@ -1,0 +1,15 @@
+{
+  "protocolVersion": "penny.client.v1",
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "validatorProfile": "penny-json-schema-subset.v1",
+  "schemas": [
+    "capabilities.schema.json",
+    "compatibility-goldens.schema.json",
+    "turn-request.schema.json",
+    "stream-event.schema.json",
+    "public-error.schema.json",
+    "session.schema.json",
+    "operation.schema.json",
+    "route-inventory.schema.json"
+  ]
+}

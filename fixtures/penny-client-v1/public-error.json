@@ -1,0 +1,10 @@
+{
+  "schema": "public-error.schema.json",
+  "data": {
+    "ok": false,
+    "protocolVersion": "penny.client.v1",
+    "requestId": "req_fixture_error",
+    "turnId": "turn_fixture_error",
+    "error": { "code": "approval_required", "message": "A separate approval action is required.", "retryable": false, "exitCode": 4, "details": { "approvalId": "approval_fixture" } }
+  }
+}

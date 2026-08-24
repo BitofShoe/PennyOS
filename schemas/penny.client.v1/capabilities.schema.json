@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/capabilities.schema.json",
+  "title": "Penny client v1 capabilities",
+  "type": "object",
+  "required": ["ok", "protocolVersion", "schemaVersion", "requestId", "turnId", "product", "runtime", "provenance", "features", "limits", "scopes", "streamEvents"],
+  "properties": {
+    "ok": { "const": true },
+    "protocolVersion": { "const": "penny.client.v1" },
+    "schemaVersion": { "const": 1 },
+    "requestId": { "$ref": "#/$defs/id" },
+    "turnId": { "$ref": "#/$defs/id" },
+    "product": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "const": "PennyOS" }, "version": { "type": "string", "minLength": 1 } },
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["bootId", "endpoint", "readinessAuthority"],
+      "properties": {
+        "bootId": { "type": "string", "maxLength": 128 },
+        "endpoint": { "type": "string", "maxLength": 2048 },
+        "readinessAuthority": { "const": "/api/penny/status" }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["accepted", "quarantined", "compatibilityRoutePolicy", "memoryExtractionAuthority"],
+      "properties": {
+        "accepted": { "type": "array", "items": { "enum": ["trusted_user_input", "penny_assistant_history", "attachment"] }, "uniqueItems": true },
+        "quarantined": { "type": "array", "items": { "const": "untrusted_host_context" }, "uniqueItems": true },
+        "compatibilityRoutePolicy": { "const": "reject-foreign-roles-and-controls" },
+        "memoryExtractionAuthority": { "const": "trusted_user_input-only" }
+      },
+      "additionalProperties": false
+    },
+    "features": { "type": "object", "additionalProperties": { "$ref": "#/$defs/feature" } },
+    "limits": {
+      "type": "object",
+      "required": ["imageCount", "imageBytesEach", "imageBatchBytes", "textAttachmentBytes", "requestBodyBytes"],
+      "properties": {
+        "imageCount": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "imageBytesEach": { "type": "integer", "minimum": 0 },
+        "imageBatchBytes": { "type": "integer", "minimum": 0 },
+        "textAttachmentBytes": { "type": "integer", "minimum": 0 },
+        "requestBodyBytes": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "streamEvents": { "type": "array", "items": { "enum": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"] }, "uniqueItems": true }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    "feature": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["available", "compatibility", "planned", "disabled"] },
+        "route": { "type": "string" },
+        "deprecation": { "type": "string" },
+        "fidelity": { "type": "string" },
+        "defaultProfile": { "type": "string" },
+        "image": { "type": "boolean" },
+        "textFile": { "type": "boolean" },
+        "rawRetention": { "type": "boolean" },
+        "canonicalAuthority": { "type": "string" },
+        "archiveIsAdvisory": { "type": "boolean" },
+        "paidSearchRequired": { "type": "boolean" },
+        "approvalRequired": { "type": "boolean" },
+        "ambientMicrophone": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema": "session.schema.json",
+  "data": {
+    "protocolVersion": "penny.client.v1",
+    "sessionId": "session_fixture",
+    "revision": 4,
+    "title": "Fixture session",
+    "state": "active",
+    "createdAt": "2026-08-24T00:00:00.000Z",
+    "updatedAt": "2026-08-24T00:01:00.000Z",
+    "messages": [
+      { "id": "message_user_1", "role": "user", "text": "Hello", "createdAt": "2026-08-24T00:00:01.000Z", "attachmentMetadata": [], "publicReceipts": [], "final": true },
+      { "id": "message_assistant_1", "role": "assistant", "text": "Hey.", "createdAt": "2026-08-24T00:00:02.000Z", "attachmentMetadata": [], "publicReceipts": [], "final": true }
+    ]
+  }
+}

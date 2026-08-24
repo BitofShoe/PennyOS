@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/stream-event.schema.json",
+  "title": "Penny client v1 SSE event",
+  "type": "object",
+  "required": ["event", "data"],
+  "properties": {
+    "event": { "enum": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"] },
+    "data": {
+      "type": "object",
+      "required": ["protocolVersion", "requestId", "turnId", "eventIndex"],
+      "properties": {
+        "protocolVersion": { "const": "penny.client.v1" },
+        "requestId": { "$ref": "#/$defs/id" },
+        "turnId": { "$ref": "#/$defs/id" },
+        "eventIndex": { "type": "integer", "minimum": 1 },
+        "terminalState": { "enum": ["completed", "error", "cancelled"] },
+        "stage": { "type": "string" },
+        "label": { "type": "string" },
+        "content": { "type": "string" },
+        "text": { "type": "string" },
+        "reason": { "type": "string" },
+        "ts": { "type": "integer", "minimum": 0 },
+        "ok": { "type": "boolean" },
+        "name": { "type": "string" },
+        "state": { "type": "string" },
+        "error": { "type": ["string", "object"] },
+        "detail": { "type": "string" },
+        "code": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "providerFailure": { "type": "object" },
+        "meta": { "type": "object" },
+        "memory": { "type": "object" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false,
+  "$defs": { "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+}

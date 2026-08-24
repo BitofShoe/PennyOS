@@ -1,0 +1,8 @@
+{
+  "schema": "stream-event.schema.json",
+  "data": [
+    { "event": "status", "data": { "protocolVersion": "penny.client.v1", "requestId": "req_fixture_turn", "turnId": "turn_fixture", "eventIndex": 1, "stage": "accepted", "label": "link open" } },
+    { "event": "message.delta", "data": { "protocolVersion": "penny.client.v1", "requestId": "req_fixture_turn", "turnId": "turn_fixture", "eventIndex": 2, "content": "Hello", "text": "Hello" } },
+    { "event": "done", "data": { "protocolVersion": "penny.client.v1", "requestId": "req_fixture_turn", "turnId": "turn_fixture", "eventIndex": 3, "terminalState": "completed", "text": "Hello", "memory": {}, "meta": {} } }
+  ]
+}

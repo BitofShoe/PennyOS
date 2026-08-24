@@ -1,0 +1,65 @@
+{
+  "schema": "compatibility-goldens.schema.json",
+  "data": {
+    "protocolVersion": "penny.client.v1",
+    "capturedFrom": "Normalized Phase 0 HEAD 17e4b32 browser routes and route tests before penny.client.v1 extraction",
+    "goldens": [
+      {
+        "id": "status-success",
+        "method": "GET",
+        "path": "/api/penny/status",
+        "status": 200,
+        "kind": "json",
+        "body": { "ok": true, "backend": "lmstudio", "runtimeLabel": "LM Studio", "memory": {}, "readiness": {} },
+        "preservedFields": ["ok", "backend", "runtimeLabel", "memory", "readiness"],
+        "notes": "penny.client.v1 adds correlation metadata without removing browser-consumed status fields."
+      },
+      {
+        "id": "chat-success",
+        "method": "POST",
+        "path": "/api/penny/chat",
+        "status": 200,
+        "kind": "json",
+        "request": { "sessionId": "fixture", "messages": [{ "role": "user", "content": "Hello" }], "memories": { "brainMode": "local" } },
+        "body": { "text": "Fixture reply [mood:calm]", "memory": { "sessionId": "fixture" }, "meta": { "backend": "lmstudio-local" } },
+        "preservedFields": ["text", "memory", "meta"],
+        "notes": "Legacy request keys and successful response envelope remain valid for one migration window."
+      },
+      {
+        "id": "chat-stream-done",
+        "method": "POST",
+        "path": "/api/penny/chat?stream=1",
+        "status": 200,
+        "kind": "sse",
+        "request": { "stream": true, "messages": [{ "role": "user", "content": "Hello" }] },
+        "event": "done",
+        "body": { "text": "Fixture reply [mood:calm]", "memory": { "sessionId": "fixture" }, "meta": { "backend": "lmstudio-local" } },
+        "preservedFields": ["event: done", "text", "memory", "meta"],
+        "notes": "Typed protocol metadata is additive; the legacy done event and payload fields remain."
+      },
+      {
+        "id": "chat-token-required",
+        "method": "POST",
+        "path": "/api/penny/chat",
+        "status": 401,
+        "kind": "json",
+        "request": { "messages": [{ "role": "user", "content": "Hello" }] },
+        "body": { "ok": false, "error": "A Penny access token is required for this route.", "code": "token_required" },
+        "preservedFields": ["ok", "error", "code"],
+        "notes": "Security errors retain their legacy body while protocol and correlation values are response headers."
+      },
+      {
+        "id": "chat-provider-failure",
+        "method": "POST",
+        "path": "/api/penny/chat?stream=1",
+        "status": 200,
+        "kind": "sse",
+        "request": { "stream": true, "messages": [{ "role": "user", "content": "Hello" }] },
+        "event": "error",
+        "body": { "error": "Local LM Studio brain failed.", "code": "provider_timeout", "retryable": true },
+        "preservedFields": ["event: error", "error", "code", "retryable"],
+        "notes": "Public provider failures stay redacted and never share a stream with done."
+      }
+    ]
+  }
+}

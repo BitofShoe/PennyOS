@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/turn-request.schema.json",
+  "title": "Penny client v1 turn request",
+  "type": "object",
+  "required": ["protocolVersion", "requestId", "input"],
+  "properties": {
+    "protocolVersion": { "const": "penny.client.v1" },
+    "requestId": { "$ref": "#/$defs/id" },
+    "sessionId": { "$ref": "#/$defs/id" },
+    "expectedRevision": { "type": "integer", "minimum": 0 },
+    "idempotencyKey": { "$ref": "#/$defs/id" },
+    "stream": { "type": "boolean" },
+    "input": {
+      "type": "object",
+      "required": ["provenance", "text"],
+      "properties": {
+        "provenance": { "const": "trusted_user_input" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 200000 }
+      },
+      "additionalProperties": false
+    },
+    "assistantHistory": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["provenance", "text"],
+        "properties": {
+          "provenance": { "const": "penny_assistant_history" },
+          "text": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "untrustedHostContext": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["provenance", "label", "text"],
+        "properties": {
+          "provenance": { "const": "untrusted_host_context" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "text": { "type": "string", "maxLength": 20000 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/attachment" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    "attachment": {
+      "type": "object",
+      "required": ["provenance", "kind", "name", "mimeType", "bytes", "retention"],
+      "properties": {
+        "provenance": { "const": "attachment" },
+        "kind": { "enum": ["image", "text_file"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "data": { "type": "string", "minLength": 1 },
+        "retention": { "const": "current_turn_only" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

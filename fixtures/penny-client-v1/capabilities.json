@@ -1,0 +1,35 @@
+{
+  "schema": "capabilities.schema.json",
+  "data": {
+    "ok": true,
+    "protocolVersion": "penny.client.v1",
+    "schemaVersion": 1,
+    "requestId": "req_fixture_caps",
+    "turnId": "turn_fixture_caps",
+    "product": { "name": "PennyOS", "version": "0.1.4" },
+    "runtime": { "bootId": "boot_fixture", "endpoint": "http://127.0.0.1:4317", "readinessAuthority": "/api/penny/status" },
+    "provenance": {
+      "accepted": ["trusted_user_input", "penny_assistant_history", "attachment"],
+      "quarantined": ["untrusted_host_context"],
+      "compatibilityRoutePolicy": "reject-foreign-roles-and-controls",
+      "memoryExtractionAuthority": "trusted_user_input-only"
+    },
+    "features": {
+      "runtimeStatus": { "state": "available", "route": "/api/penny/status" },
+      "legacyChat": { "state": "compatibility", "route": "/api/penny/chat", "deprecation": "one migration window" },
+      "sessions": { "state": "planned", "route": "/api/penny/sessions" },
+      "turnCancel": { "state": "planned", "route": "/api/penny/turns/{turnId}/cancel" },
+      "attachments": { "state": "available", "image": true, "textFile": true, "rawRetention": false },
+      "memory": { "state": "available", "canonicalAuthority": "penny-explicit-memory", "archiveIsAdvisory": true },
+      "web": { "state": "available", "paidSearchRequired": false },
+      "workspaceWrites": { "state": "available", "approvalRequired": true },
+      "voice": { "state": "available", "ambientMicrophone": false },
+      "acp": { "state": "planned" },
+      "mcp": { "state": "planned", "defaultProfile": "read-only" },
+      "openAiCompatibility": { "state": "disabled", "fidelity": "reduced" }
+    },
+    "limits": { "imageCount": 4, "imageBytesEach": 2097152, "imageBatchBytes": 5242880, "textAttachmentBytes": 225280, "requestBodyBytes": 10485760 },
+    "scopes": ["status", "chat", "voice", "workspace-request", "workspace-approve", "memory-read", "memory-write", "settings", "admin"],
+    "streamEvents": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "schema": "route-inventory.schema.json",
+  "data": {
+    "protocolVersion": "penny.client.v1",
+    "capturedFrom": "public/js/penny-app.js, public/js/penny-runtime-voice.mjs, lib/penny-route-handlers.js, lib/penny-api-security.js at normalized Phase 0 HEAD 17e4b32",
+    "security": {
+      "bindDefault": "loopback",
+      "hostValidation": true,
+      "originValidation": true,
+      "jsonContentTypeRequiredForPostPatchPut": true,
+      "loopbackCookie": "HttpOnly; SameSite=Strict",
+      "lanModeRequiresTokenForAllApi": true,
+      "protocolHeaders": ["X-Penny-Protocol-Version", "X-Penny-Request-Id"]
+    },
+    "attachmentLimits": {
+      "imageCount": 4,
+      "imageBytesEach": 2097152,
+      "imageBatchBytes": 5242880,
+      "textAttachmentBytes": 225280,
+      "requestBodyBytes": 10485760,
+      "imageMimeTypes": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"],
+      "rawRetention": false
+    },
+    "streamEvents": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error"],
+    "routes": [
+      { "method": "GET", "path": "/api/penny/capabilities", "browserUsed": false, "mutation": false, "token": "not-required-loopback-default", "request": "none", "response": "penny.client.v1 capabilities and limits", "failureCodes": ["host_rejected", "origin_rejected"] },
+      { "method": "GET", "path": "/api/penny/status", "browserUsed": true, "mutation": false, "token": "not-required-loopback-default", "request": "optional refresh=1", "response": "runtime, provider, model, memory, web, readiness and performance facts", "failureCodes": ["host_rejected", "origin_rejected", "runtime_error"] },
+      { "method": "POST", "path": "/api/penny/chat", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "legacy sessionId, messages, memories, images/image, file, stream", "response": "JSON turn result or typed SSE stream", "failureCodes": ["token_required", "json_required", "missing_trusted_user_input", "untrusted_host_context_rejected", "invalid_request", "provider_unavailable", "runtime_error"], "notes": "Compatibility route; foreign roles and provider controls are rejected and only latest user input has memory authority." },
+      { "method": "GET", "path": "/api/penny/memory", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "sessionId query", "response": "canonical explicit memory record", "failureCodes": ["token_required", "invalid-schema", "memory_store_unavailable"] },
+      { "method": "POST", "path": "/api/penny/memory", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId and memory", "response": "merged canonical memory record", "failureCodes": ["token_required", "json_required", "invalid-schema", "memory_store_unavailable"] },
+      { "method": "PATCH", "path": "/api/penny/memory", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId and patch", "response": "patched canonical memory record", "failureCodes": ["token_required", "json_required", "invalid-schema", "memory_store_unavailable"] },
+      { "method": "GET", "path": "/api/penny/memory/inspector", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "sessionId query", "response": "authority-labeled canonical, archive, retrieval and runtime inspector", "failureCodes": ["token_required", "memory_store_unavailable"] },
+      { "method": "POST", "path": "/api/penny/memory/review", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId plus candidate action", "response": "review/promotion result and inspector", "failureCodes": ["token_required", "json_required", "memory_store_unavailable"] },
+      { "method": "POST", "path": "/api/penny/memory/purge", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId and explicit purge flags", "response": "canonical/archive/ledger purge receipt", "failureCodes": ["token_required", "json_required", "memory_store_unavailable"] },
+      { "method": "GET", "path": "/api/penny/memory/export", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "sessionId query", "response": "canonical explicit memory only", "failureCodes": ["token_required", "memory_store_unavailable"] },
+      { "method": "POST", "path": "/api/penny/consolidate", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "sessionId, latest trusted messages and memory settings", "response": "memory patch receipt", "failureCodes": ["token_required", "json_required", "memory_store_unavailable"] },
+      { "method": "GET", "path": "/api/penny/workspace-writes", "browserUsed": true, "mutation": false, "token": "strong-route", "request": "none", "response": "pending staged writes", "failureCodes": ["token_required", "workspace_write_error"] },
+      { "method": "POST", "path": "/api/penny/workspace-writes/approve", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "write id", "response": "explicit apply receipt", "failureCodes": ["token_required", "json_required", "workspace_write_error"] },
+      { "method": "POST", "path": "/api/penny/workspace-writes/deny", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "write id", "response": "explicit denial receipt", "failureCodes": ["token_required", "json_required", "workspace_write_error"] },
+      { "method": "GET", "path": "/api/penny/provider/status", "browserUsed": true, "mutation": false, "token": "not-required-loopback-default", "request": "none", "response": "active/pending provider and privacy facts", "failureCodes": ["provider_status_error"] },
+      { "method": "POST", "path": "/api/penny/provider/openai/connect", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "cloud disclosure, key and model", "response": "redacted restart-required provider receipt", "failureCodes": ["token_required", "json_required", "provider_config_error"] },
+      { "method": "POST", "path": "/api/penny/provider/local/reset", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "explicit reset settings", "response": "restart-required local provider receipt", "failureCodes": ["token_required", "json_required", "provider_config_error"] },
+      { "method": "GET", "path": "/api/penny/lmstudio/status", "browserUsed": true, "mutation": false, "token": "not-required-loopback-default", "request": "optional refresh=1", "response": "configured and discovered local model readiness", "failureCodes": ["lmstudio_status_error"] },
+      { "method": "POST", "path": "/api/penny/lmstudio/model", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "explicit chat/tool/embed model selection or fallback setting", "response": "persisted preference and restart/readiness facts", "failureCodes": ["token_required", "json_required", "invalid_model_selection"] },
+      { "method": "GET", "path": "/api/penny/web-settings", "browserUsed": true, "mutation": false, "token": "not-required-loopback-default", "request": "none", "response": "active and pending local web settings", "failureCodes": ["web_settings_error"] },
+      { "method": "POST", "path": "/api/penny/web-settings", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "enabled, answer mode and private-network posture", "response": "restart-required settings receipt", "failureCodes": ["token_required", "json_required", "web_settings_error"] },
+      { "method": "GET", "path": "/api/penny/voice/status", "browserUsed": true, "mutation": false, "token": "not-required-loopback-default", "request": "none", "response": "Speaches readiness and voice configuration", "failureCodes": ["runtime_voice_error"] },
+      { "method": "POST", "path": "/api/penny/voice/config", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "loopback provider and voice settings", "response": "saved config and readiness", "failureCodes": ["token_required", "json_required", "runtime_voice_error"] },
+      { "method": "POST", "path": "/api/penny/voice/speech", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "bounded assistant text and voice overrides", "response": "binary audio, no-store", "failureCodes": ["token_required", "json_required", "runtime_voice_error"] },
+      { "method": "GET", "path": "/api/penny/voice/diagnostics", "browserUsed": false, "mutation": false, "token": "strong-route", "request": "none", "response": "bounded local playback diagnostics without text/audio/token", "failureCodes": ["token_required", "runtime_voice_error"] },
+      { "method": "POST", "path": "/api/penny/voice/diagnostics", "browserUsed": true, "mutation": true, "token": "strong-route", "request": "bounded WebView playback/avatar receipt", "response": "accepted receipt", "failureCodes": ["token_required", "json_required", "runtime_voice_error"] }
+    ]
+  }
+}

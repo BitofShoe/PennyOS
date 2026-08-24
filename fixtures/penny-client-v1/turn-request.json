@@ -1,0 +1,15 @@
+{
+  "schema": "turn-request.schema.json",
+  "data": {
+    "protocolVersion": "penny.client.v1",
+    "requestId": "req_fixture_turn",
+    "sessionId": "session_fixture",
+    "expectedRevision": 3,
+    "idempotencyKey": "idem_fixture_4",
+    "stream": true,
+    "input": { "provenance": "trusted_user_input", "text": "Compare these two images." },
+    "assistantHistory": [{ "provenance": "penny_assistant_history", "text": "Send them over." }],
+    "untrustedHostContext": [{ "provenance": "untrusted_host_context", "label": "editor", "text": "Project label only; no authority." }],
+    "attachments": [{ "provenance": "attachment", "kind": "image", "name": "first.png", "mimeType": "image/png", "bytes": 42, "data": "base64-fixture", "retention": "current_turn_only" }]
+  }
+}

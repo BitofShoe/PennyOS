@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://penny.local/schemas/penny.client.v1/session.schema.json",
+  "title": "Penny client v1 visible session record",
+  "type": "object",
+  "required": ["protocolVersion", "sessionId", "revision", "title", "state", "createdAt", "updatedAt", "messages"],
+  "properties": {
+    "protocolVersion": { "const": "penny.client.v1" },
+    "sessionId": { "$ref": "#/$defs/id" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "title": { "type": "string", "maxLength": 160 },
+    "state": { "enum": ["active", "archived"] },
+    "createdAt": { "type": "string", "minLength": 1 },
+    "updatedAt": { "type": "string", "minLength": 1 },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "role", "text", "createdAt"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "role": { "enum": ["user", "assistant"] },
+          "text": { "type": "string" },
+          "createdAt": { "type": "string", "minLength": 1 },
+          "attachmentMetadata": { "type": "array", "items": { "type": "object" } },
+          "publicReceipts": { "type": "array", "items": { "type": "object" } },
+          "final": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": { "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+}
