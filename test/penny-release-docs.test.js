@@ -52,3 +52,15 @@ test('protocol, visual language, copy, release, security, and uninstall docs shi
   assert.match(help, /id="uninstall"/);
   assert.match(help, /Both preserve local transcripts, memory, config, and logs/i);
 });
+
+test('supported-platform contract keeps proven and external release gates distinct', () => {
+  const platforms = read('docs/penny-supported-platforms.md');
+  assert.match(platforms, /Windows 11 x64/i);
+  assert.match(platforms, /Windows PowerShell 5\.1/i);
+  assert.match(platforms, /PowerShell 7\+/i);
+  assert.match(platforms, /cmd\.exe/i);
+  assert.match(platforms, /Windows Terminal 1\.20\+/i);
+  assert.match(platforms, /actual Windows Terminal screenshot/i);
+  assert.match(platforms, /uninstall-current-then-install-prior/i);
+  assert.match(platforms, /Never overlay an older installer/i);
+});

@@ -195,6 +195,7 @@ $screenshotPath = Join-Path $ProofDir "penny-tauri-clean-windows-proof-$stamp.pn
 
 $installerPath = (Resolve-Path $Installer).Path
 $normalPathDevTools = Get-DevToolPresence
+$normalPowerShellCore = (Get-Command pwsh.exe -ErrorAction Stop).Source
 $preExistingStatus = Test-PennyStatus -ProbePort $Port
 $shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\PennyOS.lnk"
 $userPathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -226,6 +227,7 @@ $proof = [ordered]@{
   pathRegistration = $null
   shortcut = $null
   launch = $null
+  integrations = $null
   screenshot = $null
   installData = $null
   appData = $null
@@ -325,6 +327,8 @@ try {
   $cmdExitCode = $LASTEXITCODE
   $powershellOutput = @(& powershell.exe -NoLogo -NoProfile -Command "Set-Location ([IO.Path]::GetTempPath()); `$command = Get-Command penny -ErrorAction Stop; & `$command.Source --version; Write-Output ('SOURCE=' + `$command.Source)" 2>&1 | ForEach-Object { [string]$_ })
   $powershellExitCode = $LASTEXITCODE
+  $powerShellCoreOutput = @(& $normalPowerShellCore -NoLogo -NoProfile -Command "Set-Location ([IO.Path]::GetTempPath()); `$command = Get-Command penny -ErrorAction Stop; & `$command.Source --version; Write-Output ('SOURCE=' + `$command.Source)" 2>&1 | ForEach-Object { [string]$_ })
+  $powerShellCoreExitCode = $LASTEXITCODE
   $proof.pathRegistration = [ordered]@{
     scope = 'current-user'
     before = $userPathBefore
@@ -333,9 +337,11 @@ try {
     unrelatedEntriesPreserved = (Test-PathSequenceEqual $beforeEntries $afterWithoutPenny)
     cmd = [ordered]@{ exitCode = $cmdExitCode; output = $cmdOutput; outsideRepo = $outsideDirectory }
     powershell = [ordered]@{ exitCode = $powershellExitCode; output = $powershellOutput; outsideRepo = $outsideDirectory }
+    powerShellCore = [ordered]@{ executable = $normalPowerShellCore; exitCode = $powerShellCoreExitCode; output = $powerShellCoreOutput; outsideRepo = $outsideDirectory }
   }
   if ($cmdExitCode -ne 0 -or ($cmdOutput -join "`n") -notmatch 'penny 0\.1\.4') { throw "Fresh cmd prompt could not resolve and run penny from outside the repo." }
   if ($powershellExitCode -ne 0 -or ($powershellOutput -join "`n") -notmatch 'penny 0\.1\.4') { throw "Fresh PowerShell could not resolve and run penny from outside the repo." }
+  if ($powerShellCoreExitCode -ne 0 -or ($powerShellCoreOutput -join "`n") -notmatch 'penny 0\.1\.4') { throw "Fresh PowerShell Core could not resolve and run penny from outside the repo." }
 
   $shortcutInfo = Get-ShortcutInfo -Path $shortcutPath
   $proof.shortcut = $shortcutInfo
@@ -389,6 +395,34 @@ try {
     log = $serverLog
   }
   if (-not $ready) { throw "Installed PennyOS did not become ready on port $Port." }
+
+  $integrationResponse = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/penny/integrations" -UseBasicParsing -TimeoutSec 15
+  $integrationStatus = ([string]$integrationResponse.Content) | ConvertFrom-Json
+  $adapterMap = [ordered]@{}
+  foreach ($adapter in @($integrationStatus.adapters)) { $adapterMap[[string]$adapter.id] = [bool]$adapter.enabled }
+  $proof.integrations = [ordered]@{
+    statusCode = [int]$integrationResponse.StatusCode
+    schema = [string]$integrationStatus.schema
+    cliAvailable = [bool]$integrationStatus.cli.available
+    cliVersion = [string]$integrationStatus.cli.version
+    cliOnPath = [bool]$integrationStatus.cli.onPath
+    pathScope = [string]$integrationStatus.cli.pathScope
+    bind = [string]$integrationStatus.runtime.bind
+    adapters = $adapterMap
+    setupSecretsIncluded = [bool]$integrationStatus.setup.secretsIncluded
+    retention = $integrationStatus.retention
+    pathPlan = [ordered]@{
+      action = [string]$integrationStatus.pathPlan.action
+      operation = [string]$integrationStatus.pathPlan.diff.operation
+      preservesUnrelatedEntries = [bool]$integrationStatus.pathPlan.diff.preservesUnrelatedEntries
+      preservesMemoryAndAppData = [bool]$integrationStatus.pathPlan.diff.preservesMemoryAndAppData
+      confirmationTokenRedacted = $true
+    }
+  }
+  if ($proof.integrations.statusCode -ne 200 -or $proof.integrations.schema -ne 'penny.integrations.v1') { throw 'Installed integrations route returned an invalid response.' }
+  if (-not $proof.integrations.cliAvailable -or $proof.integrations.cliVersion -ne '0.1.4' -or -not $proof.integrations.cliOnPath) { throw 'Installed Settings did not discover the bundled CLI and PATH registration.' }
+  if (-not $proof.integrations.adapters['native-cli'] -or -not $proof.integrations.adapters['acp'] -or -not $proof.integrations.adapters['mcp']) { throw 'Installed Settings did not expose the expected adapter availability.' }
+  if ($proof.integrations.setupSecretsIncluded -or -not $proof.integrations.pathPlan.confirmationTokenRedacted) { throw 'Installed integrations receipt exposed setup secrets.' }
 
   Start-Sleep -Seconds 2
   if (-not $NoScreenshot) {

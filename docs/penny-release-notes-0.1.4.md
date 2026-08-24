@@ -25,6 +25,6 @@ Status: candidate release notes; final publication requires the remaining signed
 
 ## Upgrade, rollback, and retention
 
-The installer replaces binaries while preserving per-user app data. Shared runtime version conflicts fail closed instead of killing a mismatched runtime. Repair reinstalls package files; PATH registration remains a separate current-user action. If an upgrade fails, reinstall the previous signed installer, then launch `penny status`; preserved memory/config/transcripts remain in app data. Uninstall preserves that data by default, and full purge is a separate documented action.
+The installer replaces binaries while preserving per-user app data. Shared runtime version conflicts fail closed instead of killing a mismatched runtime. Repair reinstalls package files; PATH registration remains a separate current-user action. If an upgrade fails, stop the matching runtime, uninstall the current package while retaining data, install the previous trusted package, then launch `penny status`. Do not overlay an older installer on a newer package because it cannot remove newer-only files. Memory/config/transcripts remain in app data by default, and full purge is a separate documented action.
 
 Known pre-publication gates are recorded in `docs/release-checklist.md`; a candidate build must not be called final merely because source tests or an unsigned local installer pass.
