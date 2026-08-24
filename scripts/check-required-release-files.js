@@ -79,6 +79,8 @@ const REQUIRED = [
   'src-cli/src/path_registration.rs',
   'src-cli/src/render.rs',
   'src-cli/src/runtime.rs',
+  'docs/penny-cli-feature-parity.md',
+  'test/penny-cli-feature-parity.test.js',
   'test/penny-native-cli.test.js',
   'test/penny-shared-session-client.test.js',
   'scripts/check-penny-runtime-contract-receipts.js',
