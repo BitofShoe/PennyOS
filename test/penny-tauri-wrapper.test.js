@@ -379,6 +379,23 @@ test('Windows upgrade proof uses distinct packages and preserves session and mem
   assert.match(script, /Remove-Item -LiteralPath \$installFull -Recurse -Force/);
 });
 
+test('Windows signing pipeline is certificate-gated and signs the sidecar before Tauri bundles', () => {
+  const script = readText('scripts/penny-windows-sign-release.ps1');
+
+  assert.match(script, /PENNY_WINDOWS_CERT_THUMBPRINT/);
+  assert.match(script, /PENNY_WINDOWS_TIMESTAMP_URL/);
+  assert.match(script, /codeSigningEku/);
+  assert.match(script, /Signing requires a clean source worktree/);
+  assert.ok(script.indexOf("scripts/penny-cli-build.js") < script.indexOf("'sign', '/fd', 'SHA256'"));
+  assert.ok(script.indexOf("'sign', '/fd', 'SHA256'") < script.indexOf("scripts/penny-tauri-cli.js", 0));
+  assert.match(script, /certificateThumbprint = \$certificate\.thumbprint/);
+  assert.match(script, /digestAlgorithm = 'sha256'/);
+  assert.match(script, /timestampUrl = \$TimestampUrl/);
+  assert.match(script, /signtool.*verify|Invoke-Checked \$signTool @\('verify'/i);
+  assert.match(script, /penny-node-x86_64-pc-windows-msvc\.exe/);
+  assert.match(script, /modelLifecycleCommandsIssued = 0/);
+});
+
 test('NSIS hooks provide visible reversible per-user PATH choice and stop only the verified runtime on uninstall', () => {
   const hook = readText('src-tauri/windows/hooks.nsh');
   assert.match(hook, /Page custom PennyPathPageCreate PennyPathPageLeave/);

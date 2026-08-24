@@ -117,6 +117,7 @@ const REQUIRED = [
   'scripts/qa-penny-phase10-performance.js',
   'scripts/qa-penny-phase10-lifecycle.js',
   'scripts/qa-penny-phase10-provenance.ps1',
+  'scripts/penny-windows-sign-release.ps1',
   'test/penny-cli-feature-parity.test.js',
   'test/penny-native-cli.test.js',
   'test/penny-shared-session-client.test.js',

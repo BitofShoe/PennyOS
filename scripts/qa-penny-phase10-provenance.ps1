@@ -72,6 +72,7 @@ $artifacts = @(
   Get-Artifact 'src-tauri\target\release\bundle\msi\PennyOS_0.1.4_x64_en-US.msi'
   Get-Artifact 'src-tauri\target\release\pennyos.exe'
   Get-Artifact 'src-tauri\binaries\penny-x86_64-pc-windows-msvc.exe'
+  Get-Artifact 'src-tauri\binaries\penny-node-x86_64-pc-windows-msvc.exe'
   Get-Artifact 'docs\penny-sbom.cdx.json'
   Get-Artifact 'docs\penny-third-party-license-review.json'
 )
