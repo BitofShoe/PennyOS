@@ -106,4 +106,3 @@ catch (error) {
   process.stderr.write(`Penny MCP QA failed: ${String(error?.message || error)}\n`);
   process.exitCode = 1;
 }
-

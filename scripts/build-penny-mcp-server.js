@@ -20,6 +20,8 @@ async function main() {
     sourcemap: false,
     legalComments: 'none',
   });
+  const generated = fs.readFileSync(outfile, 'utf8').replace(/[ \t]+$/gm, '');
+  fs.writeFileSync(outfile, generated, 'utf8');
   const bytes = fs.statSync(outfile).size;
   process.stdout.write(`${JSON.stringify({ schema: 'penny.mcp.bundle.v1', ok: true, entry: path.relative(ROOT, entry), outfile: path.relative(ROOT, outfile), bytes })}\n`);
 }
