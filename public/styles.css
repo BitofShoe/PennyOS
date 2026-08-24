@@ -2039,6 +2039,13 @@ select.input-lite option {
   color: color-mix(in srgb, #fb7185 82%, white);
 }
 
+.attachment-hint {
+  margin: 0 24px 8px;
+  color: color-mix(in srgb, var(--muted-soft) 88%, white);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
 .composer-wrap.is-dragging-files .composer-frame {
   border-radius: 16px;
   outline: 2px dashed color-mix(in srgb, var(--primary) 72%, white);

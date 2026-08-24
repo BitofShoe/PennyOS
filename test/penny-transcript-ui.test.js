@@ -92,6 +92,17 @@ test('buildTranscriptMessageViewModels preserves ordering and loading rows', asy
   assert.equal(rows[1].streaming, true);
 });
 
+test('buildTranscriptMessageViewModels preserves a current-turn multi-image gallery without replaying legacy image fields', async () => {
+  const { buildTranscriptMessageViewModels } = await helpersPromise;
+  const rows = buildTranscriptMessageViewModels([{
+    role: 'user',
+    content: 'Compare these.',
+    images: ['data:image/png;base64,first', 'data:image/jpeg;base64,second'],
+  }]);
+
+  assert.deepEqual(rows[0].images, ['data:image/png;base64,first', 'data:image/jpeg;base64,second']);
+});
+
 test('buildTranscriptMessageViewModels appends a synthetic loading row when no draft exists', async () => {
   const { buildTranscriptMessageViewModels } = await helpersPromise;
   const rows = buildTranscriptMessageViewModels([{ role: 'user', content: 'hi' }], { loading: true });

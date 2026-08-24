@@ -130,6 +130,7 @@
             </div>
 
             <div id="composerNotice" class="composer-notice" hidden></div>
+            <p id="attachmentHint" class="attachment-hint">Drop up to 4 images or one small text file. The folder button bundles up to 12 selected text/code files for this turn only; pasted paths are not uploads.</p>
 
             <div id="composerDropZone" class="composer-wrap">
               <div class="composer-frame">
@@ -139,11 +140,11 @@
 
               <div class="composer-tools">
                 <input type="file" id="imageInput" accept="image/*" multiple hidden />
-                <button id="imageBtn" class="image-btn" type="button" title="Send up to 4 images">&#128247;</button>
+                <button id="imageBtn" class="image-btn" type="button" title="Attach up to 4 images">&#128247;</button>
                 <input type="file" id="fileInput" accept=".txt,.md,.json,.js,.mjs,.cjs,.ts,.tsx,.jsx,.css,.html,.svg,.yml,.yaml,.log,.ps1,.sh,.example,text/*,application/json,application/javascript" hidden />
-                <button id="fileBtn" class="file-btn" type="button" title="Attach text or code file">&#128206;</button>
+                <button id="fileBtn" class="file-btn" type="button" title="Attach one text/code file">&#128206;</button>
                 <input type="file" id="folderInput" accept=".txt,.md,.json,.js,.mjs,.cjs,.ts,.tsx,.jsx,.css,.html,.svg,.yml,.yaml,.log,.ps1,.sh,.example,text/*,application/json,application/javascript" webkitdirectory directory multiple hidden />
-                <button id="folderBtn" class="folder-btn" type="button" title="Attach selected text/code folder">&#128193;</button>
+                <button id="folderBtn" class="folder-btn" type="button" title="Attach a selected text/code folder">&#128193;</button>
 
                 <div class="emoji-anchor">
                   <button id="emojiBtn" class="emoji-btn" type="button" title="Emoji">&#9786;</button>
