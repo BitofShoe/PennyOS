@@ -346,6 +346,10 @@ test('Windows clean proof script installs launches screenshots and uninstalls th
   assert.match(script, /APPDATA/);
   assert.match(script, /LOCALAPPDATA/);
   assert.match(script, /uninstall\.exe/);
+  assert.match(script, /penny-mcp-server\.bundle\.cjs/);
+  assert.match(script, /mcp-config cursor read-only/);
+  assert.match(script, /sourcePathExposed/);
+  assert.match(script, /mcpBundleRemoved/);
   assert.match(script, /remainingProcesses/);
   assert.match(script, /Get-NormalizedPathEntries/);
   assert.match(script, /where penny && penny --version/);

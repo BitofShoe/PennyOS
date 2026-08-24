@@ -272,9 +272,37 @@ try {
     exitCode = $installProcess.ExitCode
     installDirExists = (Test-Path $InstallDir)
     fileCount = if (Test-Path $InstallDir) { @(Get-ChildItem -LiteralPath $InstallDir -Recurse -File).Count } else { 0 }
-    keyFiles = Get-SelectedFiles -Root $InstallDir -Pattern "pennyos\.exe$|penny\.exe$|penny-node\.exe$|penny-runtime\\server\.js$|uninstall\.exe$"
+    keyFiles = Get-SelectedFiles -Root $InstallDir -Pattern "pennyos\.exe$|penny\.exe$|penny-node\.exe$|penny-runtime\\server\.js$|penny-mcp-server\.bundle\.cjs$|uninstall\.exe$"
+    mcp = $null
   }
   if ($installProcess.ExitCode -ne 0) { throw "Installer exited with code $($installProcess.ExitCode)." }
+  $installedPenny = Join-Path $InstallDir "penny.exe"
+  $installedMcpBundle = Join-Path $InstallDir "penny-runtime\scripts\penny-mcp-server.bundle.cjs"
+  if (-not (Test-Path -LiteralPath $installedMcpBundle -PathType Leaf)) {
+    throw "Installed MCP bundle was missing: $installedMcpBundle"
+  }
+  $mcpConfigLines = @(& $installedPenny mcp-config cursor read-only 2>&1)
+  $mcpConfigExitCode = $LASTEXITCODE
+  $mcpConfigText = [string]::Join([Environment]::NewLine, $mcpConfigLines)
+  if ($mcpConfigExitCode -ne 0) { throw "Installed penny mcp-config exited with code $mcpConfigExitCode`: $mcpConfigText" }
+  $mcpConfig = $mcpConfigText | ConvertFrom-Json
+  $mcpDefinition = if ($mcpConfig.mcpServers) { $mcpConfig.mcpServers.pennyos } else { $mcpConfig }
+  $configuredCommand = [IO.Path]::GetFullPath([string]$mcpDefinition.command)
+  if ($configuredCommand -cne [IO.Path]::GetFullPath($installedPenny)) {
+    throw "Installed MCP configuration did not point to the installed penny.exe."
+  }
+  if (@($mcpDefinition.args).Count -ne 2 -or $mcpDefinition.args[0] -cne 'mcp' -or $mcpDefinition.args[1] -cne 'read-only') {
+    throw "Installed MCP configuration did not select the read-only native entrypoint."
+  }
+  $proof.install.mcp = [ordered]@{
+    bundle = $installedMcpBundle
+    bundleSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $installedMcpBundle).Hash.ToLowerInvariant()
+    configExitCode = $mcpConfigExitCode
+    configuredCommand = $configuredCommand
+    configuredArgs = @($mcpDefinition.args)
+    sourcePathExposed = ($mcpConfigText -match 'penny-mcp-server|\.js')
+  }
+  if ($proof.install.mcp.sourcePathExposed) { throw "Installed MCP configuration exposed an adapter source path." }
 
   $userPathAfterInstall = [Environment]::GetEnvironmentVariable('Path', 'User')
   $beforeEntries = @(Get-NormalizedPathEntries $userPathBefore)
@@ -417,12 +445,14 @@ try {
     uninstaller = $uninstallPath
     exitCode = $uninstallExitCode
     installDirExists = (Test-Path $InstallDir)
+    mcpBundleRemoved = -not (Test-Path -LiteralPath $installedMcpBundle)
     shortcutExists = (Test-Path $shortcutPath)
     remainingProcesses = $remainingProcesses
   }
   if (-not $KeepInstalled) {
     if ($uninstallExitCode -ne 0) { throw "Uninstaller exited with code $uninstallExitCode." }
     if (Test-Path $InstallDir) { throw "Install directory still exists after uninstall: $InstallDir" }
+    if (-not $proof.uninstall.mcpBundleRemoved) { throw "Uninstall left the Penny MCP bundle behind." }
     if (Test-Path $shortcutPath) { throw "Start Menu shortcut still exists after uninstall: $shortcutPath" }
     if ($remainingProcesses.Count -gt 0) { throw "Penny processes remained after uninstall." }
     $userPathAfterUninstall = [Environment]::GetEnvironmentVariable('Path', 'User')
