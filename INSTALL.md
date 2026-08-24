@@ -95,6 +95,8 @@ The Windows package installs `penny.exe` beside the bundled runtime. Use `penny`
 
 The ACP adapter speaks stable wire protocol v1, starts or attaches to the same loopback runtime as the desktop, and revokes its least-privilege runtime credential when stdio closes. It advertises no filesystem, terminal, or delegated MCP authority. Workspace writes remain staged and trigger an ACP allow-once/reject-once permission request. See [the ACP compatibility contract](docs/penny-acp-compatibility.md) for the exact supported methods and claim boundary.
 
+For MCP clients, run `penny mcp-config claude`, `penny mcp-config cursor`, or `penny mcp-config json` and place the generated entry in that host's local configuration. The generated command uses the canonical installed `penny.exe` path. `penny mcp` defaults to read-only; mutation tools require an explicit `memory`, `sessions`, or `workspace` profile in host configuration and additional per-call confirmation. Do not configure a development checkout or invoke the bundled JavaScript adapter directly. See [the MCP compatibility contract](docs/penny-mcp-compatibility.md).
+
 `npm run doctor` is the same local environment check as `npm run preflight`. It reports Node/npm posture, local endpoint reachability, selected models, lane availability, compatible-model substitution, semantic-memory degradation, web-reading state, and LAN/token posture. Those states are separate; the deprecated `fallbackActive` field is only a compatibility projection.
 
 For llama.cpp or another already-running OpenAI-compatible endpoint, set the endpoint and backend in `.env`:

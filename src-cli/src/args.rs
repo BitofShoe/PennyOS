@@ -21,6 +21,8 @@ pub enum Command {
     Model { action: String, values: Vec<String> },
     Provider { action: String, values: Vec<String> },
     Acp,
+    Mcp { profile: String },
+    McpConfig { host: String, profile: String },
     Runtime { action: String, force: bool },
     Path { action: String },
     Completion { shell: String },
@@ -124,6 +126,26 @@ where
             if positional.len() > 1 { return Err("penny acp does not accept positional arguments".to_string()); }
             Command::Acp
         }
+        Some("mcp") => {
+            if positional.len() > 2 { return Err("penny mcp accepts at most one profile".to_string()); }
+            let profile = positional.get(1).cloned().unwrap_or_else(|| "read-only".to_string());
+            if !matches!(profile.as_str(), "read-only" | "memory" | "sessions" | "workspace") {
+                return Err("penny mcp profile must be read-only, memory, sessions, or workspace".to_string());
+            }
+            Command::Mcp { profile }
+        }
+        Some("mcp-config") => {
+            if positional.len() > 3 { return Err("penny mcp-config accepts a host and optional profile".to_string()); }
+            let host = positional.get(1).cloned().unwrap_or_else(|| "json".to_string());
+            let profile = positional.get(2).cloned().unwrap_or_else(|| "read-only".to_string());
+            if !matches!(host.as_str(), "json" | "claude" | "cursor") {
+                return Err("penny mcp-config host must be json, claude, or cursor".to_string());
+            }
+            if !matches!(profile.as_str(), "read-only" | "memory" | "sessions" | "workspace") {
+                return Err("penny mcp-config profile must be read-only, memory, sessions, or workspace".to_string());
+            }
+            Command::McpConfig { host, profile }
+        }
         Some("runtime") => Command::Runtime {
             action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
             force,
@@ -196,5 +218,14 @@ mod tests {
     fn acp_is_a_dedicated_stdio_transport_command() {
         assert_eq!(parsed(&["acp"]).command, Command::Acp);
         assert!(parse(["acp", "extra"].into_iter().map(OsString::from)).is_err());
+    }
+
+    #[test]
+    fn mcp_defaults_read_only_and_profiles_are_explicit() {
+        assert_eq!(parsed(&["mcp"]).command, Command::Mcp { profile: "read-only".into() });
+        assert_eq!(parsed(&["mcp", "memory"]).command, Command::Mcp { profile: "memory".into() });
+        assert_eq!(parsed(&["mcp-config", "cursor", "workspace"]).command, Command::McpConfig { host: "cursor".into(), profile: "workspace".into() });
+        assert!(parse(["mcp", "mutable"].into_iter().map(OsString::from)).is_err());
+        assert!(parse(["mcp-config", "unknown"].into_iter().map(OsString::from)).is_err());
     }
 }

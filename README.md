@@ -127,6 +127,8 @@ The Tauri package path in `src-tauri/` now stages a portable Node sidecar plus a
 
 The installed native client also exposes `penny acp`, a stable ACP v1 stdio adapter over the same Penny runtime. Agent clients should launch the installed executable with the `acp` argument; the adapter does not grant filesystem or terminal authority and keeps workspace writes behind explicit per-action permission. The exact support matrix is in [docs/penny-acp-compatibility.md](docs/penny-acp-compatibility.md).
 
+For Model Context Protocol hosts, `penny mcp` serves a read-only stdio profile. Use `penny mcp-config claude`, `penny mcp-config cursor`, or `penny mcp-config json` so configuration is generated from the installed executable path. Memory, session, and workspace mutation tools exist only in separately configured profiles and still require explicit host confirmation plus a one-operation credential. See [docs/penny-mcp-compatibility.md](docs/penny-mcp-compatibility.md).
+
 Uninstall removes the app binaries and shortcuts, not your user memory/config/log state. To wipe packaged desktop data too, delete the `com.bitofshoe.pennyos` folders under your Windows roaming/local app-data locations after uninstall.
 
 If you switch the same checkout between WSL and Windows npm installs, Tauri's platform-native CLI package can flip to the last OS that ran `npm install`. Repair the shared checkout with:

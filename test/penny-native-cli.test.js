@@ -310,6 +310,32 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.deepEqual(acpClients[0].scopes, ['chat', 'workspace-request']);
     assert.ok(acpClients[0].revokedAt, 'native ACP base credential must be revoked after stdio closes');
 
+    const mcpConfig = await run(executable, ['mcp-config', 'claude', 'read-only'], { env });
+    assert.equal(mcpConfig.code, 0, mcpConfig.stderr || mcpConfig.stdout);
+    const mcpConfigResult = JSON.parse(mcpConfig.stdout.trim());
+    assert.equal(path.resolve(mcpConfigResult.mcpServers.pennyos.command), path.resolve(executable));
+    assert.deepEqual(mcpConfigResult.mcpServers.pennyos.args, ['mcp', 'read-only']);
+    assert.doesNotMatch(mcpConfig.stdout, /penny-mcp-server|\.js/i, 'host setup must launch the current native executable, not adapter source');
+
+    const mcpInput = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'native-cli-fixture', version: '1.0.0' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized', params: {} },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    ].map((message) => JSON.stringify(message)).join('\n') + '\n';
+    const mcpHandshake = await run(executable, ['mcp'], { env, input: mcpInput });
+    assert.equal(mcpHandshake.code, 0, mcpHandshake.stderr || mcpHandshake.stdout);
+    const mcpMessages = mcpHandshake.stdout.trim().split(/\r?\n/).map(JSON.parse);
+    const mcpInitialize = mcpMessages.find((message) => message.id === 1);
+    const mcpTools = mcpMessages.find((message) => message.id === 2);
+    assert.equal(mcpInitialize.result.serverInfo.name, 'pennyos');
+    assert.deepEqual(mcpTools.result.tools.map((tool) => tool.name).sort(), ['penny_memory_export', 'penny_memory_inspect', 'penny_status']);
+    assert.ok(mcpTools.result.tools.every((tool) => tool.annotations.readOnlyHint === true));
+    const credentialsAfterMcp = JSON.parse(fs.readFileSync(clientCredentialsPath, 'utf8'));
+    const mcpClients = Object.values(credentialsAfterMcp.clients).filter((client) => client.id.startsWith('penny-mcp_'));
+    assert.equal(mcpClients.length, 1);
+    assert.deepEqual(mcpClients[0].scopes, ['status', 'memory-read']);
+    assert.ok(mcpClients[0].revokedAt, 'native MCP base credential must be revoked after stdio closes');
+
     const listedWrites = await run(executable, ['writes', 'list', '--json'], { env });
     assert.equal(listedWrites.code, 0, listedWrites.stderr || listedWrites.stdout);
     assert.equal(JSON.parse(listedWrites.stdout.trim()).pending[0].id, 'native-cli-explicit-approval');
