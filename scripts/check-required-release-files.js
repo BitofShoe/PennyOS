@@ -51,6 +51,7 @@ const REQUIRED = [
   'docs/penny-client-protocol-v1.md',
   'docs/penny-runtime-host-v1.md',
   'scripts/penny-runtime-host.js',
+  'scripts/penny-tauri-upgrade-proof.ps1',
   'scripts/penny-cli-build.js',
   'scripts/qa-penny-runtime-coexistence.ps1',
   'scripts/qa-penny-client-protocol-v1.js',

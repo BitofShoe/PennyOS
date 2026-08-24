@@ -353,6 +353,26 @@ test('Windows clean proof script installs launches screenshots and uninstalls th
   assert.match(script, /penny-tauri-clean-windows-proof/);
 });
 
+test('Windows upgrade proof uses distinct packages and preserves session and memory canaries', () => {
+  const script = readText('scripts/penny-tauri-upgrade-proof.ps1');
+
+  assert.match(script, /OldInstaller/);
+  assert.match(script, /NewInstaller/);
+  assert.match(script, /byte-identical; this would not prove an upgrade/);
+  assert.match(script, /UPGRADE_SESSION_CANARY_4e91/);
+  assert.match(script, /UPGRADE_MEMORY_CANARY_7c2a/);
+  assert.match(script, /Invoke-PennyProcess \$pennyExe @\('sessions', 'list'/);
+  assert.match(script, /Invoke-PennyProcess \$pennyExe @\('runtime', 'stop', '--force'/);
+  assert.match(script, /WaitForExit\(60000\)/);
+  assert.match(script, /stale old penny\.exe hash remains/);
+  assert.match(script, /Upgraded penny\.exe does not match the newly staged package binary/);
+  assert.match(script, /Session store bytes changed across package upgrade/);
+  assert.match(script, /Memory store bytes changed across package upgrade/);
+  assert.match(script, /modelLifecycleCommandsIssued = 0/);
+  assert.match(script, /install directory must stay under/);
+  assert.match(script, /Remove-Item -LiteralPath \$installFull -Recurse -Force/);
+});
+
 test('NSIS hooks provide visible reversible per-user PATH choice and stop only the verified runtime on uninstall', () => {
   const hook = readText('src-tauri/windows/hooks.nsh');
   assert.match(hook, /Page custom PennyPathPageCreate PennyPathPageLeave/);

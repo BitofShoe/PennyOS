@@ -205,6 +205,7 @@
     "tauri:doctor:windows": "powershell -ExecutionPolicy Bypass -File .\\start-penny-tauri.ps1 -DoctorOnly",
     "tauri:repair:native": "node scripts/penny-tauri-repair-native-cli.js",
     "tauri:repair:native:shared": "node scripts/penny-tauri-repair-native-cli.js --shared-wsl-windows",
+    "tauri:proof:upgrade": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/penny-tauri-upgrade-proof.ps1",
     "cli:build": "node scripts/penny-cli-build.js",
     "cli:test": "cargo test --manifest-path src-cli/Cargo.toml",
     "check:native-cli": "npm run cli:test && npm run cli:build && node --test test/penny-native-cli.test.js",
