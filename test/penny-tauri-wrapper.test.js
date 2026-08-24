@@ -88,7 +88,7 @@ test('Tauri config loads a local splash screen before the Rust wrapper navigates
   assert.equal(config.app.windows[0].title, 'PennyOS');
   assert.equal(config.bundle.active, true);
   assert.deepEqual(config.bundle.icon, ['icons/icon.png', 'icons/icon.ico']);
-  assert.deepEqual(config.bundle.externalBin || [], ['binaries/penny-node']);
+  assert.deepEqual(config.bundle.externalBin || [], ['binaries/penny-node', 'binaries/penny']);
   assert.deepEqual(config.bundle.resources, {
     'gen/penny-runtime/': 'penny-runtime/',
   });

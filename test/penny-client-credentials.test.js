@@ -9,6 +9,7 @@ const path = require('node:path');
 const { createPennyApiSecurity } = require('../lib/penny-api-security');
 const { createPennyClientCredentialStore } = require('../lib/penny-client-credentials');
 const { ensureRuntime, processAlive, stopRuntime } = require('../lib/penny-runtime-host');
+const { execFileSync } = require('node:child_process');
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-client-credentials-'));
@@ -61,6 +62,25 @@ test('client credentials are hashed at rest, default under-scoped, and revocable
   store.revoke('cli-test');
   assert.equal(store.authenticate(issued.token, { touch: false }).code, 'client_token_revoked');
   assert.throws(() => store.issue({ clientId: 'admin-refused', scopes: ['admin'] }), (error) => error.code === 'admin_scope_refused');
+});
+
+test('local runtime host bootstrap rotates a default native CLI credential without persisting its token', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-client-bootstrap-'));
+  const credentials = path.join(root, 'clients.json');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, PENNY_RUNTIME_STATE_DIR: path.join(root, 'runtime'), PENNY_CONFIG_DIR: root, PENNY_CLIENT_CREDENTIALS_FILE: credentials };
+  const run = () => JSON.parse(execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'penny-runtime-host.js'), 'bootstrap-client', '--json'], { env, encoding: 'utf8' }).trim());
+  const first = run();
+  const second = run();
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.notEqual(first.token, second.token);
+  const raw = fs.readFileSync(credentials, 'utf8');
+  assert.equal(raw.includes(first.token), false);
+  assert.equal(raw.includes(second.token), false);
+  const store = createPennyClientCredentialStore({ fs, path, filePath: credentials });
+  assert.equal(store.authenticate(first.token, { touch: false }).ok, false);
+  assert.equal(store.authenticate(second.token, { touch: false }).ok, true);
 });
 
 test('scope enforcement rejects a settings mutation before its handler', (t) => {

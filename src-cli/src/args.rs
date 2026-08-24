@@ -1,0 +1,141 @@
+use std::ffi::OsString;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputMode {
+    Human,
+    Json,
+    JsonStream,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Chat,
+    Ask { prompt: String },
+    Status,
+    Doctor,
+    Sessions { action: String, values: Vec<String> },
+    Runtime { action: String, force: bool },
+    Completion { shell: String },
+    Version,
+    Help,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cli {
+    pub command: Command,
+    pub output: OutputMode,
+    pub no_color: bool,
+    pub no_art: bool,
+    pub timeout_ms: u64,
+    pub session: Option<String>,
+    pub new_session: bool,
+    pub idempotency_key: Option<String>,
+    pub force: bool,
+}
+
+fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
+    *index += 1;
+    args.get(*index)
+        .cloned()
+        .ok_or_else(|| format!("{flag} requires a value"))
+}
+
+pub fn parse<I>(input: I) -> Result<Cli, String>
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let args: Vec<String> = input
+        .into_iter()
+        .map(|value| value.to_string_lossy().to_string())
+        .collect();
+    let mut output = OutputMode::Human;
+    let mut no_color = std::env::var_os("NO_COLOR").is_some();
+    let mut no_art = false;
+    let mut timeout_ms = 1_800_000u64;
+    let mut session = None;
+    let mut new_session = false;
+    let mut idempotency_key = None;
+    let mut positional = Vec::new();
+    let mut force = false;
+    let mut index = 0;
+    while index < args.len() {
+        let item = &args[index];
+        match item.as_str() {
+            "--json" => output = OutputMode::Json,
+            "--json-stream" => output = OutputMode::JsonStream,
+            "--no-color" => no_color = true,
+            "--no-art" => no_art = true,
+            "--new-session" => new_session = true,
+            "--force" => force = true,
+            "--timeout-ms" => {
+                let raw = value(&args, &mut index, item)?;
+                timeout_ms = raw.parse().map_err(|_| "--timeout-ms must be an integer".to_string())?;
+            }
+            "--session" => session = Some(value(&args, &mut index, item)?),
+            "--idempotency-key" => idempotency_key = Some(value(&args, &mut index, item)?),
+            "--version" | "-V" => positional.push("version".to_string()),
+            "--help" | "-h" => positional.push("help".to_string()),
+            _ if item.starts_with('-') => return Err(format!("unknown option: {item}")),
+            _ => positional.push(item.clone()),
+        }
+        index += 1;
+    }
+
+    let command = match positional.first().map(String::as_str) {
+        None | Some("chat") => Command::Chat,
+        Some("ask") => {
+            let prompt = positional[1..].join(" ").trim().to_string();
+            if prompt.is_empty() { return Err("penny ask requires a prompt".to_string()); }
+            Command::Ask { prompt }
+        }
+        Some("status") => Command::Status,
+        Some("doctor") => Command::Doctor,
+        Some("sessions") => Command::Sessions {
+            action: positional.get(1).cloned().unwrap_or_else(|| "list".to_string()),
+            values: positional.get(2..).unwrap_or(&[]).to_vec(),
+        },
+        Some("runtime") => Command::Runtime {
+            action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
+            force,
+        },
+        Some("completion") => Command::Completion {
+            shell: positional.get(1).cloned().unwrap_or_else(|| "powershell".to_string()),
+        },
+        Some("version") => Command::Version,
+        Some("help") => Command::Help,
+        Some(other) => return Err(format!("unknown command: {other}")),
+    };
+    if new_session && session.is_some() {
+        return Err("--new-session and --session cannot be used together".to_string());
+    }
+    Ok(Cli { command, output, no_color, no_art, timeout_ms, session, new_session, idempotency_key, force })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(values: &[&str]) -> Cli {
+        parse(values.iter().map(OsString::from)).unwrap()
+    }
+
+    #[test]
+    fn ask_and_machine_flags_are_order_independent() {
+        let cli = parsed(&["--json", "ask", "hello", "Penny", "--session", "abc"]);
+        assert_eq!(cli.output, OutputMode::Json);
+        assert_eq!(cli.session.as_deref(), Some("abc"));
+        assert_eq!(cli.command, Command::Ask { prompt: "hello Penny".into() });
+    }
+
+    #[test]
+    fn runtime_force_is_explicit() {
+        let cli = parsed(&["runtime", "stop", "--force"]);
+        assert_eq!(cli.command, Command::Runtime { action: "stop".into(), force: true });
+    }
+
+    #[test]
+    fn session_selection_is_unambiguous() {
+        let error = parse(["--session", "one", "--new-session"].into_iter().map(OsString::from)).unwrap_err();
+        assert!(error.contains("cannot"));
+    }
+}

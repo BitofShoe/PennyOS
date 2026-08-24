@@ -35,7 +35,8 @@
       "gen/penny-runtime/": "penny-runtime/"
     },
     "externalBin": [
-      "binaries/penny-node"
+      "binaries/penny-node",
+      "binaries/penny"
     ],
     "windows": {
       "nsis": {

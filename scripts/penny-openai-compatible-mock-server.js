@@ -30,6 +30,7 @@ async function main(argv = process.argv.slice(2)) {
   const host = argValue(argv, 'host', '127.0.0.1');
   const port = Number(argValue(argv, 'port', '18081'));
   const modelId = argValue(argv, 'model-id', 'penny-sidecar-toy-model');
+  const delayMs = Math.max(0, Number(argValue(argv, 'delay-ms', '0')) || 0);
   const stats = {
     models_requests: 0,
     chat_requests: 0,
@@ -54,6 +55,14 @@ async function main(argv = process.argv.slice(2)) {
       });
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/v1/embeddings') {
+      sendJson(res, 200, {
+        object: 'list',
+        model: modelId,
+        data: [{ object: 'embedding', index: 0, embedding: [0.1, 0.2, 0.3, 0.4] }],
+      });
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
       const raw = await readBody(req);
       let body = {};
@@ -65,6 +74,31 @@ async function main(argv = process.argv.slice(2)) {
       stats.chat_requests += 1;
       stats.last_chat_model = body.model || modelId;
       stats.last_chat_prompt_sample = String(body.messages?.[0]?.content || '').slice(0, 120);
+      if (body.stream === true) {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache',
+          connection: 'close',
+        });
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (res.destroyed || res.writableEnded) return;
+        for (const content of ['Penny native CLI ', 'streaming route ok.']) {
+          res.write(`data: ${JSON.stringify({
+            id: 'chatcmpl-penny-sidecar-mock',
+            object: 'chat.completion.chunk',
+            model: body.model || modelId,
+            choices: [{ index: 0, finish_reason: null, delta: { content } }],
+          })}\n\n`);
+        }
+        res.write(`data: ${JSON.stringify({
+          id: 'chatcmpl-penny-sidecar-mock',
+          object: 'chat.completion.chunk',
+          model: body.model || modelId,
+          choices: [{ index: 0, finish_reason: 'stop', delta: {} }],
+        })}\n\n`);
+        res.end('data: [DONE]\n\n');
+        return;
+      }
       sendJson(res, 200, {
         id: 'chatcmpl-penny-sidecar-mock',
         object: 'chat.completion',

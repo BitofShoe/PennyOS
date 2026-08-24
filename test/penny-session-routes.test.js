@@ -35,6 +35,7 @@ test('session CRUD, export, and transcript deletion boundaries are protocol meta
   assert.equal(created.body.protocolVersion, 'penny.client.v1');
   const listed = await request('GET', '/api/penny/sessions');
   assert.equal(listed.body.sessions[0].id, 'cross-client');
+  assert.deepEqual(listed.body.retention, { maxSessions: 100, maxMessagesPerSession: 200, journalSnapshots: 3 });
   const patched = await request('PATCH', '/api/penny/sessions/cross-client', { title: 'CLI resumed this', expectedRevision: 1 });
   assert.equal(patched.body.session.revision, 2);
   const missingRevision = await request('PATCH', '/api/penny/sessions/cross-client', { title: 'unsafe mutation' });
@@ -48,6 +49,7 @@ test('session CRUD, export, and transcript deletion boundaries are protocol meta
   assert.equal(unarchived.body.session.archivedAt, '');
   const exported = await request('GET', '/api/penny/sessions/cross-client/export');
   assert.equal(exported.body.export.memoryIncluded, false);
+  assert.equal(exported.body.export.retention.maxMessagesPerSession, 200);
   const purged = await request('POST', '/api/penny/sessions/cross-client/purge', { expectedRevision: 4 });
   assert.equal(purged.body.session.messages.length, 0);
   assert.equal(purged.body.boundaries.canonicalMemoryDeleted, false);
