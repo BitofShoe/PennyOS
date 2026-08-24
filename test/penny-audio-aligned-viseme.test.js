@@ -21,14 +21,18 @@ function buildDom() {
 
 function buildWindow() {
   const frames = [];
+  const intervals = [];
   let time = 0;
   return {
     frames,
+    intervals,
     windowRef: {
       performance: { now: () => time },
       matchMedia: () => ({ matches: false }),
       requestAnimationFrame(callback) { frames.push(callback); return frames.length; },
       cancelAnimationFrame() {},
+      setInterval(callback) { intervals.push(callback); return intervals.length; },
+      clearInterval() {},
       location: { search: '?pennyAudioAlignedVisemes=1' },
     },
     setTime(next) { time = next; },
@@ -114,6 +118,30 @@ test('M5.5 controller selects poses from audio.currentTime, rejects stale rAF ge
   assert.ok(baseCalls.some(([kind, value]) => kind === 'pose' && value === 'rest'));
   controller.destroy();
   assert.ok(baseCalls.some(([kind]) => kind === 'destroy'));
+});
+
+test('M5.5 controller keeps the audio clock moving when WebView2 starves animation frames', async () => {
+  const api = await apiPromise;
+  const { root } = buildDom();
+  const { windowRef, intervals } = buildWindow();
+  const documentRef = buildDocument();
+  const baseController = { setMouthPose(pose) { return pose; }, setVoicePlayback() { return 'rest'; }, destroy() {} };
+  const controller = api.createAudioAlignedVisemeController(root, { windowRef, documentRef, audioAlignedVisemePack: manifest(), baseController });
+  const audio = { currentTime: 0.03 };
+  const timeline = {
+    version: 'penny-native-viseme-timeline.v1', generationId: 7, durationMs: 240, clock: 'audio.currentTime',
+    voicedRegions: [{ startMs: 20, endMs: 200 }],
+    cues: [{ startMs: 20, endMs: 100, pose: 'closed' }, { startMs: 100, endMs: 200, pose: 'round' }],
+  };
+  controller.setVoicePlayback({ type: 'start', generationId: 7, audio });
+  controller.setVoicePlayback({ type: 'native-timeline-ready', generationId: 7, timeline, audio });
+  assert.equal(controller.getDiagnostics().mediaClockFallbackActive, true);
+  assert.equal(controller.getDiagnostics().pose, 'closed');
+  audio.currentTime = 0.13;
+  intervals[0]();
+  assert.equal(controller.getDiagnostics().pose, 'round');
+  controller.setVoicePlayback({ type: 'ended', generationId: 7 });
+  assert.equal(controller.getDiagnostics().mediaClockFallbackActive, false);
 });
 
 test('M5.5 controller delegates energy to the existing base fallback when native timing fails', async () => {

@@ -1,6 +1,8 @@
 import {
   buildNativeVisemeCueSequence,
   buildAudioAlignedNativeVisemeTimeline,
+  buildDurationNativeVisemeTimeline,
+  estimateNativeVisemeDurationMs,
   rebindNativeVisemeTimelineGeneration,
 } from './penny-viseme-timeline.mjs';
 
@@ -68,6 +70,10 @@ function describeSetupNote(status = {}, { speaking = false, statusMessage = '' }
   return `Speaches is not bundled with PennyOS. Start it locally, set this URL/model/voice, then refresh.`;
 }
 
+const SILENT_PLAYBACK_PRIME_DATA_URL = 'data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
+const PLAYBACK_START_TIMEOUT_MS = 6000;
+const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 1500;
+
 export function createRuntimeVoiceController({
   els = {},
   apiFetch = globalThis.fetch,
@@ -77,7 +83,10 @@ export function createRuntimeVoiceController({
   requestFrame = globalThis.requestAnimationFrame?.bind(globalThis) || ((callback) => globalThis.setTimeout?.(() => callback(Date.now()), 16)),
   cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) || ((id) => globalThis.clearTimeout?.(id)),
   onPlaybackEvent = null,
-  audioAlignedVisemesEnabled = false,
+  // Native audio-aligned visemes are a normal desktop capability. Callers
+  // may still pass false for an explicit feature-gated/legacy path, but a
+  // bare controller must not silently disable the entire mouth timeline.
+  audioAlignedVisemesEnabled = true,
   documentRef = globalThis.document,
   logger = console,
 } = {}) {
@@ -95,6 +104,7 @@ export function createRuntimeVoiceController({
   let activeGeneration = 0;
   let generationActive = false;
   let nativePreparing = false;
+  let playbackUnlocked = false;
   let activeNativeTimeline = null;
   let lastNativeTimeline = null;
   let lastNativeTimelineUrl = '';
@@ -132,6 +142,26 @@ export function createRuntimeVoiceController({
     let analyser = null;
     try {
       context = new AudioContextCtor();
+      // Do not create a MediaElementAudioSourceNode until the context is
+      // actually running. Creating one reroutes the element through Web
+      // Audio; a suspended WebView2 context can otherwise mute otherwise
+      // healthy HTMLAudio playback.
+      const resumeResult = context.resume?.();
+      if (resumeResult && typeof resumeResult.then === 'function') {
+        let timeoutId = 0;
+        await Promise.race([
+          resumeResult,
+          new Promise((_, reject) => {
+            timeoutId = globalThis.setTimeout?.(
+              () => reject(new Error('web-audio-context-resume-timed-out')),
+              AUDIO_CONTEXT_RESUME_TIMEOUT_MS,
+            );
+          }),
+        ]).finally(() => {
+          if (timeoutId) globalThis.clearTimeout?.(timeoutId);
+        });
+      }
+      if (context.state && context.state !== 'running') throw new Error(`web-audio-context-${context.state}`);
       source = context.createMediaElementSource(audio);
       analyser = context.createAnalyser();
       analyser.fftSize = 512;
@@ -140,7 +170,6 @@ export function createRuntimeVoiceController({
       analyser.connect(context.destination);
       const meter = { audio, context, source, analyser, frameId: 0, samples: new Uint8Array(analyser.fftSize) };
       activeMeter = meter;
-      await context.resume?.();
       const sample = () => {
         if (activeMeter !== meter || activeAudio !== audio || activeGeneration !== generationId) return;
         analyser.getByteTimeDomainData(meter.samples);
@@ -156,14 +185,19 @@ export function createRuntimeVoiceController({
       publishPlayback('start', { energy: 0, generationId, analyser: true }, { audio });
       meter.frameId = requestFrame(sample);
       return true;
-    } catch {
+    } catch (error) {
       if (activeMeter?.audio === audio) activeMeter = null;
       try {
         source?.disconnect?.();
         analyser?.disconnect?.();
-        source?.connect?.(context?.destination);
+        if (context?.state === 'running') source?.connect?.(context.destination);
       } catch {}
-      publishPlayback('unavailable', { energy: 0, generationId, reason: 'web-audio-attach-failed' }, { audio });
+      try { await context?.close?.(); } catch {}
+      publishPlayback('unavailable', {
+        energy: 0,
+        generationId,
+        reason: error?.message || 'web-audio-attach-failed',
+      }, { audio });
       return false;
     }
   }
@@ -182,6 +216,68 @@ export function createRuntimeVoiceController({
     generationActive = false;
     activeNativeTimeline = null;
     nativePreparing = false;
+  }
+
+  async function waitForPlaybackStart(audio, timeoutMs = PLAYBACK_START_TIMEOUT_MS) {
+    if (!audio || typeof audio.play !== 'function') throw new Error('Browser audio playback is not available.');
+    const playResult = audio.play();
+    if (!playResult || typeof playResult.then !== 'function') return;
+    let timeoutId = 0;
+    try {
+      await Promise.race([
+        playResult,
+        new Promise((_, reject) => {
+          timeoutId = globalThis.setTimeout?.(() => reject(new Error('Audio playback start timed out. Click Test voice once, then retry the reply.')), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timeoutId) globalThis.clearTimeout?.(timeoutId);
+    }
+  }
+
+  async function playAudio(audio) {
+    try {
+      await waitForPlaybackStart(audio);
+    } catch (firstError) {
+      // A muted media element is permitted by browser autoplay policy. If the
+      // user gesture did not reach this controller, start muted and unmute
+      // immediately so a completed reply does not remain stuck forever.
+      try {
+        audio.muted = true;
+        await waitForPlaybackStart(audio, Math.min(PLAYBACK_START_TIMEOUT_MS, 2500));
+        audio.muted = false;
+        playbackUnlocked = true;
+        publishPlayback('playback-muted-fallback', { reason: firstError?.message || 'autoplay-blocked' }, { audio });
+      } catch {
+        audio.muted = false;
+        throw firstError;
+      }
+    }
+  }
+
+  async function primePlayback() {
+    if (playbackUnlocked) return true;
+    if (typeof AudioCtor !== 'function') {
+      publishPlayback('playback-prime-error', { reason: 'browser-audio-unavailable' });
+      return false;
+    }
+    let primer = null;
+    try {
+      primer = new AudioCtor(SILENT_PLAYBACK_PRIME_DATA_URL);
+      primer.muted = true;
+      primer.volume = 0;
+      primer.preload = 'auto';
+      await waitForPlaybackStart(primer, 1500);
+      playbackUnlocked = true;
+      try { primer.pause?.(); primer.currentTime = 0; } catch {}
+      publishPlayback('playback-primed', { reason: 'user-gesture' });
+      return true;
+    } catch (error) {
+      playbackUnlocked = false;
+      publishPlayback('playback-prime-error', { reason: error?.message || 'audio-prime-failed' });
+      try { primer?.pause?.(); } catch {}
+      return false;
+    }
   }
 
   async function decodeNativeTimeline(blob, phrase, generationId) {
@@ -208,6 +304,21 @@ export function createRuntimeVoiceController({
     } finally {
       try { await context.close?.(); } catch {}
     }
+  }
+
+  function durationForNativeFallback(audio, phrase, generationId) {
+    const audioDurationMs = Number(audio?.duration) * 1000;
+    if (Number.isFinite(audioDurationMs) && audioDurationMs > 0) {
+      return {
+        durationMs: audioDurationMs,
+        durationEstimated: false,
+      };
+    }
+    const sequence = buildNativeVisemeCueSequence(phrase, { generationId });
+    return {
+      durationMs: estimateNativeVisemeDurationMs(sequence),
+      durationEstimated: true,
+    };
   }
 
   function populateVoiceOptions(voices = []) {
@@ -342,23 +453,55 @@ export function createRuntimeVoiceController({
   async function prepareNativeTimeline({ blob = null, phrase = '', generationId, audio, url = '', cachedTimeline = null } = {}) {
     if (!audioAlignedVisemesEnabled) return false;
     nativePreparing = true;
+    let fallbackReason = '';
     try {
-      const timeline = cachedTimeline
+      let timeline = cachedTimeline
         ? rebindNativeVisemeTimelineGeneration(cachedTimeline, generationId)
         : await decodeNativeTimeline(blob, phrase, generationId);
-      if (!timeline || !generationActive || activeGeneration !== generationId || activeAudio !== audio) throw new Error('native-generation-invalidated');
+      if (!timeline) throw new Error('native-decode-or-timeline-failed');
+      if (!generationActive || activeGeneration !== generationId || activeAudio !== audio) throw new Error('native-generation-invalidated');
       activeNativeTimeline = timeline;
       if (!cachedTimeline) {
         lastNativeTimeline = timeline;
         lastNativeTimelineUrl = url;
       }
-      publishPlayback('native-timeline-ready', { generationId, timeline }, { audio });
+      publishPlayback('native-timeline-ready', { generationId, timeline, alignment: 'audio-envelope' }, { audio });
       return true;
     } catch (error) {
-      if (generationActive && activeGeneration === generationId && activeAudio === audio) {
-        publishPlayback('native-fallback', { generationId, reason: error?.message === 'native-generation-invalidated' ? 'generation-invalidated' : 'native-decode-or-timeline-failed' }, { audio });
+      if (error?.message === 'native-generation-invalidated' || !generationActive || activeGeneration !== generationId || activeAudio !== audio) {
+        if (generationActive && activeGeneration === generationId && activeAudio === audio) {
+          publishPlayback('native-fallback', { generationId, reason: 'generation-invalidated' }, { audio });
+        }
+        return false;
       }
-      return false;
+      try {
+        const sequence = buildNativeVisemeCueSequence(phrase, { generationId });
+        const { durationMs, durationEstimated } = durationForNativeFallback(audio, phrase, generationId);
+        const timeline = buildDurationNativeVisemeTimeline(sequence, {
+          generationId,
+          durationMs,
+          durationEstimated,
+        });
+        if (!timeline) throw new Error('native-duration-fallback-unavailable');
+        if (!generationActive || activeGeneration !== generationId || activeAudio !== audio) throw new Error('native-generation-invalidated');
+        fallbackReason = error?.message || 'native-decode-or-timeline-failed';
+        activeNativeTimeline = timeline;
+        if (!cachedTimeline) {
+          lastNativeTimeline = timeline;
+          lastNativeTimelineUrl = url;
+        }
+        publishPlayback('native-timeline-ready', { generationId, timeline, alignment: 'duration-timed-fallback', fallbackReason }, { audio });
+        return true;
+      } catch (fallbackError) {
+        if (generationActive && activeGeneration === generationId && activeAudio === audio) {
+          publishPlayback('native-fallback', {
+            generationId,
+            reason: fallbackError?.message === 'native-generation-invalidated' ? 'generation-invalidated' : 'native-duration-fallback-failed',
+            sourceError: error?.message || 'native-decode-or-timeline-failed',
+          }, { audio });
+        }
+        return false;
+      }
     } finally {
       nativePreparing = false;
     }
@@ -426,17 +569,22 @@ export function createRuntimeVoiceController({
         throw new Error(detail || `Voice request failed: ${res.status}`);
       }
       const blob = await res.blob();
-      if (!generationActive || activeGeneration !== generationId) return { ok: false, skipped: true };
+      if (!generationActive || activeGeneration !== generationId) {
+        publishPlayback('speak-skipped', { generationId, reason: 'generation-invalidated' });
+        return { ok: false, skipped: true };
+      }
       if (typeof URLApi?.createObjectURL !== 'function') {
         throw new Error('Browser object URL support is not available.');
       }
       const url = URLApi.createObjectURL(blob);
       lastAudioUrl = url;
       const audio = attachAudio(url, generationId);
-      await audio.play();
+      await playAudio(audio);
       publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
       await Promise.allSettled([
-        startMeter(audio, generationId),
+        audioAlignedVisemesEnabled
+          ? Promise.resolve(publishPlayback('meter-skipped', { generationId, reason: 'native-viseme-timeline' }, { audio }))
+          : startMeter(audio, generationId),
         prepareNativeTimeline({ blob, phrase, generationId, audio, url }),
       ]);
       speaking = false;
@@ -444,6 +592,10 @@ export function createRuntimeVoiceController({
       updateControls();
       return { ok: true };
     } catch (error) {
+      publishPlayback('request-error', {
+        generationId,
+        reason: error?.message || 'Voice request failed',
+      });
       stop();
       speaking = false;
       statusMessage = error?.message || 'Voice failed';
@@ -464,10 +616,12 @@ export function createRuntimeVoiceController({
     try {
       const replayUrl = lastAudioUrl;
       const audio = attachAudio(replayUrl, generationId);
-      await audio.play();
+      await playAudio(audio);
       publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
       await Promise.allSettled([
-        startMeter(audio, generationId),
+        audioAlignedVisemesEnabled
+          ? Promise.resolve(publishPlayback('meter-skipped', { generationId, reason: 'native-viseme-timeline' }, { audio }))
+          : startMeter(audio, generationId),
         prepareNativeTimeline({ generationId, audio, url: replayUrl, cachedTimeline: lastNativeTimelineUrl === replayUrl ? lastNativeTimeline : null }),
       ]);
       statusMessage = 'Replaying voice';
@@ -512,7 +666,10 @@ export function createRuntimeVoiceController({
     getStatus: () => ({ ...status }),
     getPlaybackDiagnostics: () => ({
       active: !!activeAudio,
+      speaking,
+      generationActive,
       meterActive: !!activeMeter,
+      playbackUnlocked,
       generationId: activeGeneration,
       nativeEnabled: audioAlignedVisemesEnabled,
       nativePreparing,
@@ -523,10 +680,41 @@ export function createRuntimeVoiceController({
         cueCount: activeNativeTimeline.cues?.length || 0,
         voicedRegionCount: activeNativeTimeline.voicedRegions?.length || 0,
         clock: activeNativeTimeline.clock,
+        cueSource: activeNativeTimeline.cueSource,
+        durationEstimated: activeNativeTimeline.diagnostics?.durationEstimated === true,
+        envelopeEstimated: activeNativeTimeline.diagnostics?.envelopeEstimated === true,
       } : null,
       phrasePersisted: false,
       events: [...playbackEvents],
     }),
+    getLayeredMotionPlaybackBridge() {
+      if (!generationActive && !activeAudio) return null;
+      const generationId = activeGeneration;
+      const start = {
+        type: 'start',
+        generationId,
+        energy: 0,
+        analyser: false,
+        audio: activeAudio || undefined,
+      };
+      if (!activeAudio) return { start, timelineReady: null };
+      if (activeNativeTimeline) {
+        return {
+          start: { ...start, audio: activeAudio },
+          timelineReady: {
+            type: 'native-timeline-ready',
+            generationId,
+            timeline: activeNativeTimeline,
+            audio: activeAudio,
+            alignment: activeNativeTimeline.cueSource === 'native-duration-timed-fallback'
+              ? 'duration-timed-fallback'
+              : 'audio-envelope',
+          },
+        };
+      }
+      return { start: { ...start, audio: activeAudio }, timelineReady: null };
+    },
     isEnabled: () => enabled,
+    primePlayback,
   };
 }

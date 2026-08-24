@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   RuntimeVoiceError,
   createRuntimeVoiceApi,
+  normalizeRuntimeVoiceConfig,
 } = require('../lib/penny-runtime-voice');
 const {
   createPennyRouteHandlers,
@@ -140,6 +141,12 @@ test('runtime voice config accepts scheme-less loopback Speaches addresses', () 
   });
 
   assert.equal(voice.getConfig().baseUrl, 'http://127.0.0.1:8000');
+});
+
+test('runtime voice config upgrades the legacy hidden 30-second default for local cold starts', () => {
+  assert.equal(normalizeRuntimeVoiceConfig({ timeoutMs: 30000 }).timeoutMs, 90000);
+  assert.equal(normalizeRuntimeVoiceConfig({ timeoutMs: 45000 }).timeoutMs, 45000);
+  assert.equal(normalizeRuntimeVoiceConfig({}).timeoutMs, 90000);
 });
 
 test('runtime voice config rejects non-local or credentialed Speaches addresses', () => {
@@ -367,4 +374,41 @@ test('runtime voice routes expose status and config without the review sidecar g
     voice: 'af_bella',
     speed: 0.9,
   });
+});
+
+test('runtime voice diagnostics retain only the local WebView2 playback receipt', async () => {
+  const responses = [];
+  let requestBody = JSON.stringify({
+    event: { type: 'native-timeline-ready', generationId: 4 },
+    runtime: {
+      active: true,
+      nativeEnabled: true,
+      nativeActive: true,
+      generationId: 4,
+      timeline: { durationMs: 1820, cueCount: 12, voicedRegionCount: 4, clock: 'audio.currentTime', cueSource: 'audio-envelope' },
+      events: [{ type: 'start', generationId: 4, atMs: 1000 }, { type: 'native-timeline-ready', generationId: 4, atMs: 1050 }],
+    },
+    avatar: {
+      compositionMode: 'all-mood-mouth-vocabulary', layeredState: 'running', layeredReady: true, audioAlignedVisemes: true,
+      nativeMouthPose: 'open', nativeMouthSource: 'native', avatarMotionMode: 'full', vesselFit: 'D', viewportWidth: 1280,
+      controller: { nativeActive: true, running: true, pose: 'open', renderedPose: 'open', eventTypes: ['generation-start', 'native-active'] },
+    },
+  });
+  const handlers = createPennyRouteHandlers({
+    sendJson(_res, statusCode, json) { responses.push({ statusCode, json }); },
+    async safeReadBody() { return requestBody; },
+    runtimeVoice: {},
+  });
+
+  assert.equal(await handlers.handleApiRoute({ req: { method: 'POST' }, res: {}, url: new URL('http://localhost/api/penny/voice/diagnostics') }), true);
+  assert.deepEqual(responses[0], { statusCode: 200, json: { ok: true } });
+  requestBody = '';
+  assert.equal(await handlers.handleApiRoute({ req: { method: 'GET' }, res: {}, url: new URL('http://localhost/api/penny/voice/diagnostics') }), true);
+  const receipt = responses[1].json.diagnostics;
+  assert.equal(receipt.schema, 'penny-voice-diagnostics.v1');
+  assert.equal(receipt.runtime.nativeEnabled, true);
+  assert.equal(receipt.runtime.timeline.cueCount, 12);
+  assert.equal(receipt.avatar.nativeMouthSource, 'native');
+  assert.deepEqual(receipt.avatar.controller.eventTypes, ['generation-start', 'native-active']);
+  assert.equal(JSON.stringify(receipt).includes('Penny'), false);
 });

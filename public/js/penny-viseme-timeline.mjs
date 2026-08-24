@@ -8,7 +8,11 @@ export const PENNY_NATIVE_VISEME_CUE_VERSION = 'penny-native-viseme-cues.v1';
 export const PENNY_NATIVE_VISEME_TIMELINE_VERSION = 'penny-native-viseme-timeline.v1';
 export const NATIVE_VISEME_POSES = Object.freeze(['rest', 'closed', 'narrow', 'open', 'round']);
 export const MAX_VISEME_INPUT_CHARS = 900;
+// Text-derived mouth units remain deliberately compact. Envelope alignment can
+// split those units across real voiced islands, though, so it needs a separate
+// larger bound or a long, naturally segmented clip loses its tail.
 export const MAX_VISEME_CUES = 160;
+export const MAX_VISEME_TIMELINE_CUES = 1024;
 export const MIN_AUDIO_ENVELOPE_FRAME_MS = 10;
 export const MAX_AUDIO_ENVELOPE_FRAME_MS = 20;
 export const DEFAULT_AUDIO_ENVELOPE_FRAME_MS = 20;
@@ -223,7 +227,7 @@ export function alignNativeVisemeCuesToEnvelope(sequence, envelope, { generation
     clock: 'audio.currentTime',
     frameMs: clamp(envelope?.frameMs, MIN_AUDIO_ENVELOPE_FRAME_MS, MAX_AUDIO_ENVELOPE_FRAME_MS, DEFAULT_AUDIO_ENVELOPE_FRAME_MS),
     voicedRegions: freezeEntries(regions),
-    cues: freezeEntries(normalizedCues.slice(0, MAX_VISEME_CUES)),
+    cues: freezeEntries(normalizedCues.slice(0, MAX_VISEME_TIMELINE_CUES)),
     diagnostics: Object.freeze({
       cueCount: normalizedCues.length,
       voicedRegionCount: regions.length,
@@ -232,6 +236,68 @@ export function alignNativeVisemeCuesToEnvelope(sequence, envelope, { generation
       phrasePersisted: false,
     }),
   });
+}
+
+/**
+ * Build a bounded text-timed timeline when WebView audio decoding cannot
+ * expose PCM. Playback still owns the clock through audio.currentTime; this
+ * fallback only replaces the unavailable amplitude envelope with the known
+ * audio duration and keeps punctuation as rest gaps.
+ */
+export function buildDurationNativeVisemeTimeline(sequence, {
+  generationId = sequence?.generationId || 0,
+  durationMs = 0,
+  frameMs = DEFAULT_AUDIO_ENVELOPE_FRAME_MS,
+  durationEstimated = false,
+} = {}) {
+  const cues = cueEntries(sequence);
+  const rawDurationMs = finite(durationMs, 0);
+  if (rawDurationMs <= 0 || !cues.length) return null;
+  const boundedDurationMs = Math.max(1, Math.min(MAX_AUDIO_DURATION_MS, Math.round(rawDurationMs)));
+  const totalUnits = cues.reduce((total, cue) => total + Math.max(1, finite(cue.units, 1)), 0);
+  const soundCues = cues.filter((cue) => cue.pose !== 'rest');
+  if (!soundCues.length || !totalUnits) return null;
+
+  const timed = [];
+  let cursorMs = 0;
+  for (const cue of cues) {
+    const nextMs = Math.min(boundedDurationMs, cursorMs + (boundedDurationMs * Math.max(1, finite(cue.units, 1)) / totalUnits));
+    if (cue.pose !== 'rest') addAllocatedCue(timed, cue.pose, cursorMs, nextMs);
+    cursorMs = nextMs;
+  }
+  const normalizedCues = timed
+    .map((cue) => ({ startMs: Math.max(0, Math.min(boundedDurationMs, cue.startMs)), endMs: Math.max(0, Math.min(boundedDurationMs, cue.endMs)), pose: cue.pose }))
+    .filter((cue) => cue.endMs > cue.startMs);
+  if (!normalizedCues.length) return null;
+  return Object.freeze({
+    version: PENNY_NATIVE_VISEME_TIMELINE_VERSION,
+    generationId: bound(generationId),
+    durationMs: boundedDurationMs,
+    cueSource: 'native-duration-timed-fallback',
+    clock: 'audio.currentTime',
+    frameMs: clamp(frameMs, MIN_AUDIO_ENVELOPE_FRAME_MS, MAX_AUDIO_ENVELOPE_FRAME_MS, DEFAULT_AUDIO_ENVELOPE_FRAME_MS),
+    voicedRegions: freezeEntries([{ startMs: 0, endMs: boundedDurationMs }]),
+    cues: freezeEntries(normalizedCues.slice(0, MAX_VISEME_TIMELINE_CUES)),
+    diagnostics: Object.freeze({
+      cueCount: normalizedCues.length,
+      voicedRegionCount: 1,
+      durationEstimated: durationEstimated === true,
+      envelopeEstimated: true,
+      punctuationPauseWeight: cues.filter((cue) => cue.pose === 'rest').reduce((total, cue) => total + cue.units, 0),
+      punctuationSkips: 0,
+      phrasePersisted: false,
+    }),
+  });
+}
+
+export function estimateNativeVisemeDurationMs(sequence, { minimumMs = 700, maximumMs = MAX_AUDIO_DURATION_MS, msPerUnit = 58 } = {}) {
+  const cues = cueEntries(sequence);
+  const totalUnits = cues.reduce((total, cue) => total + Math.max(1, finite(cue.units, 1)), 0);
+  const minimum = Math.max(1, finite(minimumMs, 700));
+  const maximum = Math.max(minimum, Math.min(MAX_AUDIO_DURATION_MS, finite(maximumMs, MAX_AUDIO_DURATION_MS)));
+  const perUnit = Math.max(1, finite(msPerUnit, 58));
+  if (!totalUnits) return 0;
+  return Math.max(minimum, Math.min(maximum, Math.round(totalUnits * perUnit)));
 }
 
 export function buildAudioAlignedNativeVisemeTimeline(sequence, audioBuffer, options = {}) {

@@ -13,7 +13,7 @@
   "timing": {
     "frameMs": 20,
     "maxDurationMs": 120000,
-    "maxCueCount": 160
+    "maxCueCount": 1024
   },
   "scope": {
     "tier": "M5.5",

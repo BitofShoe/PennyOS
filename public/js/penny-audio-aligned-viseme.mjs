@@ -1,4 +1,5 @@
 import {
+  MAX_VISEME_TIMELINE_CUES,
   PENNY_NATIVE_VISEME_TIMELINE_VERSION,
   poseAtNativeVisemeAudioTime,
 } from './penny-viseme-timeline.mjs';
@@ -43,7 +44,7 @@ export function normalizeAudioAlignedVisemePack(value) {
   const frameMs = Number(timing.frameMs);
   const maxDurationMs = Number(timing.maxDurationMs);
   const maxCueCount = Number(timing.maxCueCount);
-  if (!Number.isFinite(frameMs) || frameMs < 10 || frameMs > 20 || !Number.isFinite(maxDurationMs) || maxDurationMs < 1000 || maxDurationMs > 120000 || !Number.isInteger(maxCueCount) || maxCueCount < 1 || maxCueCount > 160) {
+  if (!Number.isFinite(frameMs) || frameMs < 10 || frameMs > 20 || !Number.isFinite(maxDurationMs) || maxDurationMs < 1000 || maxDurationMs > 120000 || !Number.isInteger(maxCueCount) || maxCueCount < 1 || maxCueCount > MAX_VISEME_TIMELINE_CUES) {
     throw new Error('Audio-aligned viseme timing bounds differ');
   }
   if (Object.keys(value).some((key) => !['id', 'schemaVersion', 'defaultEnabled', 'desktopVessel', 'featureParam', 'controller', 'packReferences', 'timing', 'scope', 'explicitlyExcluded'].includes(key))) throw new Error('Unexpected audio-aligned viseme manifest key');
@@ -112,6 +113,7 @@ export function createAudioAlignedVisemeController(root, {
     nativeActive: false,
     running: false,
     rafId: 0,
+    mediaClockTimerId: 0,
     pose: 'rest',
     renderedPose: 'rest',
     events: [],
@@ -134,7 +136,9 @@ export function createAudioAlignedVisemeController(root, {
   };
   const stopLoop = () => {
     if (state.rafId) cancelRaf(windowRef, state.rafId);
+    if (state.mediaClockTimerId) windowRef?.clearInterval?.(state.mediaClockTimerId);
     state.rafId = 0;
+    state.mediaClockTimerId = 0;
     state.running = false;
   };
   const resetBaseMouth = (eventType = 'ended') => {
@@ -154,14 +158,13 @@ export function createAudioAlignedVisemeController(root, {
     setPose('rest', reason);
     if (previousGeneration) report('generation-invalidated', { generationId: previousGeneration, reason });
   };
-  const frame = (generationId) => {
+  const applyAudioClockPose = (generationId) => {
     if (!state.alive || generationId !== state.generationId || !state.nativeActive || !state.activeAudio || !state.timeline) {
-      if (generationId === state.generationId) stopLoop();
-      return;
+      return false;
     }
     if (documentRef?.visibilityState === 'hidden' || reduced(windowRef)) {
       invalidate(documentRef?.visibilityState === 'hidden' ? 'visibility-hidden' : 'reduced-motion');
-      return;
+      return false;
     }
     const audioTimeMs = Number(state.activeAudio.currentTime) * 1000;
     const pose = poseAtNativeVisemeAudioTime(state.timeline, audioTimeMs);
@@ -173,6 +176,13 @@ export function createAudioAlignedVisemeController(root, {
       generationId,
       state: pose === 'rest' ? 'silence-or-uncertain' : 'native-active',
     }, 320);
+    return true;
+  };
+  const frame = (generationId) => {
+    if (!applyAudioClockPose(generationId)) {
+      if (generationId === state.generationId) stopLoop();
+      return;
+    }
     state.rafId = raf(windowRef, () => frame(generationId));
   };
   const startLoop = () => {
@@ -180,7 +190,20 @@ export function createAudioAlignedVisemeController(root, {
     if (!state.alive || !state.nativeActive || !state.activeAudio || !state.timeline || reduced(windowRef) || documentRef?.visibilityState === 'hidden') return;
     state.running = true;
     const generationId = state.generationId;
+    if (!applyAudioClockPose(generationId)) {
+      stopLoop();
+      return;
+    }
     state.rafId = raf(windowRef, () => frame(generationId));
+    // WebView2 can heavily throttle requestAnimationFrame for a window that
+    // remains audible but loses foreground scheduling. Keep rAF as the smooth
+    // path, with a small media-clock timer so a speaking mouth never freezes
+    // at its initial rest pose in that state.
+    if (typeof windowRef?.setInterval === 'function') {
+      state.mediaClockTimerId = windowRef.setInterval(() => {
+        if (!applyAudioClockPose(generationId)) stopLoop();
+      }, 80);
+    }
   };
   const onVisibility = () => {
     if (documentRef?.visibilityState === 'hidden') invalidate('visibility-hidden');
@@ -228,7 +251,14 @@ export function createAudioAlignedVisemeController(root, {
         state.timeline = event.timeline;
         state.nativeActive = true;
         resetBaseMouth('start');
-        report('native-active', { generationId: state.generationId, cueCount: event.timeline.cues?.length || 0, voicedRegionCount: event.timeline.voicedRegions?.length || 0, clock: event.timeline.clock });
+        report('native-active', {
+          generationId: state.generationId,
+          cueCount: event.timeline.cues?.length || 0,
+          voicedRegionCount: event.timeline.voicedRegions?.length || 0,
+          clock: event.timeline.clock,
+          alignment: text(event.alignment) || text(event.timeline.cueSource) || 'audio-envelope',
+          fallbackReason: text(event.fallbackReason),
+        });
         startLoop();
         return state.pose;
       }
@@ -273,13 +303,23 @@ export function createAudioAlignedVisemeController(root, {
         activeAudio: Boolean(state.activeAudio),
         nativeActive: state.nativeActive,
         running: state.running,
+        mediaClockFallbackActive: Boolean(state.mediaClockTimerId),
         pose: state.pose,
         renderedPose: state.renderedPose,
         allMood,
         nodeCount: root.querySelectorAll?.('img').length || 0,
         eventCount: state.events.length,
         landmarkCount: state.landmarks.length,
-        timeline: state.timeline ? { generationId: state.timeline.generationId, durationMs: state.timeline.durationMs, cueCount: state.timeline.cues?.length || 0, voicedRegionCount: state.timeline.voicedRegions?.length || 0, clock: state.timeline.clock } : null,
+        timeline: state.timeline ? {
+          generationId: state.timeline.generationId,
+          durationMs: state.timeline.durationMs,
+          cueCount: state.timeline.cues?.length || 0,
+          voicedRegionCount: state.timeline.voicedRegions?.length || 0,
+          clock: state.timeline.clock,
+          cueSource: state.timeline.cueSource,
+          durationEstimated: state.timeline.diagnostics?.durationEstimated === true,
+          envelopeEstimated: state.timeline.diagnostics?.envelopeEstimated === true,
+        } : null,
         events: [...state.events],
         landmarks: [...state.landmarks],
         phrasePersisted: false,

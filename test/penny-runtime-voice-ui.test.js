@@ -29,6 +29,7 @@ function createAudioHarness() {
       this.url = url;
       this.paused = true;
       this.currentTime = 0;
+      this.duration = 2.4;
       this.events = {};
       this.playCalls = 0;
       this.pauseCalls = 0;
@@ -52,7 +53,7 @@ function createAudioHarness() {
   return { FakeAudio, instances };
 }
 
-function createWebAudioHarness({ energy = 0.2 } = {}) {
+function createWebAudioHarness({ energy = 0.2, resumeError = null } = {}) {
   const contexts = [];
   class FakeAudioContext {
     constructor() {
@@ -91,13 +92,15 @@ function createWebAudioHarness({ energy = 0.2 } = {}) {
       return analyser;
     }
 
-    async resume() {}
+    async resume() {
+      if (resumeError) throw resumeError;
+    }
     async close() { this.closed = true; }
   }
   return { FakeAudioContext, contexts };
 }
 
-function createNativeWebAudioHarness() {
+function createNativeWebAudioHarness({ decode = true } = {}) {
   const contexts = [];
   const values = new Float32Array(400);
   values.fill(0);
@@ -133,6 +136,7 @@ function createNativeWebAudioHarness() {
     async resume() {}
     async close() { this.closed = true; }
     decodeAudioData() {
+      if (!decode) return Promise.reject(new Error('fixture-decode-failed'));
       return Promise.resolve({ sampleRate: 1000, length: values.length, numberOfChannels: 1, duration: values.length / 1000, getChannelData() { return values; } });
     }
   }
@@ -366,6 +370,66 @@ test('runtime voice controller test button path speaks even before reply voice i
   assert.match(els.voiceSetupNote.textContent, /playing|voice/i);
 });
 
+test('runtime voice controller primes browser playback from a user gesture', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const events = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    onPlaybackEvent(event) { events.push(event); },
+  });
+
+  const primed = await controller.primePlayback();
+
+  assert.equal(primed, true);
+  assert.equal(controller.getPlaybackDiagnostics().playbackUnlocked, true);
+  assert.equal(audio.instances.length, 1);
+  assert.equal(audio.instances[0].playCalls, 1);
+  assert.ok(events.some((event) => event.type === 'playback-primed'));
+  assert.equal(audio.instances[0].pauseCalls, 1);
+});
+
+test('runtime voice controller reports a bounded playback-start failure', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audioInstances = [];
+  class HangingAudio {
+    constructor(url) {
+      this.url = url;
+      this.currentTime = 0;
+      this.duration = 2;
+      this.events = {};
+      this.playCalls = 0;
+      this.pauseCalls = 0;
+      audioInstances.push(this);
+    }
+
+    addEventListener(event, listener) { this.events[event] = listener; }
+    play() { this.playCalls += 1; return new Promise(() => {}); }
+    pause() { this.pauseCalls += 1; }
+  }
+  const events = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: HangingAudio,
+    onPlaybackEvent(event) { events.push(event); },
+    URLApi: { createObjectURL() { return 'blob:hanging'; }, revokeObjectURL() {} },
+    apiFetch: async () => ({ ok: true, status: 200, async blob() { return { type: 'audio/wav' }; } }),
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'af_heart' } });
+  controller.setEnabled(true);
+
+  const result = await controller.speak('This playback should time out.');
+
+  assert.equal(result.ok, false);
+  assert.match(result.error.message, /playback start timed out/i);
+  assert.ok(events.some((event) => event.type === 'request-error' && /playback start timed out/i.test(event.reason)));
+  assert.equal(els.voiceStop.disabled, true);
+  assert.equal(audioInstances.length, 1);
+});
+
 test('runtime voice controller stops and replays the last generated audio', async () => {
   const { createRuntimeVoiceController } = await helpersPromise;
   const els = buildEls();
@@ -411,6 +475,7 @@ test('runtime voice controller measures completed Audio playback without changin
     els,
     AudioCtor: audio.FakeAudio,
     AudioContextCtor: webAudio.FakeAudioContext,
+    audioAlignedVisemesEnabled: false,
     requestFrame(callback) { frames.push(callback); return frames.length; },
     cancelFrame() {},
     onPlaybackEvent(event) { playbackEvents.push(event); },
@@ -445,6 +510,38 @@ test('runtime voice controller measures completed Audio playback without changin
   assert.equal(controller.getPlaybackDiagnostics().active, false);
 });
 
+test('runtime voice controller leaves direct audio playback intact when Web Audio cannot resume', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const webAudio = createWebAudioHarness({ resumeError: new Error('web-audio-resume-denied') });
+  const events = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: webAudio.FakeAudioContext,
+    audioAlignedVisemesEnabled: false,
+    onPlaybackEvent(event) { events.push(event); },
+    URLApi: { createObjectURL() { return 'blob:direct-audio'; }, revokeObjectURL() {} },
+    apiFetch: async () => ({
+      ok: true,
+      status: 200,
+      async blob() { return { type: 'audio/wav' }; },
+    }),
+  });
+
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'af_heart' } });
+  controller.setEnabled(true);
+  const result = await controller.speak('Keep the direct audio route.');
+
+  assert.equal(result.ok, true);
+  assert.equal(audio.instances[0].playCalls, 1);
+  assert.equal(webAudio.contexts.length, 1);
+  assert.equal(webAudio.contexts[0].sources.length, 0);
+  assert.equal(webAudio.contexts[0].closed, true);
+  assert.ok(events.some((event) => event.type === 'unavailable' && event.reason === 'web-audio-resume-denied'));
+});
+
 test('runtime voice controller falls back to a static mouth signal when Web Audio is unavailable', async () => {
   const { createRuntimeVoiceController } = await helpersPromise;
   const els = buildEls();
@@ -454,6 +551,7 @@ test('runtime voice controller falls back to a static mouth signal when Web Audi
     els,
     AudioCtor: audio.FakeAudio,
     AudioContextCtor: undefined,
+    audioAlignedVisemesEnabled: false,
     onPlaybackEvent(event) { events.push(event); },
     URLApi: { createObjectURL() { return 'blob:no-meter'; }, revokeObjectURL() {} },
     apiFetch: async () => ({ ok: true, status: 200, async blob() { return { type: 'audio/wav' }; } }),
@@ -477,7 +575,6 @@ test('runtime voice controller prepares immutable native timelines without putti
     els,
     AudioCtor: audio.FakeAudio,
     AudioContextCtor: webAudio.FakeAudioContext,
-    audioAlignedVisemesEnabled: true,
     requestFrame(callback) { frames.push(callback); return frames.length; },
     cancelFrame() {},
     onPlaybackEvent(event) { events.push(event); },
@@ -500,6 +597,8 @@ test('runtime voice controller prepares immutable native timelines without putti
   assert.equal(firstReady.timeline.clock, 'audio.currentTime');
   assert.equal(firstReady.audio, audio.instances[0]);
   assert.equal(controller.getPlaybackDiagnostics().nativeActive, true);
+  assert.equal(webAudio.contexts[0].sources.length, 0);
+  assert.ok(events.some((event) => event.type === 'meter-skipped' && event.reason === 'native-viseme-timeline'));
   assert.equal(JSON.stringify(controller.getPlaybackDiagnostics()).includes('Penny'), false);
   assert.equal(webAudio.contexts.filter((context) => context.closed).length, 1);
   const firstGeneration = firstReady.generationId;
@@ -513,6 +612,128 @@ test('runtime voice controller prepares immutable native timelines without putti
   assert.equal(readyEvents[1].timeline.generationId, readyEvents[1].generationId);
   assert.notEqual(readyEvents[0].audio, readyEvents[1].audio);
   frames.shift()?.();
+});
+
+test('runtime voice controller keeps native mouth timing when audio decoding fails', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const webAudio = createNativeWebAudioHarness({ decode: false });
+  const events = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: webAudio.FakeAudioContext,
+    audioAlignedVisemesEnabled: true,
+    requestFrame() { return 1; },
+    cancelFrame() {},
+    onPlaybackEvent(event) { events.push(event); },
+    URLApi: { createObjectURL() { return 'blob:decode-fallback'; }, revokeObjectURL() {} },
+    apiFetch: async () => ({
+      ok: true,
+      status: 200,
+      async blob() { return { async arrayBuffer() { return new ArrayBuffer(8); } }; },
+    }),
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'qa_fixture' } });
+  controller.setEnabled(true);
+
+  const result = await controller.speak('Penny, keep talking while decoding fails.');
+  const ready = events.find((event) => event.type === 'native-timeline-ready');
+
+  assert.equal(result.ok, true);
+  assert.ok(ready);
+  assert.equal(ready.alignment, 'duration-timed-fallback');
+  assert.equal(ready.fallbackReason, 'fixture-decode-failed');
+  assert.equal(ready.timeline.clock, 'audio.currentTime');
+  assert.equal(ready.timeline.cueSource, 'native-duration-timed-fallback');
+  assert.equal(ready.timeline.durationMs, 2400);
+  assert.equal(controller.getPlaybackDiagnostics().nativeActive, true);
+  assert.equal(controller.getPlaybackDiagnostics().timeline.envelopeEstimated, true);
+});
+
+test('runtime voice controller reports speech request failures instead of silently stopping', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const events = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    onPlaybackEvent(event) { events.push(event); },
+    apiFetch: async () => ({
+      ok: false,
+      status: 502,
+      async json() { return { error: 'Speaches returned no audio' }; },
+    }),
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'qa_fixture' } });
+  controller.setEnabled(true);
+
+  const result = await controller.speak('This request should fail.');
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.message, 'Speaches returned no audio');
+  assert.ok(events.some((event) => event.type === 'request-error' && event.reason === 'Speaches returned no audio'));
+  assert.match(els.voiceStatus.textContent, /Speaches returned no audio/);
+});
+
+test('runtime voice controller exposes a layered-motion bridge for avatar resync', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const webAudio = createNativeWebAudioHarness();
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: webAudio.FakeAudioContext,
+    requestFrame() { return 1; },
+    cancelFrame() {},
+    URLApi: { createObjectURL() { return 'blob:bridge'; }, revokeObjectURL() {} },
+    apiFetch: async () => ({
+      ok: true,
+      status: 200,
+      async blob() { return { async arrayBuffer() { return new ArrayBuffer(8); } }; },
+    }),
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'af_heart' } });
+  controller.setEnabled(true);
+
+  assert.equal(controller.getLayeredMotionPlaybackBridge(), null);
+  await controller.speak('Bridge this playback to a rebuilt avatar controller.');
+  const bridge = controller.getLayeredMotionPlaybackBridge();
+
+  assert.ok(bridge?.start);
+  assert.equal(bridge.start.type, 'start');
+  assert.equal(bridge.start.audio, audio.instances[0]);
+  assert.ok(bridge.timelineReady);
+  assert.equal(bridge.timelineReady.type, 'native-timeline-ready');
+  assert.equal(bridge.timelineReady.timeline.generationId, bridge.start.generationId);
+});
+
+test('runtime voice controller reports when an in-flight speak is invalidated', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const events = [];
+  let releaseFetch;
+  const controller = createRuntimeVoiceController({
+    els,
+    onPlaybackEvent(event) { events.push(event); },
+    URLApi: { createObjectURL() { return 'blob:invalidated'; }, revokeObjectURL() {} },
+    apiFetch: async () => {
+      await new Promise((resolve) => { releaseFetch = resolve; });
+      return { ok: true, status: 200, async blob() { return { type: 'audio/wav' }; } };
+    },
+  });
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'af_heart' } });
+  controller.setEnabled(true);
+
+  const pending = controller.speak('This generation should be invalidated mid-fetch.');
+  controller.stop();
+  releaseFetch();
+  const result = await pending;
+
+  assert.equal(result.ok, false);
+  assert.equal(result.skipped, true);
+  assert.ok(events.some((event) => event.type === 'speak-skipped' && event.reason === 'generation-invalidated'));
 });
 
 test('runtime voice controller saves provider config through the runtime route', async () => {

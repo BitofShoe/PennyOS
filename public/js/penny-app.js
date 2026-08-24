@@ -423,8 +423,65 @@ let activeAudioAlignedVisemePack = null;
 let activePersonalityMotionPack = null;
 const layeredMotionControllers = new Map();
 
+function voiceDiagnosticsSnapshot(event = {}) {
+  const root = els.coreFace?.querySelector?.('.penny-registered-layered') || null;
+  const diagnostics = root?.__pennyLayeredMotionController?.getDiagnostics?.() || {};
+  const playback = runtimeVoice.getPlaybackDiagnostics?.() || {};
+  return {
+    event: {
+      type: String(event.type || ''),
+      generationId: Number.isInteger(event.generationId) ? event.generationId : null,
+    },
+    runtime: {
+      active: playback.active === true,
+      playbackUnlocked: playback.playbackUnlocked === true,
+      nativeEnabled: playback.nativeEnabled === true,
+      nativePreparing: playback.nativePreparing === true,
+      nativeActive: playback.nativeActive === true,
+      generationId: Number.isInteger(playback.generationId) ? playback.generationId : null,
+      timeline: playback.timeline || null,
+      events: Array.isArray(playback.events) ? playback.events.map(({ type, generationId, atMs }) => ({ type, generationId, atMs })) : [],
+    },
+    avatar: {
+      compositionMode: root?.dataset?.compositionMode || '',
+      layeredState: root?.dataset?.layeredState || '',
+      layeredReady: root?.dataset?.layeredReady === '1',
+      audioAlignedVisemes: root?.dataset?.audioAlignedVisemes === '1',
+      nativeMouthPose: root?.dataset?.nativeMouthPose || '',
+      nativeMouthSource: root?.dataset?.nativeMouthSource || '',
+      fallbackReason: root?.dataset?.layeredFallbackReason || '',
+      avatarMotionMode,
+      vesselFit: document.documentElement.dataset.vesselFit || '',
+      viewportWidth: window.innerWidth,
+      reducedMotion: prefersReducedMotion(),
+      controller: {
+        nativeActive: diagnostics.nativeActive === true,
+        running: diagnostics.running === true,
+        mediaClockFallbackActive: diagnostics.mediaClockFallbackActive === true,
+        pose: diagnostics.pose || '',
+        renderedPose: diagnostics.renderedPose || '',
+        eventTypes: Array.isArray(diagnostics.events) ? diagnostics.events.map((item) => item?.type) : [],
+      },
+    },
+  };
+}
+
+function publishVoiceDiagnostics(event = {}) {
+  const type = String(event.type || '');
+  if (!['start', 'native-timeline-ready', 'native-fallback', 'unavailable', 'ended', 'error', 'request-error', 'speak-skipped', 'stop'].includes(type)) return;
+  // This is intentionally local-only and carries no spoken text, audio, URLs,
+  // or provider credentials. It gives support a receipt from the real WebView2
+  // path when DevTools is unavailable in a consumer build.
+  void apiFetch('/api/penny/voice/diagnostics', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(voiceDiagnosticsSnapshot(event)),
+  }).catch(() => {});
+}
+
 function forwardVoicePlaybackToLayeredMotion(event = {}) {
   for (const controller of layeredMotionControllers.values()) controller?.setVoicePlayback?.(event);
+  publishVoiceDiagnostics(event);
 }
 const expressionPackRuntime = createExpressionPackRuntime({
   fetchImpl: (...args) => fetch(...args),
@@ -535,16 +592,20 @@ function applyCompanionArtFallbacks(containers = []) {
 }
 
 function destroyLayeredMotionControllers(containers = []) {
-  let destroyed = false;
   for (const container of containers) {
     const controller = layeredMotionControllers.get(container);
     controller?.destroy?.();
-    destroyed ||= Boolean(controller);
     layeredMotionControllers.delete(container);
     const root = container?.querySelector?.('.penny-registered-layered');
     if (root) delete root.__pennyLayeredMotionController;
   }
-  if (destroyed) runtimeVoice.stop();
+}
+
+function resyncLayeredMotionVoicePlayback() {
+  const bridge = runtimeVoice.getLayeredMotionPlaybackBridge?.();
+  if (!bridge?.start) return;
+  forwardVoicePlaybackToLayeredMotion(bridge.start);
+  if (bridge.timelineReady) forwardVoicePlaybackToLayeredMotion(bridge.timelineReady);
 }
 
 function attachLayeredMotionControllers(containers = []) {
@@ -636,6 +697,7 @@ function attachLayeredMotionControllers(containers = []) {
       root.dataset.layeredFallbackReason = `controller-error:${error?.message || 'unknown'}`;
     }
   }
+  resyncLayeredMotionVoicePlayback();
 }
 
 const ambientChrome = createAmbientChromeRuntime({
@@ -1571,6 +1633,7 @@ async function sendMessage() {
     if (pendingImages.length || pendingFile) setComposerNotice('Add a short prompt so Penny knows what to do with the attachment.', 'warn');
     return;
   }
+  if (state.memory.voiceOn === true && runtimeVoice.isEnabled()) void runtimeVoice.primePlayback();
   const { requestId, signal, replacedRequestId } = chatRequestGuard.start();
   if (replacedRequestId !== null) {
     removeTrailingStreamingAssistantDraft();
@@ -1833,6 +1896,7 @@ els.composer.addEventListener('blur', () => {
 els.nameInput.addEventListener('change', async () => { state.memory.userName = els.nameInput.value.trim(); saveState(); renderMemory(); await syncMemoryToDisk(); });
 els.voiceToggle.addEventListener('change', async () => {
   state.memory.voiceOn = runtimeVoice.setEnabled(els.voiceToggle.checked);
+  if (state.memory.voiceOn === true) void runtimeVoice.primePlayback();
   saveState();
   renderMemory();
   await syncMemoryToDisk();

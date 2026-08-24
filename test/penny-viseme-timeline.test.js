@@ -88,6 +88,46 @@ test('native timeline aligns coarse cues to voiced audio, weights punctuation bo
   assert.equal(JSON.stringify(rebound).includes('Penny'), false);
 });
 
+test('native timeline retains fragmented voiced coverage through a long clip instead of dropping its tail', async () => {
+  const api = await apiPromise;
+  const sampleRate = 1000;
+  const durationMs = 95000;
+  const values = new Float32Array((durationMs / 1000) * sampleRate);
+  // Deliberately separated voice islands model a long naturally articulated
+  // reply. They expand a compact text cue sequence into many timeline spans.
+  for (let start = 0; start < values.length; start += 200) values.fill(0.32, start, Math.min(values.length, start + 45));
+  const sequence = api.buildNativeVisemeCueSequence('Penny provides a deliberately varied vowel and consonant sequence for a long speech test. '.repeat(18), { generationId: 23 });
+  const audio = fakeAudioBuffer({ sampleRate, values });
+  const envelope = api.deriveAudioRmsEnvelope(audio);
+  const timeline = api.buildAudioAlignedNativeVisemeTimeline(sequence, audio, { generationId: 23 });
+
+  assert.ok(timeline.cues.length > api.MAX_VISEME_CUES);
+  assert.ok(timeline.cues.length <= api.MAX_VISEME_TIMELINE_CUES);
+  assert.equal(timeline.cues.at(-1).endMs, envelope.voicedRegions.at(-1).endMs);
+  assert.notEqual(api.poseAtNativeVisemeAudioTime(timeline, 90000), 'rest');
+});
+
+test('duration-timed native fallback keeps the audio clock when PCM decoding is unavailable', async () => {
+  const api = await apiPromise;
+  const sequence = api.buildNativeVisemeCueSequence('Penny, keep talking.', { generationId: 12 });
+  const timeline = api.buildDurationNativeVisemeTimeline(sequence, {
+    generationId: 12,
+    durationMs: 2400,
+    durationEstimated: false,
+  });
+  assert.ok(timeline);
+  assert.equal(timeline.clock, 'audio.currentTime');
+  assert.equal(timeline.cueSource, 'native-duration-timed-fallback');
+  assert.equal(timeline.durationMs, 2400);
+  assert.equal(timeline.diagnostics.durationEstimated, false);
+  assert.equal(timeline.diagnostics.envelopeEstimated, true);
+  assert.ok(timeline.cues.length > 0);
+  assert.equal(api.poseAtNativeVisemeAudioTime(timeline, -1), 'rest');
+  assert.notEqual(api.poseAtNativeVisemeAudioTime(timeline, 1200), 'rest');
+  assert.equal(api.poseAtNativeVisemeAudioTime(timeline, 2400), 'rest');
+  assert.equal(JSON.stringify(timeline).includes('Penny'), false);
+});
+
 test('silent or cue-less audio fails closed instead of producing a native timeline', async () => {
   const api = await apiPromise;
   const silent = api.deriveAudioRmsEnvelope(fakeAudioBuffer({ values: new Array(40).fill(0) }));
