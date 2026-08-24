@@ -398,6 +398,12 @@ fn path_text(path: &Path) -> String {
 fn packaged_env_vars(paths: &PackagedPaths, port: u16) -> Vec<(&'static str, String)> {
     let data = &paths.app_data_dir;
     let config = &paths.config_dir;
+    // Client credentials belong to the shared runtime, not to a desktop-only
+    // config location. The native CLI bootstraps through the runtime host, whose
+    // default credential store is <runtime-state>/config. Keeping the packaged
+    // server on that same path makes desktop-first and CLI-first launches share
+    // one revocable client registry.
+    let runtime_config = paths.runtime_state_dir.join("config");
     vec![
         ("PORT", port.to_string()),
         ("HOST", "127.0.0.1".to_string()),
@@ -418,7 +424,7 @@ fn packaged_env_vars(paths: &PackagedPaths, port: u16) -> Vec<(&'static str, Str
         ),
         (
             "PENNY_CLIENT_CREDENTIALS_FILE",
-            path_text(&config.join("penny-client-credentials.json")),
+            path_text(&runtime_config.join("penny-client-credentials.json")),
         ),
         (
             "PENNY_MEMORY_ARCHIVE_FILE",

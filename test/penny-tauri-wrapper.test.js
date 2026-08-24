@@ -126,6 +126,11 @@ test('Rust Tauri wrapper starts or attaches through the shared runtime host and 
   assert.match(mainRs, /PENNY_MEMORY_FILE/);
   assert.match(mainRs, /PENNY_SESSION_FILE/);
   assert.match(mainRs, /PENNY_CLIENT_CREDENTIALS_FILE/);
+  assert.match(
+    mainRs,
+    /let runtime_config = paths\.runtime_state_dir\.join\("config"\);[\s\S]*PENNY_CLIENT_CREDENTIALS_FILE[\s\S]*runtime_config\.join\("penny-client-credentials\.json"\)/,
+    'packaged desktop and native CLI must share the runtime-owned client credential store',
+  );
   assert.match(mainRs, /PENNY_MEMORY_ARCHIVE_FILE/);
   assert.match(mainRs, /PENNY_MEMORY_EMBEDDINGS_FILE/);
   assert.match(mainRs, /PENNY_MEMORY_LEDGER_FILE/);
