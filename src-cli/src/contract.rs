@@ -30,6 +30,9 @@ impl CliError {
     pub fn approval(message: impl Into<String>) -> Self {
         Self { schema: "penny.cli.error.v1", ok: false, code: "approval_required".into(), message: message.into(), exit_code: EXIT_APPROVAL_REQUIRED, retryable: false }
     }
+    pub fn policy(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self { schema: "penny.cli.error.v1", ok: false, code: code.into(), message: message.into(), exit_code: EXIT_POLICY_REFUSAL, retryable: false }
+    }
 }
 
 pub fn exit_for_public_error(code: &str, retryable: bool) -> i32 {
@@ -52,5 +55,6 @@ mod tests {
         assert_eq!(exit_for_public_error("insufficient_scope", false), 7);
         assert_eq!(exit_for_public_error("transport_interrupted", true), 6);
         assert_eq!(CliError::approval("confirm").exit_code, 4);
+        assert_eq!(CliError::policy("bounded", "refused").exit_code, 7);
     }
 }

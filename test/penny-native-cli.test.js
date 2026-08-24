@@ -317,6 +317,24 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.deepEqual(mcpConfigResult.mcpServers.pennyos.args, ['mcp', 'read-only']);
     assert.doesNotMatch(mcpConfig.stdout, /penny-mcp-server|\.js/i, 'host setup must launch the current native executable, not adapter source');
 
+    const dshConfig = await run(executable, ['mcp-config', 'dsh', 'read-only'], { env });
+    assert.equal(dshConfig.code, 0, dshConfig.stderr || dshConfig.stdout);
+    const dshConfigResult = JSON.parse(dshConfig.stdout.trim());
+    assert.equal(dshConfigResult.length, 1);
+    assert.equal(dshConfigResult[0].insert.length, 1);
+    const dshEntry = dshConfigResult[0].insert[0];
+    assert.equal(dshEntry.name, '@deepseek-ai/dsh-mcp-client');
+    assert.equal(dshEntry.config.transport, 'stdio');
+    assert.equal(dshEntry.config.serverName, 'pennyos');
+    assert.equal(path.resolve(dshEntry.config.command), path.resolve(executable));
+    assert.deepEqual(dshEntry.config.args, ['mcp', 'read-only']);
+    assert.equal(dshEntry.config.failOnStartupError, true);
+    assert.doesNotMatch(dshConfig.stdout, /penny-mcp-server|\.js/i, 'DSH setup must launch the current native executable, not adapter source');
+
+    const refusedDshMutation = await run(executable, ['mcp-config', 'dsh', 'memory'], { env });
+    assert.equal(refusedDshMutation.code, 7);
+    assert.match(refusedDshMutation.stderr, /read-only.*approval flow/i);
+
     const mcpInput = [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'native-cli-fixture', version: '1.0.0' } } },
       { jsonrpc: '2.0', method: 'notifications/initialized', params: {} },

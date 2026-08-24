@@ -168,6 +168,12 @@ fn execute_mcp(profile: &str) -> Result<(), CliError> {
 }
 
 fn execute_mcp_config(host: &str, profile: &str) -> Result<(), CliError> {
+    if host == "dsh" && profile != "read-only" {
+        return Err(CliError::policy(
+            "mcp_dsh_mutation_profile_refused",
+            "DeepSeek Harness integration is read-only because its MCP bridge does not carry Penny's mutation approval flow",
+        ));
+    }
     let executable = env::current_exe()
         .and_then(|path| path.canonicalize())
         .map_err(|error| CliError::runtime("mcp_config_executable_unavailable", error.to_string()))?;
@@ -181,10 +187,31 @@ fn execute_mcp_config(host: &str, profile: &str) -> Result<(), CliError> {
     #[cfg(not(windows))]
     let command = canonical;
     let server = json!({"command":command,"args":["mcp",profile],"env":{}});
-    let output = if host == "cursor" {
-        json!({"name":"pennyos","command":command,"args":["mcp",profile],"env":{}})
-    } else {
-        json!({"mcpServers":{"pennyos":server}})
+    let output = match host {
+        "cursor" => json!({"name":"pennyos","command":command,"args":["mcp",profile],"env":{}}),
+        "dsh" => json!([{
+            "insert":[{
+                "id":"pennyos-mcp",
+                "name":"@deepseek-ai/dsh-mcp-client",
+                "config":{
+                    "transport":"stdio",
+                    "serverName":"pennyos",
+                    "command":command,
+                    "args":["mcp","read-only"],
+                    "env":{},
+                    "cwd":"",
+                    "toolCallTimeoutMs":60000,
+                    "failOnStartupError":true,
+                    "reconnect":{
+                        "enabled":true,
+                        "initialDelayMs":1000,
+                        "maxDelayMs":30000,
+                        "maxAttempts":5
+                    }
+                }
+            }]
+        }]),
+        _ => json!({"mcpServers":{"pennyos":server}}),
     };
     println!("{}", serde_json::to_string_pretty(&output).unwrap());
     Ok(())

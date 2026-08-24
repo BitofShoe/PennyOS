@@ -138,8 +138,8 @@ where
             if positional.len() > 3 { return Err("penny mcp-config accepts a host and optional profile".to_string()); }
             let host = positional.get(1).cloned().unwrap_or_else(|| "json".to_string());
             let profile = positional.get(2).cloned().unwrap_or_else(|| "read-only".to_string());
-            if !matches!(host.as_str(), "json" | "claude" | "cursor") {
-                return Err("penny mcp-config host must be json, claude, or cursor".to_string());
+            if !matches!(host.as_str(), "json" | "claude" | "cursor" | "dsh") {
+                return Err("penny mcp-config host must be json, claude, cursor, or dsh".to_string());
             }
             if !matches!(profile.as_str(), "read-only" | "memory" | "sessions" | "workspace") {
                 return Err("penny mcp-config profile must be read-only, memory, sessions, or workspace".to_string());
@@ -225,6 +225,7 @@ mod tests {
         assert_eq!(parsed(&["mcp"]).command, Command::Mcp { profile: "read-only".into() });
         assert_eq!(parsed(&["mcp", "memory"]).command, Command::Mcp { profile: "memory".into() });
         assert_eq!(parsed(&["mcp-config", "cursor", "workspace"]).command, Command::McpConfig { host: "cursor".into(), profile: "workspace".into() });
+        assert_eq!(parsed(&["mcp-config", "dsh", "read-only"]).command, Command::McpConfig { host: "dsh".into(), profile: "read-only".into() });
         assert!(parse(["mcp", "mutable"].into_iter().map(OsString::from)).is_err());
         assert!(parse(["mcp-config", "unknown"].into_iter().map(OsString::from)).is_err());
     }

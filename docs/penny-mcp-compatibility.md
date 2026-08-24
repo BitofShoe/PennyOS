@@ -16,9 +16,12 @@ Generate host configuration from the executable that is actually installed:
 penny mcp-config json
 penny mcp-config claude
 penny mcp-config cursor
+penny mcp-config dsh
 ```
 
-The emitted `command` is the canonical absolute path of the running `penny` executable. It never points at a development checkout or directly at a JavaScript file. The Cursor form is suitable for `cursor --add-mcp`; the JSON and Claude forms use the conventional `mcpServers` object.
+The emitted `command` is the canonical absolute path of the running `penny` executable. It never points at a development checkout or directly at a JavaScript file. The Cursor form is suitable for `cursor --add-mcp`; the JSON and Claude forms use the conventional `mcpServers` object. The DSH form is a DeepSeek Harness profile patch for its supported `@deepseek-ai/dsh-mcp-client` bridge.
+
+DeepSeek Harness setup is intentionally limited to the read-only profile. Its MCP bridge registers model-callable tools but does not carry Penny's mutation approval flow, so `penny mcp-config dsh memory|sessions|workspace` fails with a policy refusal instead of weakening approval semantics.
 
 Do not copy a developer path into client settings. Regenerate the snippet after moving, upgrading, or reinstalling PennyOS.
 
