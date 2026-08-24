@@ -145,7 +145,7 @@
     "build:sbom": "node scripts/build-penny-sbom.js",
     "qa:phase10:performance": "node scripts/qa-penny-phase10-performance.js",
     "qa:phase10:lifecycle": "node scripts/qa-penny-phase10-lifecycle.js",
-    "qa:phase10:provenance": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/qa-penny-phase10-provenance.ps1",
+    "qa:phase10:provenance": "pwsh.exe -NoProfile -File scripts/qa-penny-phase10-provenance.ps1",
     "eval:p0-fixture-pack": "node scripts/eval-penny-p0-fixture-pack.js --fixture",
     "check:p0-fixture-pack": "node --test test/penny-p0-eval-pack.test.js && npm run eval:p0-fixture-pack -- --out output/p0-eval-pack-release-check.json",
     "check:frontend-privacy": "node scripts/check-frontend-privacy.js",
