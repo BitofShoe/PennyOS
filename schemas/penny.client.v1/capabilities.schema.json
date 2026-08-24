@@ -65,6 +65,8 @@
         "deprecation": { "type": "string" },
         "fidelity": { "type": "string" },
         "defaultProfile": { "type": "string" },
+        "defaultEnabled": { "type": "boolean" },
+        "model": { "type": "string" },
         "image": { "type": "boolean" },
         "textFile": { "type": "boolean" },
         "rawRetention": { "type": "boolean" },

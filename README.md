@@ -129,6 +129,8 @@ The installed native client also exposes `penny acp`, a stable ACP v1 stdio adap
 
 For Model Context Protocol hosts, `penny mcp` serves a read-only stdio profile. Use `penny mcp-config claude`, `penny mcp-config cursor`, or `penny mcp-config json` so configuration is generated from the installed executable path. Memory, session, and workspace mutation tools exist only in separately configured profiles and still require explicit host confirmation plus a one-operation credential. See [docs/penny-mcp-compatibility.md](docs/penny-mcp-compatibility.md).
 
+Text clients that support only OpenAI-style Chat Completions can opt into a loopback-only `penny-agent` facade. It is disabled by default, refuses caller system prompts and tool ownership, and cannot represent Penny approvals, memory review, stream reset, or session lifecycle. See [docs/penny-openai-facade.md](docs/penny-openai-facade.md) for the exact reduced-fidelity contract; use ACP or MCP when the client supports them.
+
 Uninstall removes the app binaries and shortcuts, not your user memory/config/log state. To wipe packaged desktop data too, delete the `com.bitofshoe.pennyos` folders under your Windows roaming/local app-data locations after uninstall.
 
 If you switch the same checkout between WSL and Windows npm installs, Tauri's platform-native CLI package can flip to the last OS that ran `npm install`. Repair the shared checkout with:
@@ -150,6 +152,7 @@ For LAN/phone mode, runtime state, and workspace-write notes, read [INSTALL.md](
 - I bind to `127.0.0.1` by default.
 - LAN sharing requires `PENNY_LAN_SHARE=1`.
 - LAN API access requires `PENNY_API_TOKEN`.
+- The optional OpenAI-style facade requires `PENNY_OPENAI_FACADE=1`, a Penny token, and a loopback socket/Host/Origin; LAN mode never exposes it remotely.
 - Sensitive workspace writes stage pending patches by default.
 - Direct workspace writes require `PENNY_ENABLE_DIRECT_WORKSPACE_WRITES=1`.
 - Web reading is off by default; enable it in Settings -> Web access or set `PENNY_WEB_SEARCH_ENABLED=1` to allow public web reads.

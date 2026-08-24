@@ -97,6 +97,8 @@ The ACP adapter speaks stable wire protocol v1, starts or attaches to the same l
 
 For MCP clients, run `penny mcp-config claude`, `penny mcp-config cursor`, or `penny mcp-config json` and place the generated entry in that host's local configuration. The generated command uses the canonical installed `penny.exe` path. `penny mcp` defaults to read-only; mutation tools require an explicit `memory`, `sessions`, or `workspace` profile in host configuration and additional per-call confirmation. Do not configure a development checkout or invoke the bundled JavaScript adapter directly. See [the MCP compatibility contract](docs/penny-mcp-compatibility.md).
 
+If a local text client genuinely supports only OpenAI Chat Completions, set `PENNY_OPENAI_FACADE=1` and a long random local `PENNY_API_TOKEN`, restart Penny, then configure `http://127.0.0.1:4317/v1` with model `penny-agent`. This route is deliberately reduced fidelity and remains loopback-only even if LAN sharing is enabled. Read [the OpenAI facade contract](docs/penny-openai-facade.md) before using it; ACP or MCP is the preferred path whenever available.
+
 `npm run doctor` is the same local environment check as `npm run preflight`. It reports Node/npm posture, local endpoint reachability, selected models, lane availability, compatible-model substitution, semantic-memory degradation, web-reading state, and LAN/token posture. Those states are separate; the deprecated `fallbackActive` field is only a compatibility projection.
 
 For llama.cpp or another already-running OpenAI-compatible endpoint, set the endpoint and backend in `.env`:

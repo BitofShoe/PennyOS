@@ -58,6 +58,9 @@ test('capability builder emits a schema-valid truthful migration boundary', () =
   assert.equal(capabilities.features.mcp.state, 'available');
   assert.equal(capabilities.features.mcp.defaultProfile, 'read-only');
   assert.equal(capabilities.features.openAiCompatibility.fidelity, 'reduced');
+  assert.equal(capabilities.features.openAiCompatibility.state, 'disabled');
+  assert.equal(buildCapabilities({ openAiCompatibilityEnabled: true }).features.openAiCompatibility.state, 'available');
+  assert.equal(buildCapabilities({ openAiCompatibilityEnabled: true }).features.openAiCompatibility.route, '/v1/penny/capabilities');
   assert.equal(capabilities.provenance.memoryExtractionAuthority, 'trusted_user_input-only');
 });
 

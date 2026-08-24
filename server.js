@@ -165,6 +165,9 @@ const {
 const {
   createPennyTurnRegistry,
 } = require('./lib/penny-turn-registry');
+const {
+  createPennyOpenAiFacade,
+} = require('./lib/penny-openai-facade');
 const { createServerRuntimeLifecycle } = require('./lib/penny-runtime-manifest');
 const { createPennyClientCredentialStore } = require('./lib/penny-client-credentials');
 const { createPennyClientRoutes } = require('./lib/penny-client-routes');
@@ -209,6 +212,7 @@ const {
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
+const PENNY_OPENAI_FACADE_ENABLED = isEnabledEnv(process.env.PENNY_OPENAI_FACADE);
 const RUNTIME_BOOT_ID = String(process.env.PENNY_RUNTIME_BOOT_ID || '').trim()
   || `boot_${crypto.randomUUID().replace(/-/g, '')}`;
 const runtimeLifecycle = createServerRuntimeLifecycle({
@@ -3837,6 +3841,7 @@ const routeHandlers = createPennyRouteHandlers({
     WEB_SEARCH_ENABLED,
     WEB_ANSWER_MODE,
     PENNY_ENABLE_REVIEW_SIDECARS,
+    PENNY_OPENAI_FACADE_ENABLED,
     PRODUCT_VERSION,
     RUNTIME_BOOT_ID,
     MAX_REQUEST_BODY_BYTES,
@@ -3845,6 +3850,23 @@ const routeHandlers = createPennyRouteHandlers({
     MAX_IMAGE_BATCH_BYTES,
     MAX_TEXT_ATTACHMENT_BYTES,
   },
+});
+
+const openAiFacade = createPennyOpenAiFacade({
+  enabled: PENNY_OPENAI_FACADE_ENABLED,
+  authenticateRequest: (req, scope) => apiSecurity.authenticateRequestToken(req, scope),
+  sessionStore: pennySessionStore,
+  safeReadBody,
+  sendJson,
+  postJsonLongRunning,
+  postJsonSse,
+  internalAccessToken: apiSecurity.accessToken,
+  resolveEndpoint: () => {
+    const address = server.address();
+    const port = address && typeof address === 'object' ? address.port : Number(PORT);
+    return `http://127.0.0.1:${port}`;
+  },
+  logReceipt: (receipt) => console.log(JSON.stringify(receipt)),
 });
 
 const server = http.createServer(async (req, res) => {
@@ -3856,10 +3878,11 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 400, { ok: false, error: 'Invalid request URL.' });
     return;
   }
-  if (url.pathname.startsWith('/api/')) {
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/v1/')) {
     req.pennyProtocolContext = createProtocolRequestContext(req);
     applyProtocolResponseHeaders(res, req.pennyProtocolContext);
   }
+  if (await openAiFacade.handleRoute({ req, res, url })) return;
   if (apiSecurity.handleApiSecurity({ req, res, url })) return;
   if (await routeHandlers.handleApiRoute({ req, res, url })) return;
 

@@ -29,7 +29,7 @@
       "voice": { "state": "available", "ambientMicrophone": false },
       "acp": { "state": "available" },
       "mcp": { "state": "available", "defaultProfile": "read-only" },
-      "openAiCompatibility": { "state": "disabled", "fidelity": "reduced" }
+      "openAiCompatibility": { "state": "disabled", "fidelity": "reduced", "defaultEnabled": false, "route": "/v1/penny/capabilities", "model": "penny-agent" }
     },
     "limits": { "imageCount": 4, "imageBytesEach": 2097152, "imageBatchBytes": 5242880, "textAttachmentBytes": 225280, "requestBodyBytes": 10485760 },
     "scopes": ["status", "chat", "voice", "workspace-request", "workspace-approve", "memory-read", "memory-write", "settings", "admin"],
