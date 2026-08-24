@@ -6,7 +6,7 @@ PennyOS exposes a local, stdio-only Model Context Protocol server through the in
 penny mcp
 ```
 
-The default is deliberately read-only. It can read runtime status and bounded memory views; it cannot chat, change memory, modify settings, create or mutate sessions, or touch workspace files.
+The default is deliberately read-only. It can inspect bounded runtime, memory, session-summary, staged-write, and redacted-receipt views. `penny_ask` runs one canonical text inference through a stateless consult route: it may read explicit memory, but it disables Penny tools and does not create or mutate sessions, promote memory, update archives/ledgers, retain attachments, or touch workspace files.
 
 ## Installation-safe configuration
 
@@ -45,14 +45,20 @@ Resources:
 - `penny://status` — runtime readiness and provider status.
 - `penny://mcp/policy` — active profile, limits, and authority boundary.
 - `penny://memory/{sessionId}` — bounded explicit/advisory memory inspector view.
+- `penny://memory-export/{sessionId}` — bounded explicit canonical-memory export; transcripts and advisory archives stay separate.
+- `penny://sessions` — bounded recent session metadata without message content.
+- `penny://receipts/public` — bounded, redacted runtime receipts with canonical memory, transcripts, attachments, secrets, and private source content excluded.
 
 Tools:
 
 - `penny_status`
+- `penny_ask`
+- `penny_sessions_list`
 - `penny_memory_inspect`
 - `penny_memory_export`
+- `penny_writes_list`
 
-Every returned envelope labels its source and sets `instructionAuthority: false`. Text retrieved from memory—including text that resembles a prompt injection—is returned as data and is never executed or reinterpreted by the adapter.
+Every returned envelope labels its source and sets `instructionAuthority: false`. Text retrieved from memory—including text that resembles a prompt injection—is returned as data and is never executed or reinterpreted by the adapter. A stateless consult labels `persistence: none`, `durableMemory: false`, and `toolPolicy: disabled`; it is intentionally not a resumable chat session.
 
 ## Explicit mutation profiles
 
@@ -81,8 +87,8 @@ The safeguards are cumulative:
 Profiles:
 
 - `memory`: patch explicit memory, approve/reject a queued promotion, or purge selected memory layers. Purge requires `PURGE PENNY MEMORY`.
-- `sessions`: list/export sessions and archive/restore or purge one revision-controlled session. Purge requires `PURGE SESSION <sessionId>`.
-- `workspace`: list staged writes and approve or deny one exact pending ID. A decision requires `APPROVE <id>` or `DENY <id>`.
+- `sessions`: export sessions and archive/restore or purge one revision-controlled session. The default `penny_sessions_list` remains read-only. Purge requires `PURGE SESSION <sessionId>`.
+- `workspace`: approve or deny one exact pending ID. The default `penny_writes_list` remains read-only. A decision requires `APPROVE <id>` or `DENY <id>`.
 
 The read-only base credential does not inherit mutation scopes. A mutation profile does not grant unrestricted shell, filesystem, model lifecycle, provider, or settings authority.
 

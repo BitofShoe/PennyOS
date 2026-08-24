@@ -12,7 +12,7 @@ pub enum Command {
     Chat,
     Ask { prompt: String },
     Status,
-    Doctor,
+    Doctor { action: String },
     Sessions { action: String, values: Vec<String> },
     Writes { action: String, id: Option<String> },
     Memory { action: String, values: Vec<String> },
@@ -36,6 +36,7 @@ pub struct Cli {
     pub output: OutputMode,
     pub no_color: bool,
     pub no_art: bool,
+    pub verbose: bool,
     pub timeout_ms: u64,
     pub session: Option<String>,
     pub new_session: bool,
@@ -64,6 +65,7 @@ where
     let mut output = OutputMode::Human;
     let mut no_color = std::env::var_os("NO_COLOR").is_some();
     let mut no_art = false;
+    let mut verbose = false;
     let mut timeout_ms = 1_800_000u64;
     let mut session = None;
     let mut new_session = false;
@@ -81,6 +83,7 @@ where
             "--json-stream" => output = OutputMode::JsonStream,
             "--no-color" => no_color = true,
             "--no-art" => no_art = true,
+            "--verbose" | "-v" => verbose = true,
             "--new-session" => new_session = true,
             "--force" => force = true,
             "--timeout-ms" => {
@@ -108,7 +111,9 @@ where
             Command::Ask { prompt }
         }
         Some("status") => Command::Status,
-        Some("doctor") => Command::Doctor,
+        Some("doctor") => Command::Doctor {
+            action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
+        },
         Some("sessions") => Command::Sessions {
             action: positional.get(1).cloned().unwrap_or_else(|| "list".to_string()),
             values: positional.get(2..).unwrap_or(&[]).to_vec(),
@@ -161,7 +166,7 @@ where
     if new_session && session.is_some() {
         return Err("--new-session and --session cannot be used together".to_string());
     }
-    Ok(Cli { command, output, no_color, no_art, timeout_ms, session, new_session, idempotency_key, force, attachments, destination, secret_stdin })
+    Ok(Cli { command, output, no_color, no_art, verbose, timeout_ms, session, new_session, idempotency_key, force, attachments, destination, secret_stdin })
 }
 
 #[cfg(test)]
@@ -174,8 +179,9 @@ mod tests {
 
     #[test]
     fn ask_and_machine_flags_are_order_independent() {
-        let cli = parsed(&["--json", "ask", "hello", "Penny", "--session", "abc"]);
+        let cli = parsed(&["--json", "--verbose", "ask", "hello", "Penny", "--session", "abc"]);
         assert_eq!(cli.output, OutputMode::Json);
+        assert!(cli.verbose);
         assert_eq!(cli.session.as_deref(), Some("abc"));
         assert_eq!(cli.command, Command::Ask { prompt: "hello Penny".into() });
     }
@@ -190,6 +196,14 @@ mod tests {
     fn path_registration_is_an_explicit_command() {
         assert_eq!(parsed(&["path"]).command, Command::Path { action: "status".into() });
         assert_eq!(parsed(&["path", "enable", "--json"]).command, Command::Path { action: "enable".into() });
+    }
+
+    #[test]
+    fn doctor_bundle_keeps_preview_and_destination_explicit() {
+        assert_eq!(parsed(&["doctor"]).command, Command::Doctor { action: "status".into() });
+        let cli = parsed(&["doctor", "bundle", "--out", "support.json"]);
+        assert_eq!(cli.command, Command::Doctor { action: "bundle".into() });
+        assert_eq!(cli.destination.as_deref(), Some("support.json"));
     }
 
     #[test]

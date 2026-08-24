@@ -253,6 +253,8 @@
           <a class="pill" href="#llama-cpp">llama.cpp</a>
           <a class="pill" href="#models">Models</a>
           <a class="pill" href="#features">Features</a>
+          <a class="pill" href="#cli">CLI</a>
+          <a class="pill" href="#uninstall">Uninstall</a>
           <a class="pill" href="#faq">FAQ</a>
         </div>
       </div>
@@ -411,6 +413,26 @@ PENNY_LOCAL_LLM_TRANSPORT=chat</code></pre>
         <h3>About voice</h3>
         <p>The old browser read-aloud voice is gone because it used system voices, not Penny. PennyOS can speak completed assistant replies through a separate local Speaches server when you configure it in Settings; the app does not bundle Speaches, TTS models, or voice downloads.</p>
       </div>
+    </section>
+
+    <section id="cli">
+      <h2>Terminal and integrations</h2>
+      <p>Install the packaged PennyOS build, open Settings -> CLI and integrations, review the current-user PATH change, then enable it. Open a new terminal and run:</p>
+      <pre><code>penny --version
+penny status
+penny ask "Say hello"
+penny</code></pre>
+      <p>The desktop and CLI use the same local runtime, sessions, memory, provider settings, and staged-write approvals. ACP is the full-fidelity agent transport. MCP is read-only by default; mutation profiles need explicit host setup and per-action confirmation.</p>
+      <div class="callout" data-tone="blue">
+        <h3>No surprise model management</h3>
+        <p>The CLI detects your current model endpoint over HTTP. It does not download, load, unload, or swap LM Studio/llama.cpp models.</p>
+      </div>
+    </section>
+
+    <section id="uninstall">
+      <h2>Uninstall and retained data</h2>
+      <p>Disabling CLI PATH access removes only Penny's install directory from your current-user PATH. Uninstall removes app files and shortcuts. Both preserve local transcripts, memory, config, and logs by default.</p>
+      <p>For a complete wipe, uninstall PennyOS first, then delete the <code>com.bitofshoe.pennyos</code> folders under your Windows roaming and local app-data locations. Transcript deletion and canonical-memory purge are deliberately separate actions inside Penny.</p>
     </section>
 
     <section id="faq">

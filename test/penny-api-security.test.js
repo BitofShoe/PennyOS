@@ -86,6 +86,7 @@ test('sensitive mutation routes require a token outside LAN mode', () => {
     '/api/penny/voice/config',
     '/api/penny/voice/speech',
     '/api/penny/voice/diagnostics',
+    '/api/penny/integrations/path',
   ];
 
   for (const pathname of cases) {
@@ -163,6 +164,7 @@ test('chat and review sidecar POST routes require a local token outside LAN mode
   const security = buildSecurity();
   const cases = [
     '/api/penny/chat',
+    '/api/penny/consult',
     '/api/companion/chat',
     '/api/penny/sidecars/search',
     '/api/penny/sidecars/docs',

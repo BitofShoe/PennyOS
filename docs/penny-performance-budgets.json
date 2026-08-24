@@ -1,0 +1,35 @@
+{
+  "schema": "penny.performance-budgets.v1",
+  "establishedAt": "2026-08-24T21:15:39.877Z",
+  "basis": "Observed Windows 10.0.26200 x64 developer-hardware baseline with a disposable provider and disposable Penny state; conservative headroom is the release budget.",
+  "environment": {
+    "cpuLogicalCount": 16,
+    "memoryBytes": 33408667648,
+    "node": "v24.14.0"
+  },
+  "externalModelLifecycleCalls": 0,
+  "budgets": {
+    "coldCliStatusMs": { "observed": 479.31, "maximum": 10000 },
+    "warmCliStatusP95Ms": { "observed": 94.13, "maximum": 2500 },
+    "directFirstTokenMs": { "observed": 175.46, "maximum": 1500 },
+    "cliFirstEventMs": { "observed": 336.18, "maximum": 4000 },
+    "cliAddedFirstTokenMs": { "observed": 160.73, "maximum": 3000 },
+    "largeHistorySessionListMs": { "observed": 113.7, "maximum": 3000 },
+    "redirectedLongStream323EventsMs": { "observed": 365.23, "maximum": 5000 },
+    "acpHandshakeMs": { "observed": 273.27, "maximum": 3000 },
+    "mcpHandshakeMs": { "observed": 356, "maximum": 3000 },
+    "idleWorkingSetMiB": { "observed": 286.98, "maximum": 350 },
+    "idleCpuPercent": { "observed": 1.56, "maximum": 5 },
+    "browserDomContentLoadedMs": { "observed": 294.56, "maximum": 3000 },
+    "browserForcedReflow200Ms": { "observed": 1.6, "maximum": 500 },
+    "cliBinaryBytes": { "observed": 1504768, "maximum": 10485760 },
+    "authoredPortraitAndPhraseSourceBytes": { "observed": 21005, "maximum": 262144 },
+    "acpOutputAmplification": { "observed": 3.33, "maximum": 20 },
+    "mcpOutputAmplification": { "observed": 15.97, "maximum": 80 }
+  },
+  "limits": [
+    "Headless browser paint is machine evidence, not normal-font human terminal recognition.",
+    "Redirected long-stream timing supplements but does not replace actual Windows Terminal review.",
+    "Run npm run qa:phase10:performance on release hardware to refresh the full receipt and compare every maximum."
+  ]
+}

@@ -16,6 +16,7 @@ Penny is a local companion app. It is not designed to be hosted on the public in
 - Memory mutation/review/purge/consolidation routes: local token required by default
 - OpenAI provider setup routes: local token required by default, API key redacted from responses
 - Model changes and voice generation routes: local token required by default
+- CLI integration PATH changes: exact bundled executable, settings scope, short-lived one-use dry-run confirmation
 - Secret-bearing project file reads: blocked by default, while `.env.example` remains readable
 - Web reading/search: off by default
 - Private-network web fetches: blocked by default
@@ -36,6 +37,8 @@ Penny is a local companion app. It is not designed to be hosted on the public in
 
 Pending workspace edits are stored only in ignored local state at `data/penny-pending-workspace-writes.json`. They remain approval-gated, expire by TTL, and re-check the base file hash before applying.
 
+Structured turn and approval receipts are content-free by construction. They may contain non-secret correlation IDs, component versions, lane/provider/model labels, tool name/status, timing, terminal state, and approval decision, but exclude prompts, replies, patches, paths, attachment content, memory text, and secrets. `penny doctor bundle` separately previews every support-bundle category before export. See [data and diagnostics](docs/penny-data-diagnostics.md).
+
 ## Loopback Trust Boundary
 
 By default, Penny trusts localhost only for ordinary non-sensitive local GET routes. Memory reads, memory inspector, memory export, memory mutations/review/purge/consolidation, workspace-write approvals, model changes, provider setup, and voice generation require the local token by default. LAN clients do not get loopback trust: `PENNY_LAN_SHARE=1` requires a token for every `/api/*` route.
@@ -52,7 +55,7 @@ OpenAI cloud setup writes the API key through token-gated `/api/penny/provider/*
 
 ## Reporting Issues
 
-Open a private security report with:
+Open a private security report through the repository's private security-reporting channel when available; otherwise contact the project maintainer privately before opening a public issue. Include:
 
 - affected version or commit
 - reproduction steps

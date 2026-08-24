@@ -227,6 +227,19 @@ const els = {
   webAnswerMode: document.getElementById('webAnswerMode'),
   saveWebSettings: document.getElementById('saveWebSettings'),
   webSettingsNote: document.getElementById('webSettingsNote'),
+  integrationsPanel: document.getElementById('integrationsPanel'),
+  integrationsStatus: document.getElementById('integrationsStatus'),
+  integrationsRuntime: document.getElementById('integrationsRuntime'),
+  integrationsVersions: document.getElementById('integrationsVersions'),
+  integrationsPath: document.getElementById('integrationsPath'),
+  integrationsAdapters: document.getElementById('integrationsAdapters'),
+  integrationsActivity: document.getElementById('integrationsActivity'),
+  integrationsPosture: document.getElementById('integrationsPosture'),
+  integrationsDiff: document.getElementById('integrationsDiff'),
+  refreshIntegrations: document.getElementById('refreshIntegrations'),
+  applyIntegrationPath: document.getElementById('applyIntegrationPath'),
+  copyIntegrationStatus: document.getElementById('copyIntegrationStatus'),
+  copyIntegrationMcp: document.getElementById('copyIntegrationMcp'),
   newChat: document.getElementById('newChat'),
   exportTranscript: document.getElementById('exportTranscript'),
   deleteTranscript: document.getElementById('deleteTranscript'),
@@ -1173,6 +1186,7 @@ function switchPanel(panel) {
   if (panel === 'settings') {
     loadBackendStatus();
     refreshRuntimeVoiceStatus();
+    refreshIntegrations({ quiet: true });
   }
   if (panel === 'chat') queueStaticCyberDecorBoundsSync();
 }
@@ -1365,6 +1379,103 @@ async function loadBackendStatus() {
     const offlineStatus = { reachable: false, error: 'Unable to reach Penny status route.' };
     updateBackendStatusUi(offlineStatus);
     updateModelSetupUi({ lmStudio: offlineStatus });
+  }
+}
+
+let integrationPathPlan = null;
+
+function renderIntegrations(data = null) {
+  if (!els.integrationsPanel) return;
+  const cliReady = data?.cli?.available === true;
+  const onPath = data?.cli?.onPath === true;
+  const adapters = Array.isArray(data?.adapters) ? data.adapters : [];
+  const enabledAdapters = adapters.filter((adapter) => adapter.enabled).map((adapter) => adapter.id);
+  integrationPathPlan = data?.pathPlan && typeof data.pathPlan === 'object' ? data.pathPlan : null;
+  els.integrationsPanel.className = `setup-card setup-${cliReady ? 'ready' : 'needs-setup'}`;
+  if (els.integrationsStatus) {
+    els.integrationsStatus.textContent = cliReady
+      ? 'The installed CLI is available to PennyOS.'
+      : 'The bundled CLI is not available in this runtime. Install the packaged PennyOS build to enable it.';
+  }
+  if (els.integrationsRuntime) els.integrationsRuntime.textContent = `${data?.runtime?.endpoint || 'unavailable'} · ${data?.runtime?.bind || 'unknown'}`;
+  if (els.integrationsVersions) els.integrationsVersions.textContent = `${data?.cli?.version || 'unavailable'} / v${data?.protocolVersion || 'unknown'}`;
+  if (els.integrationsPath) els.integrationsPath.textContent = cliReady ? (onPath ? 'enabled · current user' : 'not enabled') : 'unavailable';
+  if (els.integrationsAdapters) els.integrationsAdapters.textContent = enabledAdapters.length ? enabledAdapters.join(', ') : 'none available';
+  if (els.integrationsActivity) els.integrationsActivity.textContent = `${data?.activity?.visibleSessions || 0} visible / ${data?.activity?.activeClients || 0} clients`;
+  if (els.integrationsPosture) els.integrationsPosture.textContent = `${data?.runtime?.idlePolicy || 'unknown'} · ${data?.runtime?.bind || 'unknown'}`;
+  if (els.applyIntegrationPath) {
+    const action = integrationPathPlan?.action || '';
+    els.applyIntegrationPath.disabled = !action;
+    els.applyIntegrationPath.textContent = action === 'disable' ? 'Disable CLI on PATH' : 'Enable CLI on PATH';
+    els.applyIntegrationPath.classList.toggle('danger', action === 'disable');
+  }
+  if (els.integrationsDiff) {
+    const operation = integrationPathPlan?.diff?.operation;
+    els.integrationsDiff.textContent = operation
+      ? `Dry-run: ${operation.replaceAll('-', ' ')} for the current user. Unrelated PATH entries, Penny memory, and app data are preserved.`
+      : 'No PATH change is available from this runtime. Memory and app data remain untouched.';
+    els.integrationsDiff.dataset.tone = operation ? 'muted' : 'warn';
+  }
+}
+
+async function refreshIntegrations({ quiet = false } = {}) {
+  if (!els.integrationsPanel) return null;
+  try {
+    const res = await apiFetch('/api/penny/integrations');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Integrations status failed: ${res.status}`);
+    renderIntegrations(data);
+    return data;
+  } catch (error) {
+    integrationPathPlan = null;
+    if (els.applyIntegrationPath) els.applyIntegrationPath.disabled = true;
+    if (!quiet && els.integrationsDiff) {
+      els.integrationsDiff.textContent = error?.message || 'Integrations status could not be loaded.';
+      els.integrationsDiff.dataset.tone = 'warn';
+    }
+    return null;
+  }
+}
+
+async function applyIntegrationPathPlan() {
+  const plan = integrationPathPlan;
+  if (!plan?.action || !plan?.confirmationToken || !els.applyIntegrationPath) return;
+  els.applyIntegrationPath.disabled = true;
+  if (els.integrationsDiff) els.integrationsDiff.textContent = `Applying reviewed current-user PATH ${plan.action}...`;
+  try {
+    const res = await apiFetch('/api/penny/integrations/path', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: plan.action, confirmationToken: plan.confirmationToken }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `PATH ${plan.action} failed: ${res.status}`);
+    if (els.integrationsDiff) {
+      els.integrationsDiff.textContent = `${plan.action === 'enable' ? 'Enabled' : 'Disabled'} CLI PATH access. Memory and app data were preserved.`;
+      els.integrationsDiff.dataset.tone = 'muted';
+    }
+    await refreshIntegrations({ quiet: true });
+  } catch (error) {
+    if (els.integrationsDiff) {
+      els.integrationsDiff.textContent = error?.message || 'PATH change failed.';
+      els.integrationsDiff.dataset.tone = 'warn';
+    }
+    await refreshIntegrations({ quiet: true });
+  }
+}
+
+async function copyIntegrationCommand(command) {
+  try {
+    await navigator.clipboard.writeText(command);
+    if (els.integrationsDiff) {
+      els.integrationsDiff.textContent = `Copied: ${command}`;
+      els.integrationsDiff.dataset.tone = 'muted';
+    }
+  } catch {
+    if (els.integrationsDiff) {
+      els.integrationsDiff.textContent = `Copy this command: ${command}`;
+      els.integrationsDiff.dataset.tone = 'warn';
+    }
   }
 }
 
@@ -1668,6 +1779,10 @@ els.webSearchToggle?.addEventListener('change', () => {
   if (els.webAnswerMode) els.webAnswerMode.disabled = !els.webSearchToggle.checked;
 });
 els.saveWebSettings?.addEventListener('click', saveWebSettingsFromControls);
+els.refreshIntegrations?.addEventListener('click', () => refreshIntegrations());
+els.applyIntegrationPath?.addEventListener('click', applyIntegrationPathPlan);
+els.copyIntegrationStatus?.addEventListener('click', () => copyIntegrationCommand('penny status'));
+els.copyIntegrationMcp?.addEventListener('click', () => copyIntegrationCommand('penny mcp-config cursor'));
 els.providerShowOpenAi?.addEventListener('click', () => {
   setOpenAiCloudPanelVisible(true);
   setProviderSetupNote('Paste an OpenAI Platform API key, confirm the warning, then save. Reopen PennyOS after it succeeds.', 'muted');
@@ -2217,6 +2332,7 @@ loadDurableMemory();
 loadWorkspaceWrites({ quiet: true });
 loadBackendStatus();
 refreshRuntimeVoiceStatus();
+refreshIntegrations({ quiet: true });
 async function initializeExpressionPack() {
   try {
     await loadExpressionPackManifest();

@@ -62,6 +62,8 @@ async function fixtureRuntime() {
         res.end(JSON.stringify({ ok: true, export: { text: state.oversizedExport ? 'x'.repeat(140 * 1024) : 'bounded export' } }));
       } else if (req.url === '/api/penny/memory' && req.method === 'PATCH') res.end(JSON.stringify({ ok: true, memory: body.patch }));
       else if (req.url === '/api/penny/memory/purge' && req.method === 'POST') res.end(JSON.stringify({ ok: true, purged: body }));
+      else if (req.url === '/api/penny/consult' && req.method === 'POST') res.end(JSON.stringify({ ok: true, text: 'A stateless Penny answer.', meta: { persistence: 'none', toolsUsed: [] } }));
+      else if (req.url === '/api/penny/runtime/logs') res.end(JSON.stringify({ ok: true, logs: { schema: 'penny.runtime.logs.v1', text: 'redacted receipt', redacted: true } }));
       else if (req.url?.startsWith('/api/penny/sessions') || req.url?.startsWith('/api/penny/workspace-writes')) res.end(JSON.stringify({ ok: true, sessions: [], pending: [], echo: body || null }));
       else res.end(JSON.stringify({ ok: true }));
     });
@@ -115,10 +117,22 @@ test('default MCP profile is read-only in both legacy and modern protocol eras',
       const { client } = await connectClient(fixture.endpoint, { modern });
       try {
         const listed = await client.listTools();
-        assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), ['penny_memory_export', 'penny_memory_inspect', 'penny_status']);
+        assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
+          'penny_ask',
+          'penny_memory_export',
+          'penny_memory_inspect',
+          'penny_sessions_list',
+          'penny_status',
+          'penny_writes_list',
+        ]);
         assert.ok(listed.tools.every((tool) => tool.annotations?.readOnlyHint === true));
         const resources = await client.listResources();
-        assert.deepEqual(resources.resources.map((resource) => resource.uri).sort(), ['penny://mcp/policy', 'penny://status']);
+        assert.deepEqual(resources.resources.map((resource) => resource.uri).sort(), [
+          'penny://mcp/policy',
+          'penny://receipts/public',
+          'penny://sessions',
+          'penny://status',
+        ]);
         const status = await client.callTool({ name: 'penny_status', arguments: {} });
         assert.equal(status.isError, undefined);
         assert.equal(status.structuredContent.provenance.instructionAuthority, false);
@@ -127,12 +141,21 @@ test('default MCP profile is read-only in both legacy and modern protocol eras',
         assert.equal(memory.structuredContent.provenance.instructionAuthority, false);
         const policy = await client.readResource({ uri: 'penny://mcp/policy' });
         assert.match(policy.contents[0].text, /"profile":"read-only"/);
+        const sessions = await client.callTool({ name: 'penny_sessions_list', arguments: { includeArchived: true, limit: 25 } });
+        assert.equal(sessions.structuredContent.provenance.authority, 'session-summary-read');
+        const writes = await client.callTool({ name: 'penny_writes_list', arguments: {} });
+        assert.equal(writes.structuredContent.provenance.authority, 'workspace-pending-read');
+        const answer = await client.callTool({ name: 'penny_ask', arguments: { sessionId: 'fixture', prompt: 'Say hello without retaining me.' } });
+        assert.equal(answer.structuredContent.data.text, 'A stateless Penny answer.');
+        assert.equal(answer.structuredContent.provenance.authority, 'generated-read-only-consult');
+        const receipts = await client.readResource({ uri: 'penny://receipts/public' });
+        assert.match(receipts.contents[0].text, /"redacted":true/);
       } finally {
         await client.close();
       }
     }
-    assert.ok(fixture.requests.every((request) => ['GET'].includes(request.method)));
-    assert.ok(fixture.requests.every((request) => !/sessions|workspace-writes/.test(request.url)));
+    assert.ok(fixture.requests.every((request) => request.method === 'GET' || (request.method === 'POST' && request.url === '/api/penny/consult')));
+    assert.equal(fixture.requests.some((request) => /\/sessions\/[^?]+\/(purge|turn)|workspace-writes\/(approve|deny)|memory\/(purge|review)/.test(request.url)), false);
   } finally {
     await closeServer(fixture.server);
   }

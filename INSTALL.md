@@ -93,11 +93,19 @@ PENNY_TAURI_LOG=logs/penny-tauri-server.log
 
 The Windows package installs `penny.exe` beside the bundled runtime. Use `penny`, `penny ask`, `penny status`, and the command families shown by `penny --help` for direct terminal use. `penny acp` is the agent-client entrypoint: configure a compatible ACP client to launch the installed `penny.exe` with the single argument `acp` and communicate over stdin/stdout. Do not point clients at a development checkout or invoke `scripts/penny-acp-agent.js` directly.
 
+The desktop Settings -> CLI and integrations section reports the installed CLI/protocol versions, adapter fidelity, active sessions/clients, idle/network posture, and a secret-free current-user PATH dry-run. Its PATH enable/disable control runs only the exact bundled `penny.exe`; the one-use confirmation expires after 60 seconds and never removes Penny memory or app data. See the [complete CLI reference](docs/penny-cli-reference.md) and [data/diagnostics guide](docs/penny-data-diagnostics.md).
+
 The ACP adapter speaks stable wire protocol v1, starts or attaches to the same loopback runtime as the desktop, and revokes its least-privilege runtime credential when stdio closes. It advertises no filesystem, terminal, or delegated MCP authority. Workspace writes remain staged and trigger an ACP allow-once/reject-once permission request. See [the ACP compatibility contract](docs/penny-acp-compatibility.md) for the exact supported methods and claim boundary.
 
 For MCP clients, run `penny mcp-config claude`, `penny mcp-config cursor`, or `penny mcp-config json` and place the generated entry in that host's local configuration. The generated command uses the canonical installed `penny.exe` path. `penny mcp` defaults to read-only; mutation tools require an explicit `memory`, `sessions`, or `workspace` profile in host configuration and additional per-call confirmation. Do not configure a development checkout or invoke the bundled JavaScript adapter directly. See [the MCP compatibility contract](docs/penny-mcp-compatibility.md).
 
 If a local text client genuinely supports only OpenAI Chat Completions, set `PENNY_OPENAI_FACADE=1` and a long random local `PENNY_API_TOKEN`, restart Penny, then configure `http://127.0.0.1:4317/v1` with model `penny-agent`. This route is deliberately reduced fidelity and remains loopback-only even if LAN sharing is enabled. Read [the OpenAI facade contract](docs/penny-openai-facade.md) before using it; ACP or MCP is the preferred path whenever available.
+
+## Upgrade, repair, rollback, and uninstall
+
+Run a newer PennyOS installer normally to replace package binaries while retaining per-user app data. The shared host refuses incompatible desktop/CLI skew instead of killing a verified mismatched runtime. Installer repair restores package files; CLI PATH registration remains a separate opt-in current-user setting.
+
+Before rollback, close PennyOS and run `penny runtime stop` from the currently installed matching CLI when available. Install the previous trusted installer, then run `penny status`. Because user transcripts, canonical memory, advisory stores, config, and logs are outside the install directory, package rollback or uninstall does not erase them by default. To remove terminal registration without uninstalling, use Settings -> CLI and integrations or `penny path disable`. To erase all retained state after uninstall, delete the `com.bitofshoe.pennyos` per-user roaming/local app-data folders described in [PRIVACY.md](./PRIVACY.md).
 
 `npm run doctor` is the same local environment check as `npm run preflight`. It reports Node/npm posture, local endpoint reachability, selected models, lane availability, compatible-model substitution, semantic-memory degradation, web-reading state, and LAN/token posture. Those states are separate; the deprecated `fallbackActive` field is only a compatibility projection.
 

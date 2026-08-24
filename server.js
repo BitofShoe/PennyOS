@@ -171,6 +171,7 @@ const {
 const { createServerRuntimeLifecycle } = require('./lib/penny-runtime-manifest');
 const { createPennyClientCredentialStore } = require('./lib/penny-client-credentials');
 const { createPennyClientRoutes } = require('./lib/penny-client-routes');
+const { createPennyIntegrationRoutes } = require('./lib/penny-integration-routes');
 const { createPennyRuntimeRoutes } = require('./lib/penny-runtime-routes');
 const {
   applyProtocolResponseHeaders,
@@ -847,6 +848,20 @@ const { handleRuntimeRoutes } = createPennyRuntimeRoutes({
   runtimeLifecycle,
   runtimeLogPath: process.env.PENNY_RUNTIME_LOG || '',
   sendJson,
+});
+const { handleIntegrationRoutes } = createPennyIntegrationRoutes({
+  env: process.env,
+  sendJson,
+  safeReadBody,
+  sessionStore: pennySessionStore,
+  credentialStore: pennyClientCredentialStore,
+  productVersion: PRODUCT_VERSION,
+  protocolVersion: '1',
+  endpoint: () => {
+    const address = server.address();
+    const port = address && typeof address === 'object' ? address.port : Number(PORT);
+    return `http://127.0.0.1:${port}`;
+  },
 });
 
 function reportLmStudioReasoning({ transport = '', lane = 'chat', model = '', reasoningText = '' } = {}) {
@@ -3814,8 +3829,10 @@ const routeHandlers = createPennyRouteHandlers({
   runSidecarWorkflow: sidecarWorkflowApi.runSidecarWorkflow,
   runtimeVoice: runtimeVoiceApi,
   handleRuntimeRoutes,
+  handleIntegrationRoutes,
   handleClientRoutes,
   handleSessionRoutes,
+  logObservabilityReceipt: (receipt) => console.log(JSON.stringify(receipt)),
   sessionStore: pennySessionStore,
   turnRegistry: pennyTurnRegistry,
   sessionState,

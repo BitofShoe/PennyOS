@@ -47,6 +47,10 @@ The local desktop UI receives a loopback session cookie. Memory reads, memory in
 
 Other programs on your machine can still reach ordinary non-sensitive local GET routes if they can connect to `127.0.0.1:4317`. Set `PENNY_REQUIRE_API_TOKEN=1` if you want every `/api/*` route token-gated.
 
+Settings -> CLI and integrations never displays an API/client token or the full installed executable path. PATH enable/disable uses the exact bundled executable, a reviewed current-user diff, and a short-lived one-use confirmation. Disabling PATH access does not delete data.
+
 ## Uninstall And Data Retention
 
 Uninstalling PennyOS removes the installed app files and shortcuts. It does not automatically delete your user memory/config/log state. To wipe packaged desktop state too, delete the PennyOS app-data folders for `com.bitofshoe.pennyos` under your Windows roaming/local app-data locations.
+
+For the complete transcript/memory/archive/attachment separation, retention limits, export behavior, runtime-log policy, and support-bundle exclusions, read [docs/penny-data-diagnostics.md](./docs/penny-data-diagnostics.md).

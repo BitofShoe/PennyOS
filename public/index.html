@@ -416,6 +416,42 @@
                 </div>
               </section>
 
+              <section class="settings-block" id="integrationsSettingsSection">
+                <div class="section-label">CLI and integrations</div>
+                <div class="setup-card setup-needs-setup" id="integrationsPanel">
+                  <div class="setup-head">
+                    <div>
+                      <div class="settings-title">Use this Penny from terminals and supported tools.</div>
+                      <p class="setup-status" id="integrationsStatus">Checking the bundled CLI...</p>
+                    </div>
+                    <button id="refreshIntegrations" class="secondary-btn tiny" type="button">Refresh</button>
+                  </div>
+
+                  <div class="diagnostics integrations-diagnostics">
+                    <div class="diag-row"><span>Runtime</span><strong id="integrationsRuntime">checking</strong></div>
+                    <div class="diag-row"><span>CLI / protocol</span><strong id="integrationsVersions">checking</strong></div>
+                    <div class="diag-row"><span>CLI on PATH</span><strong id="integrationsPath">checking</strong></div>
+                    <div class="diag-row"><span>Adapters</span><strong id="integrationsAdapters">checking</strong></div>
+                    <div class="diag-row"><span>Sessions / clients</span><strong id="integrationsActivity">checking</strong></div>
+                    <div class="diag-row"><span>Idle / network</span><strong id="integrationsPosture">checking</strong></div>
+                  </div>
+
+                  <div class="card-note" id="integrationsDiff">
+                    Penny shows the exact current-user PATH effect before applying it. No memory or app data is removed.
+                  </div>
+
+                  <div class="button-stack settings-action-grid">
+                    <button id="applyIntegrationPath" class="secondary-btn" type="button" disabled>Enable CLI on PATH</button>
+                    <button id="copyIntegrationStatus" class="secondary-btn" type="button">Copy status command</button>
+                    <button id="copyIntegrationMcp" class="secondary-btn" type="button">Copy MCP setup command</button>
+                    <a class="secondary-btn" href="/pennyos-help.html#uninstall">Uninstall and data guide</a>
+                  </div>
+                  <div class="field-hint">
+                    Disabling terminal access or uninstalling PennyOS preserves local memory by default. Purging data is a separate explicit action.
+                  </div>
+                </div>
+              </section>
+
               <section class="settings-block" id="localModelSetupSection">
                 <div class="section-label">Local model setup</div>
                 <div class="setup-card setup-needs-setup" id="modelSetupPanel">

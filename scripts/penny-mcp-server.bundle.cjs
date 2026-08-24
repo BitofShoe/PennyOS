@@ -29675,6 +29675,43 @@ function createServer() {
     const bounded = boundedEnvelope(payload, { operation: "resources/read:penny-memory", authority: "memory-read" });
     return { contents: [{ uri: uri.href, mimeType: "application/json", text: bounded.text }] };
   });
+  server.registerResource("penny-memory-export", new ResourceTemplate("penny://memory-export/{sessionId}", { list: void 0 }), {
+    title: "PennyOS explicit-memory export",
+    description: "Read-only bounded export of explicit canonical memory. Advisory archive and transcripts remain separate.",
+    mimeType: "application/json",
+    annotations: { audience: ["assistant"], priority: 0.8 },
+    _meta: pennyMeta({ authority: "memory-read" })
+  }, async (uri, variables, ctx) => {
+    const guarded = guardContext(ctx);
+    const sessionId = validSessionId(variables.sessionId);
+    const payload = await requestJson("GET", `/api/penny/memory/export?sessionId=${encodeURIComponent(sessionId)}`, guarded);
+    const bounded = boundedEnvelope(payload, { operation: "resources/read:penny-memory-export", authority: "memory-read" });
+    return { contents: [{ uri: uri.href, mimeType: "application/json", text: bounded.text }] };
+  });
+  server.registerResource("penny-session-summaries", "penny://sessions", {
+    title: "PennyOS session summaries",
+    description: "Read-only bounded metadata for recent Penny sessions. Message content is not included.",
+    mimeType: "application/json",
+    annotations: { audience: ["assistant"], priority: 0.8 },
+    _meta: pennyMeta({ authority: "session-summary-read" })
+  }, async (uri, ctx) => {
+    const guarded = guardContext(ctx);
+    const payload = await requestJson("GET", "/api/penny/sessions?limit=100&includeArchived=1", guarded);
+    const bounded = boundedEnvelope(payload, { operation: "resources/read:penny-session-summaries", authority: "session-summary-read" });
+    return { contents: [{ uri: uri.href, mimeType: "application/json", text: bounded.text }] };
+  });
+  server.registerResource("penny-public-receipts", "penny://receipts/public", {
+    title: "PennyOS redacted public receipts",
+    description: "Bounded redacted runtime receipts. Canonical memory, transcripts, attachments, secrets, and private source content are excluded.",
+    mimeType: "application/json",
+    annotations: { audience: ["assistant"], priority: 0.6 },
+    _meta: pennyMeta({ authority: "redacted-runtime-receipt-read" })
+  }, async (uri, ctx) => {
+    const guarded = guardContext(ctx);
+    const payload = await requestJson("GET", "/api/penny/runtime/logs", guarded);
+    const bounded = boundedEnvelope(payload, { operation: "resources/read:penny-public-receipts", authority: "redacted-runtime-receipt-read" });
+    return { contents: [{ uri: uri.href, mimeType: "application/json", text: bounded.text }] };
+  });
   tool(server, "penny_status", {
     title: "Read PennyOS status",
     description: "Read runtime readiness without changing models, settings, sessions, memory, or workspace files.",
@@ -29698,6 +29735,39 @@ function createServer() {
   }, async ({ sessionId }, guarded) => {
     const id = validSessionId(sessionId);
     return toolSuccess(await requestJson("GET", `/api/penny/memory/export?sessionId=${encodeURIComponent(id)}`, guarded), "penny_memory_export", "memory-read");
+  });
+  tool(server, "penny_ask", {
+    title: "Ask PennyOS without retaining a session turn",
+    description: "Run one canonical Penny text response with memory reads allowed but tools, session writes, memory promotion, archive updates, and workspace writes disabled.",
+    inputSchema: external_exports.object({
+      prompt: external_exports.string().min(1).max(32 * 1024),
+      sessionId: external_exports.string().min(1).max(MAX_SESSION_ID).default("default")
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  }, async ({ prompt, sessionId }, guarded) => {
+    const id = validSessionId(sessionId);
+    const payload = await requestJson("POST", "/api/penny/consult", {
+      ...guarded,
+      body: { sessionId: id, messages: [{ role: "user", content: prompt }], stream: false }
+    });
+    return toolSuccess(payload, "penny_ask", "generated-read-only-consult");
+  });
+  tool(server, "penny_sessions_list", {
+    title: "List PennyOS sessions",
+    description: "Read bounded session metadata without creating, changing, deleting, or exporting transcript content.",
+    inputSchema: external_exports.object({ includeArchived: external_exports.boolean().default(false), limit: external_exports.number().int().min(1).max(100).default(50) }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  }, async ({ includeArchived, limit }, guarded) => {
+    const route = `/api/penny/sessions?limit=${limit}&includeArchived=${includeArchived ? "1" : "0"}`;
+    return toolSuccess(await requestJson("GET", route, guarded), "penny_sessions_list", "session-summary-read");
+  });
+  tool(server, "penny_writes_list", {
+    title: "List pending PennyOS workspace writes",
+    description: "Read staged-write metadata without applying, denying, creating, or changing a workspace write.",
+    inputSchema: external_exports.object({}),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  }, async (_args, guarded) => {
+    return toolSuccess(await requestJson("GET", "/api/penny/workspace-writes", guarded), "penny_writes_list", "workspace-pending-read");
   });
   if (profile === "memory") registerMemoryMutationTools(server);
   if (profile === "sessions") registerSessionTools(server);
@@ -29750,16 +29820,6 @@ function registerMemoryMutationTools(server) {
   });
 }
 function registerSessionTools(server) {
-  tool(server, "penny_sessions_list", {
-    title: "List PennyOS sessions",
-    description: "Opt-in sessions profile. Reads bounded transcript metadata with a one-operation credential.",
-    inputSchema: external_exports.object({ includeArchived: external_exports.boolean().default(false), limit: external_exports.number().int().min(1).max(100).default(50) }),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-  }, async ({ includeArchived, limit }, guarded) => {
-    const route = `/api/penny/sessions?limit=${limit}&includeArchived=${includeArchived ? "1" : "0"}`;
-    const payload = await withActionToken("chat", "session list", (token) => requestJson("GET", route, { ...guarded, token }));
-    return toolSuccess(payload, "penny_sessions_list", "session-read");
-  });
   tool(server, "penny_session_export", {
     title: "Export one PennyOS session",
     description: "Opt-in sessions profile. Reads one bounded transcript export.",
@@ -29794,15 +29854,6 @@ function registerSessionTools(server) {
   });
 }
 function registerWorkspaceTools(server) {
-  tool(server, "penny_workspace_writes_list", {
-    title: "List pending PennyOS workspace writes",
-    description: "Opt-in workspace profile. Lists staged writes; it never applies them.",
-    inputSchema: external_exports.object({}),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-  }, async (_args, guarded) => {
-    const payload = await withActionToken("workspace-request", "workspace write list", (token) => requestJson("GET", "/api/penny/workspace-writes", { ...guarded, token }));
-    return toolSuccess(payload, "penny_workspace_writes_list", "workspace-pending-read");
-  });
   tool(server, "penny_workspace_write_decide", {
     title: "Approve or deny one staged PennyOS workspace write",
     description: "Destructive opt-in action. Applies or discards exactly one staged write after exact host confirmation.",

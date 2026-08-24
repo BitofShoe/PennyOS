@@ -576,6 +576,15 @@ fn start_packaged_penny_server(
     for (key, value) in packaged_env_vars(&paths, port) {
         command = command.env(key, value);
     }
+    if let Ok(current_executable) = env::current_exe() {
+        if let Some(install_dir) = current_executable.parent() {
+            let cli_name = if cfg!(windows) { "penny.exe" } else { "penny" };
+            let installed_cli = install_dir.join(cli_name);
+            if installed_cli.is_file() {
+                command = command.env("PENNY_INSTALLED_CLI_PATH", path_text(&installed_cli));
+            }
+        }
+    }
 
     let (rx, child) = command
         .spawn()

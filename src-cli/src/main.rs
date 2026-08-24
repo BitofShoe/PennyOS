@@ -27,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn help() -> &'static str {
-    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny acp                   Serve stable ACP v1 over stdio\n  penny mcp [PROFILE]         Serve MCP over stdio (default: read-only)\n  penny mcp-config [HOST] [PROFILE]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nMCP PROFILES:\n  read-only | memory | sessions | workspace\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit output path for binary results\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm an explicit mutation\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
+    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor [status|bundle] [--out <PATH>]\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny acp                   Serve stable ACP v1 over stdio\n  penny mcp [PROFILE]         Serve MCP over stdio (default: read-only)\n  penny mcp-config [HOST] [PROFILE]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nMCP PROFILES:\n  read-only | memory | sessions | workspace\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit export destination (doctor bundle or voice audio)\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm a mutation or replacement of an existing export\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  -v, --verbose            Print content-free session/turn correlation receipts\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
 }
 
 fn completion(shell: &str) -> Result<String, CliError> {
@@ -123,7 +123,11 @@ fn execute_acp() -> Result<(), CliError> {
 fn execute_mcp(profile: &str) -> Result<(), CliError> {
     let (installed, _, endpoint) = runtime_context(true)?;
     let client_id = generated_id("penny-mcp");
-    let scopes = if matches!(profile, "read-only" | "memory") { "status,memory-read" } else { "status" };
+    let scopes = if matches!(profile, "read-only" | "memory" | "sessions" | "workspace") {
+        "status,memory-read,chat,workspace-request"
+    } else {
+        "status"
+    };
     let issued = runtime::invoke_host_with_args(
         &installed,
         "issue-client",
@@ -315,7 +319,9 @@ fn execute_ask_with_token(cli: &args::Cli, prompt: &str, attachments: &[attachme
     if cli.output != OutputMode::Json {
         payload["stream"] = Value::Bool(true);
         let mut terminal_error: Option<CliError> = None;
+        let mut turn_id = String::new();
         let status = http::stream_json_events(&endpoint, &path, &token, &payload, cli.timeout_ms, |kind, value| {
+            if turn_id.is_empty() { turn_id = value.get("turnId").and_then(Value::as_str).unwrap_or("").to_string(); }
             if kind == "error" { terminal_error = Some(public_http_error(&value, 500)); }
             match cli.output {
                 OutputMode::JsonStream => println!("{}", serde_json::to_string(&json!({"schema":"penny.cli.event.v1","event":kind,"data":value})).unwrap()),
@@ -330,6 +336,9 @@ fn execute_ask_with_token(cli: &args::Cli, prompt: &str, attachments: &[attachme
             Ok(())
         }).map_err(|message| CliError::runtime("stream_interrupted", message))?;
         if cli.output == OutputMode::Human { println!(); }
+        if cli.verbose {
+            eprintln!("Penny receipt · protocol penny.client.v1 · session {session_id} · turn {}", if turn_id.is_empty() { "unavailable" } else { &turn_id });
+        }
         if let Some(error) = terminal_error { return Err(error); }
         if !(200..300).contains(&status) { return Err(CliError::runtime("runtime_http_error", format!("Penny returned HTTP {status}"))); }
         return Ok(());
@@ -670,6 +679,9 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
         write_plain(io::stdout(), &UiEvent::Receipt { reaction: "Stopped.".into(), fact: "The active turn was cancelled and no assistant completion was persisted.".into(), receipt_id: turn_id.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     } else {
         write_plain(io::stdout(), &UiEvent::PennyReply { text: text.clone(), receipt_id: turn_id.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    }
+    if cli.verbose {
+        eprintln!("Penny receipt · protocol penny.client.v1 · session {session_id} · turn {}", if turn_id.is_empty() { "unavailable" } else { &turn_id });
     }
     let receipt = json!({"schema":"penny.cli.receipt.v1","turnId":turn_id,"cancelled":cancelled,"text":text,"events":receipt_events});
     Ok(InteractiveTurn { cancelled, exit_requested, text, turn_id, pending_input, receipt })
@@ -1322,7 +1334,10 @@ fn executable_resolves_from_path(executable: &std::path::Path) -> bool {
     }))
 }
 
-fn execute_doctor(cli: &args::Cli) -> Result<(), CliError> {
+fn execute_doctor(cli: &args::Cli, action: &str) -> Result<(), CliError> {
+    if !matches!(action, "status" | "bundle") {
+        return Err(CliError::invalid(format!("unsupported doctor action: {action}")));
+    }
     let executable = env::current_exe().map_err(|error| CliError::runtime("runtime_discovery_failed", error.to_string()))?;
     let installed = runtime::discover_from(&executable).map_err(|message| CliError::runtime("runtime_discovery_failed", message))?;
     let inspected = runtime::invoke_host(&installed, "inspect", false).map_err(|message| CliError::runtime("runtime_inspect_failed", message))?;
@@ -1360,6 +1375,60 @@ fn execute_doctor(cli: &args::Cli) -> Result<(), CliError> {
         },
         "supportedExitCodes":[EXIT_SUCCESS,EXIT_INVALID_INPUT,EXIT_RUNTIME_UNAVAILABLE,EXIT_APPROVAL_REQUIRED,EXIT_PROVIDER_UNAVAILABLE,EXIT_RETRYABLE_TRANSPORT,EXIT_POLICY_REFUSAL,EXIT_PARTIAL],
     });
+    if action == "bundle" {
+        let public_checks = checks.as_array().map(|items| items.iter().map(|check| json!({
+            "name":check.get("name"),
+            "ok":check.get("ok"),
+            "state":check.get("state"),
+            "expected":check.get("expected"),
+            "actual":check.get("actual"),
+            "initialized":check.get("initialized"),
+            "protection":check.get("protection"),
+        })).collect::<Vec<_>>()).unwrap_or_default();
+        let bundle = json!({
+            "schema":"penny.support-bundle.v1",
+            "generatedAtUnixMs":SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis(),
+            "productVersion":VERSION,
+            "protocolVersion":if protocol.is_empty() { Value::Null } else { Value::String(protocol.to_string()) },
+            "runtime":{
+                "state":state,
+                "managed":inspected.pointer("/manifest/managed").and_then(Value::as_bool),
+                "loopback":endpoint.starts_with("http://127.0.0.1:") || endpoint.starts_with("http://localhost:") || endpoint.starts_with("http://[::1]:"),
+                "bootIdPresent":inspected.pointer("/manifest/bootId").and_then(Value::as_str).is_some(),
+            },
+            "readiness":{
+                "state":runtime_status.as_ref().and_then(|value| value.pointer("/readiness/readinessState")),
+                "provider":runtime_status.as_ref().and_then(|value| value.pointer("/provider/activeProvider")).or_else(|| runtime_status.as_ref().and_then(|value| value.get("provider"))),
+                "modelId":runtime_status.as_ref().and_then(|value| value.pointer("/readiness/resolvedModel")),
+            },
+            "checks":public_checks,
+            "adapters":capabilities.as_ref().and_then(|value| value.get("features")).cloned().unwrap_or(Value::Null),
+            "privacy":{
+                "redacted":true,
+                "contentIncluded":false,
+                "pathsIncluded":false,
+                "secretsIncluded":false,
+                "excluded":["canonical memory","advisory archive","full transcripts","attachments","voice phrases/audio","private web/source content","provider secrets","absolute local paths","runtime log text"],
+            },
+        });
+        if let Some(destination) = cli.destination.as_deref() {
+            let path = std::path::PathBuf::from(destination);
+            if path.exists() && !cli.force {
+                return Err(CliError::approval(format!("doctor bundle destination already exists: {}. Re-run with --force to replace it", path.display())));
+            }
+            if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+                fs::create_dir_all(parent).map_err(|error| CliError::runtime("support_bundle_write_failed", error.to_string()))?;
+            }
+            fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&bundle).unwrap()))
+                .map_err(|error| CliError::runtime("support_bundle_write_failed", error.to_string()))?;
+            let written = json!({"schema":"penny.cli.doctor-bundle.v1","ok":true,"preview":false,"destination":path,"bytes":fs::metadata(&path).map(|item| item.len()).unwrap_or(0),"privacy":bundle.get("privacy")});
+            println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&written).unwrap() } else { serde_json::to_string(&written).unwrap() });
+        } else {
+            let preview = json!({"schema":"penny.cli.doctor-bundle.v1","ok":true,"preview":true,"wouldInclude":bundle,"destination":Value::Null});
+            println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&preview).unwrap() } else { serde_json::to_string(&preview).unwrap() });
+        }
+        return Ok(());
+    }
     if cli.output == OutputMode::Human {
         write_plain(io::stdout(), &UiEvent::Receipt {
             reaction: "Diagnostics are collected.".into(),
@@ -1408,7 +1477,7 @@ fn execute(cli: &args::Cli) -> Result<(), CliError> {
             } else { println!("{}", serde_json::to_string(&json!({"schema":"penny.cli.status.v1","ok":true,"host":host,"status":status})).unwrap()); }
             Ok(())
         }
-        Command::Doctor => execute_doctor(cli),
+        Command::Doctor { action } => execute_doctor(cli, action),
         Command::Ask { prompt } => execute_ask(cli, prompt),
         Command::Sessions { action, values } => execute_sessions(cli, action, values),
         Command::Writes { action, id } => execute_writes(cli, action, id.as_deref()),

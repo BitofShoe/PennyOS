@@ -64,3 +64,23 @@ test('memory tab has a visible pending-edit badge target and plain intro copy', 
   assert.doesNotMatch(memoryView, /PromptTruth/i);
   assert.match(memoryView, /trail behind recent replies/i);
 });
+
+test('settings expose secret-free CLI posture, dry-run PATH repair, and data-preserving disable copy', () => {
+  const html = readPublicIndex();
+  const script = fs.readFileSync(path.join(ROOT, 'public/js/penny-app.js'), 'utf8');
+  const start = html.indexOf('id="integrationsSettingsSection"');
+  const end = html.indexOf('id="localModelSetupSection"', start);
+  assert.notEqual(start, -1, 'CLI and integrations section should exist');
+  assert.notEqual(end, -1, 'local model setup should follow integrations');
+  const section = html.slice(start, end);
+  assert.match(section, /CLI \/ protocol/i);
+  assert.match(section, /CLI on PATH/i);
+  assert.match(section, /Sessions \/ clients/i);
+  assert.match(section, /Idle \/ network/i);
+  assert.match(section, /Uninstall and data guide/i);
+  assert.match(section, /preserves local memory by default/i);
+  assert.match(script, /Dry-run:/);
+  assert.match(script, /confirmationToken/);
+  assert.match(script, /penny mcp-config cursor/);
+  assert.doesNotMatch(section, /Access token|Bearer|penny_client_/i);
+});

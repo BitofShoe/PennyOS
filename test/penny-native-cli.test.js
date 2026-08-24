@@ -279,6 +279,30 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.equal(absentDiagnostics.fixesApplied, false);
     assert.equal(absentDiagnostics.checks.find((check) => check.name === 'runtime-state').ok, false);
 
+    const bundlePreview = await run(executable, ['doctor', 'bundle', '--json'], { env });
+    assert.equal(bundlePreview.code, 0, bundlePreview.stderr || bundlePreview.stdout);
+    const previewResult = JSON.parse(bundlePreview.stdout.trim());
+    assert.equal(previewResult.schema, 'penny.cli.doctor-bundle.v1');
+    assert.equal(previewResult.preview, true);
+    assert.equal(previewResult.wouldInclude.privacy.contentIncluded, false);
+    assert.equal(previewResult.wouldInclude.privacy.pathsIncluded, false);
+    assert.equal(previewResult.wouldInclude.privacy.secretsIncluded, false);
+    assert.equal(JSON.stringify(previewResult).includes('ATTACHMENT_SENTINEL_7b4f'), false);
+
+    const supportBundlePath = path.join(tempRoot, 'exports', 'penny-support.json');
+    const bundleWrite = await run(executable, ['doctor', 'bundle', '--out', supportBundlePath, '--json'], { env });
+    assert.equal(bundleWrite.code, 0, bundleWrite.stderr || bundleWrite.stdout);
+    const supportBundleText = fs.readFileSync(supportBundlePath, 'utf8');
+    const supportBundle = JSON.parse(supportBundleText);
+    assert.equal(supportBundle.schema, 'penny.support-bundle.v1');
+    assert.equal(supportBundle.privacy.redacted, true);
+    assert.equal(supportBundleText.includes(tempRoot), false);
+    assert.equal(supportBundleText.toLowerCase().includes(String(process.env.USERNAME || '').toLowerCase()), String(process.env.USERNAME || '').length === 0);
+    const bundleOverwriteRefused = await run(executable, ['doctor', 'bundle', '--out', supportBundlePath, '--json'], { env });
+    assert.equal(bundleOverwriteRefused.code, 4);
+    const bundleOverwrite = await run(executable, ['doctor', 'bundle', '--out', supportBundlePath, '--force', '--json'], { env });
+    assert.equal(bundleOverwrite.code, 0, bundleOverwrite.stderr || bundleOverwrite.stdout);
+
     const first = await run(executable, ['ask', 'First native turn', '--attach', textAttachment, '--attach', imageAttachment, '--new-session', '--json', '--timeout-ms', '60000'], { env });
     assert.equal(first.code, 0, first.stderr || first.stdout);
     const firstResult = JSON.parse(first.stdout.trim());
@@ -346,12 +370,12 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     const mcpInitialize = mcpMessages.find((message) => message.id === 1);
     const mcpTools = mcpMessages.find((message) => message.id === 2);
     assert.equal(mcpInitialize.result.serverInfo.name, 'pennyos');
-    assert.deepEqual(mcpTools.result.tools.map((tool) => tool.name).sort(), ['penny_memory_export', 'penny_memory_inspect', 'penny_status']);
+    assert.deepEqual(mcpTools.result.tools.map((tool) => tool.name).sort(), ['penny_ask', 'penny_memory_export', 'penny_memory_inspect', 'penny_sessions_list', 'penny_status', 'penny_writes_list']);
     assert.ok(mcpTools.result.tools.every((tool) => tool.annotations.readOnlyHint === true));
     const credentialsAfterMcp = JSON.parse(fs.readFileSync(clientCredentialsPath, 'utf8'));
     const mcpClients = Object.values(credentialsAfterMcp.clients).filter((client) => client.id.startsWith('penny-mcp_'));
     assert.equal(mcpClients.length, 1);
-    assert.deepEqual(mcpClients[0].scopes, ['status', 'memory-read']);
+    assert.deepEqual(mcpClients[0].scopes, ['status', 'memory-read', 'chat', 'workspace-request']);
     assert.ok(mcpClients[0].revokedAt, 'native MCP base credential must be revoked after stdio closes');
 
     const listedWrites = await run(executable, ['writes', 'list', '--json'], { env });
@@ -476,7 +500,7 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.equal(resumedResult.sessionId, firstResult.sessionId, 'second process should resume the newest server-owned session');
     assert.match(resumedResult.result.text, /Native CLI reply \d+/);
 
-    const streamed = await run(executable, ['ask', 'Stream this turn', '--json-stream', '--timeout-ms', '60000'], { env });
+    const streamed = await run(executable, ['ask', 'Stream this turn', '--json-stream', '--verbose', '--timeout-ms', '60000'], { env });
     assert.equal(streamed.code, 0, streamed.stderr || streamed.stdout);
     assert.doesNotMatch(streamed.stdout, /\x1b\[/, 'redirected JSONL must not contain ANSI controls');
     const events = streamed.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line));
@@ -486,6 +510,7 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     const done = events.findIndex((event) => event.event === 'done');
     assert.ok(firstDelta >= 0, 'stream must expose at least one message.delta event');
     assert.ok(done > firstDelta, 'done must follow message deltas');
+    assert.match(streamed.stderr, /Penny receipt .* protocol penny\.client\.v1 .* session .* turn /, 'verbose output must expose content-free correlation IDs on stderr');
 
     const beforeRestart = await run(executable, ['runtime', 'status', '--json'], { env });
     assert.equal(beforeRestart.code, 0, beforeRestart.stderr || beforeRestart.stdout);
