@@ -27,8 +27,8 @@
       "web": { "state": "available", "paidSearchRequired": false },
       "workspaceWrites": { "state": "available", "approvalRequired": true },
       "voice": { "state": "available", "ambientMicrophone": false },
-      "acp": { "state": "planned" },
-      "mcp": { "state": "planned", "defaultProfile": "read-only" },
+      "acp": { "state": "available" },
+      "mcp": { "state": "available", "defaultProfile": "read-only" },
       "openAiCompatibility": { "state": "disabled", "fidelity": "reduced" }
     },
     "limits": { "imageCount": 4, "imageBytesEach": 2097152, "imageBatchBytes": 5242880, "textAttachmentBytes": 225280, "requestBodyBytes": 10485760 },

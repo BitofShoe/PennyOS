@@ -54,6 +54,9 @@ test('capability builder emits a schema-valid truthful migration boundary', () =
   assert.equal(capabilities.features.sessions.state, 'available');
   assert.equal(capabilities.features.sessions.revisionControl, true);
   assert.equal(capabilities.features.sessions.migrationSourceRetained, true);
+  assert.equal(capabilities.features.acp.state, 'available');
+  assert.equal(capabilities.features.mcp.state, 'available');
+  assert.equal(capabilities.features.mcp.defaultProfile, 'read-only');
   assert.equal(capabilities.features.openAiCompatibility.fidelity, 'reduced');
   assert.equal(capabilities.provenance.memoryExtractionAuthority, 'trusted_user_input-only');
 });
