@@ -77,7 +77,10 @@ export function createAllMoodMouthVocabularyController(root, { windowRef = globa
     image.src = pack.poses[pose].src;
     image.alt = ''; image.decoding = 'async'; image.draggable = false;
     image.setAttribute?.('aria-hidden', 'true'); image.style.opacity = '0';
-    stack.insertBefore(image, frontHair); nodes[pose] = image;
+    // The final mood overlay contains the static rest mouth. Append dynamic
+    // viseme images above it; inserting before front hair leaves the overlay
+    // to paint a permanently still mouth over every pose.
+    stack.insertBefore(image, null); nodes[pose] = image;
   }
   let activePose = 'rest';
   const setMouthPose = (next = 'rest') => {

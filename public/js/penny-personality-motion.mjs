@@ -119,7 +119,9 @@ export function createPersonalityMotionController(root, { windowRef = globalThis
     image.setAttribute?.('aria-hidden', 'true');
     image.style.opacity = '0';
     image.style.transition = 'opacity 120ms ease-in-out';
-    stack.insertBefore(image, frontHair);
+    // Composition overlays are the final rest layer, so expressive controls
+    // must be appended above them to remain visible in the consumer renderer.
+    stack.insertBefore(image, null);
     createdControls.push(image);
     return image;
   };

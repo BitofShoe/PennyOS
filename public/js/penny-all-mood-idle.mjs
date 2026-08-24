@@ -89,7 +89,9 @@ export function createAllMoodIdleController(root, { windowRef = globalThis.windo
     image.draggable = false;
     image.setAttribute?.('aria-hidden', 'true');
     image.style.opacity = '0';
-    stack.insertBefore(image, nodes.frontHair);
+    // Mood overlays are the final rest layer. Dynamic eye/gaze controls must
+    // sit above that painted rest face or they remain present-but-invisible.
+    stack.insertBefore(image, null);
     return image;
   };
   const controls = {};

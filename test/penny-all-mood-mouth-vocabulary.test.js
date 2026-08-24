@@ -82,6 +82,8 @@ test('M5.3 controller shows exactly one manual pose, restores rest exactly, and 
   const controller = mouthApi.createAllMoodMouthVocabularyController(root, { windowRef, documentRef: doc, compositionPack: composition, idlePack: idle, mouthVocabularyPack: mouth });
   assert.ok(controller);
   assert.equal(root.dataset.mouthPose, 'rest');
+  const overlayIndex = images.findIndex((node) => node.dataset.compositionAsset === 'overlay-calm');
+  assert.ok(images.filter((node) => node.dataset.mouthPose).every((node) => images.indexOf(node) > overlayIndex), 'dynamic mouth controls must render above the painted rest-mouth overlay');
   for (const pose of ['closed', 'narrow', 'open', 'round']) {
     assert.equal(controller.setMouthPose(pose), pose);
     const active = images.filter((node) => node.dataset.mouthPose && node.style.opacity === '1');
