@@ -65,7 +65,14 @@ async function inspectCursorUi(port) {
   if (!browser) return [{ error: 'Cursor DevTools endpoint did not become available.' }];
   try {
     const evidence = [];
-    for (const page of await browser.pages()) {
+    let pages = [];
+    const pageDeadline = Date.now() + 15_000;
+    while (pages.length === 0 && Date.now() < pageDeadline) {
+      pages = await browser.pages();
+      if (pages.length === 0) await delay(250);
+    }
+    if (pages.length === 0) return [{ error: 'Cursor DevTools opened without a workbench page.' }];
+    for (const page of pages) {
       await page.keyboard.press('F1').catch(() => {});
       await page.keyboard.type('Open MCPs').catch(() => {});
       await delay(250);
