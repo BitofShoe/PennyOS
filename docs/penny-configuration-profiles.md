@@ -27,12 +27,12 @@ Use this when LM Studio is not the local model server.
 
 ```dotenv
 PENNY_LMSTUDIO_BASE=http://127.0.0.1:18080/v1
-PENNY_LMSTUDIO_EMBED_BASE=
+PENNY_LMSTUDIO_EMBED_BASE=http://127.0.0.1:18081/v1
 PENNY_LOCAL_LLM_BACKEND=llama_cpp
 PENNY_LOCAL_LLM_TRANSPORT=chat
 ```
 
-Boundary: `PENNY_LMSTUDIO_*` names are historical compatibility names for Penny's configured local OpenAI-compatible endpoint. Doctor skips LM Studio CLI/preset checks in this profile and validates `/v1/models` plus chat/tool readiness instead.
+Installed users can obtain the same profile with `penny provider detect-local`, followed by the explicit `penny provider connect-local detected --force` and `penny runtime restart` commands. Detection is loopback-only and read-only. Neither command manages the external model processes. `PENNY_LMSTUDIO_*` names are historical compatibility names for Penny's configured local OpenAI-compatible endpoint. Doctor skips LM Studio CLI/preset checks in this profile and validates `/v1/models` plus chat/tool readiness instead.
 
 ## Optional OpenAI Platform Cloud
 

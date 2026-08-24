@@ -459,6 +459,12 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
 
     const providerStatus = await run(executable, ['provider', 'status', '--json'], { env });
     assert.equal(providerStatus.code, 0, providerStatus.stderr || providerStatus.stdout);
+    const providerLocalConnected = await run(executable, ['provider', 'connect-local', `baseUrl=${model.baseUrl}`, `embedBaseUrl=${model.baseUrl}`, 'backend=openai_compatible', `chatModel=${MODEL_ID}`, `toolModel=${MODEL_ID}`, `embedModel=${MODEL_ID}`, '--force', '--json'], { env });
+    assert.equal(providerLocalConnected.code, 0, providerLocalConnected.stderr || providerLocalConnected.stdout);
+    const providerLocalResult = JSON.parse(providerLocalConnected.stdout.trim());
+    assert.equal(providerLocalResult.result.modelLifecycleMutation, false);
+    assert.equal(providerLocalResult.result.probe.chat.models[0].id, MODEL_ID);
+    assert.equal(providerLocalResult.authorization.revoked, true);
     const providerReset = await run(executable, ['provider', 'reset-local', `baseUrl=${model.baseUrl}`, `chatModel=${MODEL_ID}`, `toolModel=${MODEL_ID}`, `embedModel=${MODEL_ID}`, '--force', '--json'], { env });
     assert.equal(providerReset.code, 0, providerReset.stderr || providerReset.stdout);
     assert.equal(JSON.parse(providerReset.stdout.trim()).result.privacy.sendsPromptsOffDevice, false);

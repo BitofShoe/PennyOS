@@ -142,14 +142,11 @@ impl InlineRegion {
         let width = usize::from(columns.saturating_sub(4).max(20));
         let draft_lines = draft.lines().map(|line| (line.width().max(1) + width - 1) / width).sum::<usize>().max(1);
         let summary_lines = usize::from(!summary.is_empty());
-        self.terminal.resize(Rect::new(0, 0, columns, (draft_lines + summary_lines + 2).clamp(3, 9) as u16))?;
+        self.terminal.resize(Rect::new(0, 0, columns, (draft_lines + summary_lines + 3).clamp(4, 9) as u16))?;
         self.terminal.draw(|frame| {
             let color = if no_color { Color::Reset } else { OPERATION_FOCUS };
-            let title = Line::from(vec![
-                Span::styled("YOU", Style::default().fg(color).add_modifier(Modifier::BOLD)),
-                Span::raw(format!("  {mode} · {hint}")),
-            ]);
-            let mut lines = Vec::new();
+            let title = Line::from(Span::styled(" YOU ", Style::default().fg(color).add_modifier(Modifier::BOLD)));
+            let mut lines = vec![Line::styled(format!("  {mode} · {hint}"), Style::default().fg(if no_color { Color::Reset } else { TERMINAL_MUTED }))];
             if !summary.is_empty() { lines.push(Line::styled(summary.to_string(), Style::default().fg(if no_color { Color::Reset } else { OPERATION_WARNING }))); }
             if draft.is_empty() {
                 lines.push(Line::styled("Type to Penny…", Style::default().fg(if no_color { Color::Reset } else { TERMINAL_MUTED })));

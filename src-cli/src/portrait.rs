@@ -12,12 +12,12 @@ pub enum Mood { Calm, Thinking, Annoyed, Happy, Excited, Surprised, Flirty, Smug
 // Hand-authored logical pixels. Each pair of rows becomes one upper-half-block terminal row.
 // `.` is transparent and uses the active terminal background.
 pub const CALM: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSSSSSSSSSSSRRR",
     "RRSSKKSSSSSSKKSSRR",
     "RDSSKWPSSSSPWKSSDR",
@@ -29,12 +29,12 @@ pub const CALM: [&str; HEIGHT] = [
 ];
 
 pub const THINKING: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKKSSSSSSSSRRR",
     "RRSSSSSSSSSSKKSSRR",
     "RDSSKWPSSSSPWKSSDR",
@@ -46,12 +46,12 @@ pub const THINKING: [&str; HEIGHT] = [
 ];
 
 pub const ANNOYED: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKSSSSSSSKSRRR",
     "RRSSKSKSSSSKSKSSRR",
     "RDSSKKPSSSSPKKSSDR",
@@ -65,12 +65,12 @@ pub const ANNOYED: [&str; HEIGHT] = [
 // These five consumer-parity moods are separately drawn cell atlases. Their eye,
 // brow, and mouth silhouettes change geometrically; none is a palette swap.
 pub const HAPPY: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKSSSSSSKSSRRR",
     "RRSSKSKSSSSKSKSSRR",
     "RDSSSKSSSSSSKSSSDR",
@@ -82,12 +82,12 @@ pub const HAPPY: [&str; HEIGHT] = [
 ];
 
 pub const EXCITED: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKKSSSSKKSSRRR",
     "RRSSKWWKSSKWWKSSRR",
     "RDSSKPPKSSKPPKSSDR",
@@ -99,12 +99,12 @@ pub const EXCITED: [&str; HEIGHT] = [
 ];
 
 pub const SURPRISED: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKKSSSSKKSSRRR",
     "RRSSKWWKSSKWWKSSRR",
     "RDSSKPPKSSKPPKSSDR",
@@ -116,12 +116,12 @@ pub const SURPRISED: [&str; HEIGHT] = [
 ];
 
 pub const FLIRTY: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKKSSSSSKSSRRR",
     "RRSSKSKSSSSKSKSSRR",
     "RDSSSKSSSSPWKSSSDR",
@@ -133,12 +133,12 @@ pub const FLIRTY: [&str; HEIGHT] = [
 ];
 
 pub const SMUG: [&str; HEIGHT] = [
-    ".........O........",
-    "......OOOOO.......",
+    "........OO........",
+    "......OOOOOO......",
     "...OOOOOOOOOOOO...",
-    "..ORRRRRRRRRRRRO..",
-    ".RRRRRRRRRRRRRRRR.",
-    ".RRRRSSSSSSSSRRRR.",
+    ".OORRRRRRRRRRRROO.",
+    "ORRRRSSSSSSSSRRRRO",
+    "RRRSSSSSSSSSSSSRRR",
     "RRRSSKSSSSSSKKSRRR",
     "RRSSKSKSSSSKSKSSRR",
     "RDSSKWPSSSSSKSSSDR",

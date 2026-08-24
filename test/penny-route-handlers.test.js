@@ -255,6 +255,34 @@ test('provider routes expose cloud status and save OpenAI config without echoing
   }]);
 });
 
+test('local provider connect route passes an explicit loopback selection to the settings owner', async () => {
+  let response = null;
+  let connected = null;
+  const payload = {
+    baseUrl: 'http://127.0.0.1:18080/v1',
+    embedBaseUrl: 'http://127.0.0.1:18081/v1',
+    backend: 'llama_cpp',
+    chatModel: 'qwen-local',
+    embedModel: 'embeddinggemma-local',
+  };
+  const handlers = createPennyRouteHandlers({
+    sendJson(_res, statusCode, json) { response = { statusCode, json }; },
+    async safeReadBody() { return JSON.stringify(payload); },
+    async connectLocalProvider(value) {
+      connected = value;
+      return { ok: true, pendingProvider: 'local', restartRequired: true, modelLifecycleMutation: false };
+    },
+  });
+  assert.equal(await handlers.handleApiRoute({
+    req: { method: 'POST' },
+    res: {},
+    url: new URL('http://localhost/api/penny/provider/local/connect'),
+  }), true);
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json.modelLifecycleMutation, false);
+  assert.deepEqual(connected, payload);
+});
+
 test('web settings routes expose active state and save restart-required preferences', async () => {
   let response = null;
   let savedPayload = null;

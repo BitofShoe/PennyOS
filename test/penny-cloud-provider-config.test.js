@@ -6,9 +6,11 @@ const path = require('node:path');
 
 const {
   buildCloudProviderStatus,
+  buildLocalDefaultEnvPatch,
   buildOpenAiCloudEnvPatch,
   DEFAULT_OPENAI_CLOUD_MODELS,
   probeOpenAiCloudProvider,
+  probeLocalProvider,
   redactApiKey,
   upsertPennyEnvFile,
 } = require('../lib/penny-cloud-provider-config');
@@ -35,6 +37,39 @@ test('OpenAI cloud patch uses explicit cloud labels and compatible Penny env key
   assert.equal(patch.PENNY_LMSTUDIO_TOOL_MODEL, 'gpt-5.6');
   assert.equal(patch.PENNY_LMSTUDIO_EMBED_MODEL, 'text-embedding-3-small');
   assert.equal(patch.PENNY_LMSTUDIO_API_KEY, 'sk-test-secret');
+});
+
+test('local provider patch preserves separate llama.cpp chat and embedding services', () => {
+  const patch = buildLocalDefaultEnvPatch({
+    baseUrl: 'http://127.0.0.1:18080/v1',
+    embedBaseUrl: 'http://127.0.0.1:18081/v1',
+    backend: 'llama_cpp',
+    chatModel: 'qwen-local',
+    toolModel: 'qwen-local',
+    embedModel: 'embeddinggemma-local',
+  });
+  assert.equal(patch.PENNY_LOCAL_LLM_BACKEND, 'llama_cpp');
+  assert.equal(patch.PENNY_LOCAL_RUNTIME_LABEL, 'llama.cpp');
+  assert.equal(patch.PENNY_LOCAL_LLM_TRANSPORT, 'chat');
+  assert.equal(patch.PENNY_LMSTUDIO_BASE, 'http://127.0.0.1:18080/v1');
+  assert.equal(patch.PENNY_LMSTUDIO_EMBED_BASE, 'http://127.0.0.1:18081/v1');
+  assert.equal(patch.PENNY_LMSTUDIO_CHAT_MODEL, 'qwen-local');
+  assert.equal(patch.PENNY_LMSTUDIO_EMBED_MODEL, 'embeddinggemma-local');
+  assert.equal(patch.PENNY_SKIP_LMSTUDIO_PREP, '1');
+});
+
+test('local provider probe is loopback-only and returns exact exposed model identities', async () => {
+  let requested = '';
+  const result = await probeLocalProvider({
+    baseUrl: 'http://127.0.0.1:18080/v1',
+    fetchImpl: async (url) => {
+      requested = url;
+      return { ok: true, status: 200, async text() { return JSON.stringify({ data: [{ id: 'qwen-local', owned_by: 'llamacpp' }] }); } };
+    },
+  });
+  assert.equal(requested, 'http://127.0.0.1:18080/v1/models');
+  assert.deepEqual(result.models, [{ id: 'qwen-local', owner: 'llamacpp' }]);
+  await assert.rejects(() => probeLocalProvider({ baseUrl: 'https://example.com/v1' }), /loopback/);
 });
 
 test('OpenAI cloud model defaults have one backend owner instead of browser literals', () => {

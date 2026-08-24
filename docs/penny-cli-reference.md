@@ -48,7 +48,7 @@ penny
 | `penny writes` | `list`, `show [ID]`, `approve [ID]`, `deny [ID]`. | Approval uses a unique one-use `workspace-approve` credential. Interactive focus starts on details, never approve. |
 | `penny voice` | `status`, `configure key=value...`, `speak TEXT --out reply.wav`. | Configure requires `--force`; audio overwrite requires `--force`. No microphone is opened. |
 | `penny model` | `status`, `select chat MODEL tool MODEL embed MODEL fallback enabled|disabled`. | Selection requires `--force`; it stores preferences but never manages external model state. |
-| `penny provider` | `status`, `connect-openai key=value... --secret-stdin`, `reset-local key=value...`. | Provider changes require `--force`. Cloud disclosure is explicit and the secret comes from stdin. |
+| `penny provider` | `status`; read-only `detect-local`; `connect-local detected --force`; explicit `connect-local baseUrl=... chatModel=... --force`; `connect-openai key=value... --secret-stdin`; `reset-local key=value...`. | Detection uses bounded loopback `GET /v1/models` probes only. Connections require `--force` and never load, unload, restart, or switch an external model. Cloud disclosure is explicit and the secret comes from stdin. |
 | `penny runtime` | `start`, `status`, `logs`, `restart`, `stop`. | Exact manifest/PID/executable identity is revalidated; forced stop is explicit. |
 | `penny path` | `status`, `enable`, `disable`. | Current-user only, exact/idempotent/reversible, unrelated PATH entries preserved. Memory/app data are untouched. |
 | `penny completion` | `powershell`, `bash`, `zsh`, `fish`. | Prints a completion script; does not install it. |

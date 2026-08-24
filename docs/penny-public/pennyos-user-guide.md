@@ -342,11 +342,20 @@ pip install llama-cpp-python[server]
 python3 -m llama_cpp.server --model <model_path>
 ```
 
-Then point Penny at that server. Example `.env` shape:
+The installed CLI can detect common already-running loopback services and connect them explicitly:
+
+```powershell
+penny provider detect-local
+penny provider connect-local detected --force
+penny runtime restart
+```
+
+Detection uses read-only `GET /v1/models` requests. Applying the route never loads, unloads, restarts, or reconfigures llama.cpp. You can also point Penny at the server manually. Example `.env` shape:
 
 ```dotenv
 PENNY_LOCAL_LLM_BACKEND=llama_cpp
 PENNY_LMSTUDIO_BASE=http://127.0.0.1:18080/v1
+PENNY_LMSTUDIO_EMBED_BASE=http://127.0.0.1:18081/v1
 PENNY_LOCAL_LLM_TRANSPORT=chat
 ```
 

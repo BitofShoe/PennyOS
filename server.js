@@ -12,6 +12,7 @@ const {
   buildCloudProviderStatus,
   buildLocalDefaultEnvPatch,
   buildOpenAiCloudEnvPatch,
+  probeLocalProvider,
   probeOpenAiCloudProvider,
   upsertPennyEnvFile,
 } = require('./lib/penny-cloud-provider-config');
@@ -671,6 +672,75 @@ async function resetLocalProviderForRoute(payload = {}) {
       cloudMayCostMoney: false,
       warningRequired: false,
     },
+  };
+}
+
+async function connectLocalProviderForRoute(payload = {}) {
+  const baseUrl = String(payload.baseUrl || '').trim();
+  const embedBaseUrl = String(payload.embedBaseUrl || payload.embedBase || baseUrl).trim();
+  const chatModel = String(payload.chatModel || '').trim();
+  const toolModel = String(payload.toolModel || chatModel).trim();
+  const embedModel = String(payload.embedModel || '').trim();
+  const backend = String(payload.backend || 'openai_compatible').trim();
+  if (!baseUrl || !chatModel) throw createHttpStatusError(400, 'Local provider connection requires baseUrl and chatModel.');
+  const chatProbe = await probeLocalProvider({
+    fetchImpl: fetch,
+    baseUrl,
+    timeoutMs: Number(process.env.PENNY_LOCAL_PROVIDER_PROBE_MS || 3000),
+  });
+  if (!chatProbe.models.some((item) => item.id === chatModel)) {
+    throw createHttpStatusError(400, `Chat model ${chatModel} is not exposed by the selected local endpoint.`);
+  }
+  let embedProbe = null;
+  if (embedModel) {
+    embedProbe = await probeLocalProvider({
+      fetchImpl: fetch,
+      baseUrl: embedBaseUrl,
+      timeoutMs: Number(process.env.PENNY_LOCAL_PROVIDER_PROBE_MS || 3000),
+    });
+    if (!embedProbe.models.some((item) => item.id === embedModel)) {
+      throw createHttpStatusError(400, `Embedding model ${embedModel} is not exposed by the selected local endpoint.`);
+    }
+  }
+  const patch = buildLocalDefaultEnvPatch({
+    baseUrl,
+    embedBaseUrl,
+    chatModel,
+    toolModel,
+    embedModel: embedModel || 'text-embedding-nomic-embed-text-v1.5',
+    backend,
+    runtimeLabel: payload.runtimeLabel,
+    transport: payload.transport,
+  });
+  const write = upsertPennyEnvFile({ envFile: PENNY_ENV_FILE, patch });
+  pendingProviderConfig = {
+    provider: 'local',
+    backend: patch.PENNY_LOCAL_LLM_BACKEND,
+    runtimeLabel: patch.PENNY_LOCAL_RUNTIME_LABEL,
+    baseUrl: patch.PENNY_LMSTUDIO_BASE,
+    embedBaseUrl: patch.PENNY_LMSTUDIO_EMBED_BASE,
+    chatModel: patch.PENNY_LMSTUDIO_CHAT_MODEL,
+    toolModel: patch.PENNY_LMSTUDIO_TOOL_MODEL,
+    embedModel: patch.PENNY_LMSTUDIO_EMBED_MODEL,
+    updatedAt: new Date().toISOString(),
+  };
+  return {
+    ok: true,
+    activeProvider: buildCloudProviderStatus({ env: process.env }).activeProvider,
+    pendingProvider: 'local',
+    envFileConfigured: write.envFileConfigured,
+    updatedKeys: write.updatedKeys,
+    restartRequired: true,
+    restartHint: 'Restart the Penny runtime to use the selected local provider. Already-loaded models will not be started, stopped, or changed.',
+    modelLifecycleMutation: false,
+    privacy: {
+      localFirstDefault: true,
+      sendsPromptsOffDevice: false,
+      sendsMemoryContextOffDevice: false,
+      cloudMayCostMoney: false,
+      warningRequired: false,
+    },
+    probe: { chat: chatProbe, embed: embedProbe },
   };
 }
 /** Output ceilings, not targets. Higher caps avoid clipped long replies without forcing extra tokens if the model stops earlier. */
@@ -3820,6 +3890,7 @@ const routeHandlers = createPennyRouteHandlers({
   getRuntimeModelFallbackDisabled: getRuntimeModelFallbackDisabledApi,
   getProviderStatus: getProviderStatusForRoute,
   connectOpenAiProvider: connectOpenAiProviderForRoute,
+  connectLocalProvider: connectLocalProviderForRoute,
   resetLocalProvider: resetLocalProviderForRoute,
   getWebSettings: getWebSettingsForRoute,
   saveWebSettings: saveWebSettingsForRoute,

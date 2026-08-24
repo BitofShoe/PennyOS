@@ -277,6 +277,76 @@ fn request_json(endpoint: &str, method: &str, path: &str, token: Option<&str>, b
     Ok(value)
 }
 
+fn embedding_like_model(value: &str) -> bool {
+    let normalized = value.to_ascii_lowercase();
+    normalized.contains("embed") || normalized.contains("rerank")
+}
+
+fn probe_local_provider(base_url: &str, timeout_ms: u64) -> Option<Value> {
+    let response = http::request(base_url, "GET", "/v1/models", None, None, timeout_ms).ok()?;
+    if !(200..300).contains(&response.status) { return None; }
+    let body = http::json(&response).ok()?;
+    let rows = body.get("data").or_else(|| body.get("models")).and_then(Value::as_array)?;
+    let models = rows.iter().filter_map(|item| {
+        let id = item.as_str().or_else(|| item.get("id").or_else(|| item.get("model")).or_else(|| item.get("name")).and_then(Value::as_str))?.trim();
+        if id.is_empty() { return None; }
+        let owner = item.get("owned_by").and_then(Value::as_str).unwrap_or("");
+        Some(json!({"id":id,"owner":owner,"role":if embedding_like_model(id) { "embedding" } else { "chat" }}))
+    }).collect::<Vec<_>>();
+    if models.is_empty() { return None; }
+    let backend = if models.iter().any(|item| item.get("owner").and_then(Value::as_str).is_some_and(|owner| owner.to_ascii_lowercase().contains("llama"))) {
+        "llama_cpp"
+    } else if base_url.contains(":1234") {
+        "lm_studio"
+    } else {
+        "openai_compatible"
+    };
+    let roles = models.iter().filter_map(|item| item.get("role").and_then(Value::as_str)).collect::<Vec<_>>();
+    Some(json!({
+        "baseUrl":base_url,
+        "backend":backend,
+        "runtimeLabel":match backend { "llama_cpp" => "llama.cpp", "lm_studio" => "LM Studio", _ => "OpenAI-compatible local runtime" },
+        "models":models,
+        "chatCapable":roles.iter().any(|role| *role == "chat"),
+        "embeddingCapable":roles.iter().any(|role| *role == "embedding"),
+    }))
+}
+
+fn discover_local_providers(timeout_ms: u64) -> Vec<Value> {
+    [
+        "http://127.0.0.1:1234/v1",
+        "http://127.0.0.1:18080/v1",
+        "http://127.0.0.1:18081/v1",
+        "http://127.0.0.1:8080/v1",
+    ].into_iter().filter_map(|endpoint| probe_local_provider(endpoint, timeout_ms.min(750))).collect()
+}
+
+fn local_provider_connect_hint(candidates: &[Value]) -> Option<String> {
+    local_provider_connection_payload(candidates)?;
+    Some("penny provider connect-local detected --force".into())
+}
+
+fn local_provider_connection_payload(candidates: &[Value]) -> Option<Value> {
+    let chat = candidates.iter().find(|item| item.get("chatCapable").and_then(Value::as_bool) == Some(true))?;
+    let chat_base = chat.get("baseUrl").and_then(Value::as_str)?;
+    let backend = chat.get("backend").and_then(Value::as_str).unwrap_or("openai_compatible");
+    let chat_model = chat.get("models").and_then(Value::as_array)?.iter().find(|model| model.get("role").and_then(Value::as_str) == Some("chat"))?.get("id").and_then(Value::as_str)?;
+    let embed = candidates.iter().find(|item| item.get("embeddingCapable").and_then(Value::as_bool) == Some(true));
+    let mut payload = json!({
+        "baseUrl":chat_base,
+        "backend":backend,
+        "chatModel":chat_model,
+        "toolModel":chat_model,
+    });
+    if let Some(embed) = embed {
+        if let (Some(base), Some(model)) = (embed.get("baseUrl").and_then(Value::as_str), embed.get("models").and_then(Value::as_array).and_then(|models| models.iter().find(|model| model.get("role").and_then(Value::as_str) == Some("embedding"))).and_then(|model| model.get("id")).and_then(Value::as_str)) {
+            payload["embedBaseUrl"] = Value::String(base.into());
+            payload["embedModel"] = Value::String(model.into());
+        }
+    }
+    Some(payload)
+}
+
 fn generated_id(prefix: &str) -> String {
     let millis = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
     format!("{prefix}_{millis}_{}", std::process::id())
@@ -284,6 +354,12 @@ fn generated_id(prefix: &str) -> String {
 
 fn valid_session_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 128 && value.chars().enumerate().all(|(index, ch)| ch.is_ascii_alphanumeric() || (index > 0 && matches!(ch, '.' | '_' | ':' | '-')))
+}
+
+fn compact_session_id(value: &str) -> String {
+    if value.chars().count() <= 18 { return value.to_string(); }
+    let tail = value.chars().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect::<String>();
+    format!("{}…{tail}", value.chars().take(7).collect::<String>())
 }
 
 fn resolve_session(endpoint: &str, token: &str, cli: &args::Cli) -> Result<(String, u64), CliError> {
@@ -487,6 +563,8 @@ struct ChatStartup {
     endpoint: String,
     active_session: String,
     session_value: Value,
+    status: Value,
+    local_candidates: Vec<Value>,
 }
 
 fn discover_chat(cli: &args::Cli) -> Result<ChatStartup, CliError> {
@@ -497,7 +575,10 @@ fn discover_chat(cli: &args::Cli) -> Result<ChatStartup, CliError> {
         result => result?,
     };
     let session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{active_session}"), None, cli.timeout_ms)?;
-    Ok(ChatStartup { installed, host, endpoint, active_session, session_value })
+    let status = request_json(&endpoint, "GET", "/api/penny/status", None, None, cli.timeout_ms)?;
+    let readiness = status.pointer("/readiness/readinessState").and_then(Value::as_str).unwrap_or("unknown");
+    let local_candidates = if matches!(readiness, "ready" | "model_ready") { Vec::new() } else { discover_local_providers(750) };
+    Ok(ChatStartup { installed, host, endpoint, active_session, session_value, status, local_candidates })
 }
 
 fn await_chat_startup(cli: &args::Cli, receiver: &mpsc::Receiver<Result<ChatStartup, CliError>>, pending_input: &mut VecDeque<crossterm::event::Event>, composer: &mut composer::Composer, attachment_count: usize) -> Result<(ChatStartup, Option<composer::Outcome>), CliError> {
@@ -542,10 +623,25 @@ enum StreamUpdate {
 struct InteractiveTurn {
     cancelled: bool,
     exit_requested: bool,
+    failed: bool,
     text: String,
     turn_id: String,
     pending_input: VecDeque<crossterm::event::Event>,
     receipt: Value,
+}
+
+fn interactive_turn_failure(error: &CliError) -> UiEvent {
+    let next_action = if error.retryable {
+        "Your message is preserved. Use /retry when the provider is ready, or /status to inspect readiness."
+    } else {
+        "Your message is preserved. Use /status to inspect readiness or continue editing at the prompt."
+    };
+    UiEvent::Failure {
+        reaction: "That turn didn't make it through.".into(),
+        fact: format!("{} {next_action}", error.message),
+        code: error.code.clone(),
+        retryable: error.retryable,
+    }
 }
 
 fn strip_mood_tags(value: &str) -> String {
@@ -660,8 +756,23 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
                 }
             }
             Ok(StreamUpdate::Finished(result)) => {
-                let status = result.map_err(|message| CliError::runtime("stream_interrupted", message))?;
-                if !(200..300).contains(&status) && terminal_error.is_none() { terminal_error = Some(CliError::runtime("runtime_http_error", format!("Penny returned HTTP {status}"))); }
+                match result {
+                    Ok(status) if !(200..300).contains(&status) && terminal_error.is_none() => {
+                        terminal_error = Some(CliError::runtime("runtime_http_error", format!("Penny returned HTTP {status}")));
+                    }
+                    Err(message) if terminal_error.is_none() => {
+                        terminal_error = Some(CliError {
+                            schema: "penny.cli.error.v1",
+                            ok: false,
+                            code: "stream_interrupted".into(),
+                            message: "The reply stream was interrupted before Penny finished.".into(),
+                            exit_code: EXIT_RETRYABLE_TRANSPORT,
+                            retryable: true,
+                        });
+                        if cli.verbose { eprintln!("Penny stream receipt · {message}"); }
+                    }
+                    _ => {}
+                }
                 finished = true;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {},
@@ -673,18 +784,33 @@ fn execute_interactive_turn(cli: &args::Cli, endpoint: &str, token: &str, sessio
             pending_live = None;
         }
     }
-    if let Some(error) = terminal_error { return Err(error); }
     region.finish().map_err(|error| CliError::runtime("terminal_render_failed", error.to_string()))?;
-    if cancelled {
+    let failed = terminal_error.is_some();
+    if let Some(error) = terminal_error.as_ref() {
+        println!();
+        write_plain(io::stdout(), &interactive_turn_failure(error)).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    } else if cancelled {
+        println!();
         write_plain(io::stdout(), &UiEvent::Receipt { reaction: "Stopped.".into(), fact: "The active turn was cancelled and no assistant completion was persisted.".into(), receipt_id: turn_id.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     } else {
+        println!();
         write_plain(io::stdout(), &UiEvent::PennyReply { text: text.clone(), receipt_id: turn_id.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     }
+    println!();
+    io::stdout().flush().map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     if cli.verbose {
         eprintln!("Penny receipt · protocol penny.client.v1 · session {session_id} · turn {}", if turn_id.is_empty() { "unavailable" } else { &turn_id });
     }
-    let receipt = json!({"schema":"penny.cli.receipt.v1","turnId":turn_id,"cancelled":cancelled,"text":text,"events":receipt_events});
-    Ok(InteractiveTurn { cancelled, exit_requested, text, turn_id, pending_input, receipt })
+    let receipt = json!({
+        "schema":"penny.cli.receipt.v1",
+        "turnId":turn_id,
+        "cancelled":cancelled,
+        "failed":failed,
+        "terminalError":terminal_error.as_ref().map(|error| json!({"code":error.code,"retryable":error.retryable})),
+        "text":text,
+        "events":receipt_events
+    });
+    Ok(InteractiveTurn { cancelled, exit_requested, failed, text, turn_id, pending_input, receipt })
 }
 
 fn choose_session_panel(sessions: &[Value], no_color: bool) -> Result<Option<String>, CliError> {
@@ -1107,6 +1233,28 @@ fn execute_model(cli: &args::Cli, action: &str, values: &[String]) -> Result<(),
 }
 
 fn execute_provider(cli: &args::Cli, action: &str, values: &[String]) -> Result<(), CliError> {
+    if action == "detect-local" {
+        if !values.is_empty() { return Err(CliError::invalid("penny provider detect-local does not accept configuration values")); }
+        let candidates = discover_local_providers(cli.timeout_ms.min(750));
+        let result = json!({
+            "schema":"penny.cli.local-provider-discovery.v1",
+            "ok":true,
+            "probe":"GET /v1/models",
+            "loopbackOnly":true,
+            "modelLifecycleMutation":false,
+            "candidates":candidates,
+            "connectHint":local_provider_connect_hint(&candidates),
+        });
+        if cli.output == OutputMode::Human {
+            write_plain(io::stdout(), &UiEvent::Receipt {
+                reaction: if candidates.is_empty() { "No compatible local endpoint answered.".into() } else { "I found the local model stack.".into() },
+                fact: format!("{} compatible loopback service{} detected by read-only HTTP probes; no model state changed.", candidates.len(), if candidates.len() == 1 { "" } else { "s" }),
+                receipt_id: "provider.discovery".into(),
+            }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+            println!("{}", serde_json::to_string_pretty(&result).unwrap());
+        } else { println!("{}", serde_json::to_string(&result).unwrap()); }
+        return Ok(());
+    }
     let (installed, _, endpoint) = runtime_context(true)?;
     let (result, authorization) = match action {
         "status" => (request_with_client(&installed, &endpoint, "GET", "/api/penny/provider/status", None, cli.timeout_ms)?, None),
@@ -1122,6 +1270,17 @@ fn execute_provider(cli: &args::Cli, action: &str, values: &[String]) -> Result<
             body.insert("acceptCloudDisclosure".into(), Value::Bool(true));
             let payload = Value::Object(body);
             let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "provider-connect", "POST", "/api/penny/provider/openai/connect", Some(&payload), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        "connect-local" => {
+            require_force(cli, "penny provider connect-local", "persist a selected loopback OpenAI-compatible endpoint without loading, unloading, or switching any model")?;
+            let payload = if values == ["detected"] {
+                let candidates = discover_local_providers(cli.timeout_ms.min(750));
+                local_provider_connection_payload(&candidates).ok_or_else(|| CliError::runtime("local_provider_not_found", "No compatible loopback chat model was detected"))?
+            } else {
+                key_value_body(values)?
+            };
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "provider-local-connect", "POST", "/api/penny/provider/local/connect", Some(&payload), cli.timeout_ms)?;
             (value, Some(auth))
         }
         "reset-local" => {
@@ -1159,6 +1318,7 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
     let startup_session = cli.session.as_deref().unwrap_or(if cli.new_session { "new" } else { "resolving" });
     if !cli.no_art && !cli.no_color && render::responsive_art_width(crossterm::terminal::size().map(|value| value.0).unwrap_or(80)).is_some() {
         portrait::write(io::stdout(), portrait::Mood::Calm).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+        println!();
     }
     write_plain(io::stdout(), &UiEvent::Startup { version: VERSION.into(), session: startup_session.into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     write_plain(io::stdout(), &UiEvent::Progress { reaction: copy::select("startup", startup_session), fact: "Runtime and model readiness are being resolved independently.".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
@@ -1169,16 +1329,33 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
     let mut pending_input = VecDeque::new();
     let mut composer_state = composer::Composer::new();
     let (startup, mut pending_outcome) = await_chat_startup(cli, &startup_receiver, &mut pending_input, &mut composer_state, pending_attachments.len())?;
-    let ChatStartup { installed, host, endpoint, mut active_session, mut session_value } = startup;
+    let ChatStartup { installed, host, endpoint, mut active_session, mut session_value, status, local_candidates } = startup;
     let boot = host.pointer("/manifest/bootId").and_then(Value::as_str).unwrap_or("unknown");
-    println!("  Session: {active_session}");
-    write_plain(io::stdout(), &UiEvent::Readiness { runtime: format!("ready ({boot})"), model: "server-owned settings".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    let model_readiness = status.pointer("/readiness/readinessState").and_then(Value::as_str).unwrap_or("unknown");
+    let session_title = session_value.pointer("/session/title").and_then(Value::as_str).filter(|value| !value.trim().is_empty()).unwrap_or("New conversation");
+    let resolved_model = status.pointer("/readiness/resolvedModel").and_then(Value::as_str).filter(|value| !value.trim().is_empty());
+    println!("  Conversation: {session_title} · {}", compact_session_id(&active_session));
+    write_plain(io::stdout(), &UiEvent::Readiness {
+        runtime: format!("ready ({})", compact_session_id(boot)),
+        model: resolved_model.map(|model| format!("{model_readiness} · {model}")).unwrap_or_else(|| model_readiness.into()),
+    }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    if !local_candidates.is_empty() && !matches!(model_readiness, "ready" | "model_ready") {
+        let model_count = local_candidates.iter().filter_map(|candidate| candidate.get("models").and_then(Value::as_array)).map(Vec::len).sum::<usize>();
+        let hint = local_provider_connect_hint(&local_candidates).unwrap_or_else(|| "Run penny provider detect-local for details.".into());
+        write_plain(io::stdout(), &UiEvent::Failure {
+            reaction: "I found the local stack; it just isn't connected to Penny yet.".into(),
+            fact: format!("Detected {model_count} model{} across {} loopback service{}. No model was loaded, unloaded, or switched. To connect explicitly: {hint}", if model_count == 1 { "" } else { "s" }, local_candidates.len(), if local_candidates.len() == 1 { "" } else { "s" }),
+            code: "local_provider_detected".into(),
+            retryable: false,
+        }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
+    }
     for message in session_value.pointer("/session/messages").and_then(Value::as_array).cloned().unwrap_or_default() {
         let text = message.get("content").and_then(Value::as_str).unwrap_or("").to_string();
         let event = if message.get("role").and_then(Value::as_str) == Some("assistant") { UiEvent::PennyMessage { text } } else { UiEvent::UserMessage { text } };
+        println!();
         write_plain(io::stdout(), &event).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     }
-    print_interactive_help()?;
+    println!("\n  Enter sends · F2 multiline · /help commands · Ctrl+C cancels");
     if !pending_attachments.is_empty() {
         write_plain(io::stdout(), &UiEvent::Receipt { reaction: copy::select("attachment", "startup"), fact: format!("{} attachment{} staged for the next turn only; raw bytes will not be retained in the visible transcript.", pending_attachments.len(), if pending_attachments.len() == 1 { "" } else { "s" }), receipt_id: "attachments.pending".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
     }
@@ -1308,6 +1485,7 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
             if command != "/retry" || last_prompt.is_empty() { continue; }
         }
         let (prompt, retry_of) = if trimmed == "/retry" { (last_prompt.clone(), last_turn_id.clone()) } else { (input, String::new()) };
+        println!();
         write_plain(io::stdout(), &UiEvent::UserMessage { text: prompt.clone() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
         session_value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{active_session}"), None, cli.timeout_ms)?;
         let revision = session_value.pointer("/session/revision").and_then(Value::as_u64).ok_or_else(|| CliError::runtime("session_response_invalid", "Session response has no revision"))?;
@@ -1321,6 +1499,7 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
         if !turn.cancelled { last_prompt = prompt; last_turn_id = turn.turn_id.clone(); }
         pending_input.extend(turn.pending_input);
         latest_receipt = Some(turn.receipt);
+        let _ = turn.failed;
         let _ = turn.text;
     }
     Ok(())
@@ -1443,7 +1622,13 @@ fn execute_doctor(cli: &args::Cli, action: &str) -> Result<(), CliError> {
 fn execute(cli: &args::Cli) -> Result<(), CliError> {
     match &cli.command {
         Command::Version => { println!("penny {VERSION}"); Ok(()) }
-        Command::Help => { print!("{}", help()); Ok(()) }
+        Command::Help => {
+            print!("{}", help().replace(
+                "penny provider [status|connect-openai|reset-local]",
+                "penny provider [status|detect-local|connect-local|connect-openai|reset-local]",
+            ));
+            Ok(())
+        }
         Command::Completion { shell } => { print!("{}", completion(shell)?); Ok(()) }
         Command::Path { action } => {
             let result = path_registration::apply(action).map_err(|message| {
@@ -1505,5 +1690,62 @@ fn main() -> ExitCode {
     match execute(&cli) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS as u8),
         Err(error) => { emit_error(&error, cli.output); ExitCode::from(error.exit_code as u8) }
+    }
+}
+
+#[cfg(test)]
+mod main_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn interactive_provider_failure_is_rendered_as_a_recoverable_turn_not_a_process_error() {
+        let error = CliError {
+            schema: "penny.cli.error.v1",
+            ok: false,
+            code: "provider_unavailable".into(),
+            message: "The configured local model provider is unavailable.".into(),
+            exit_code: EXIT_PROVIDER_UNAVAILABLE,
+            retryable: true,
+        };
+        let event = interactive_turn_failure(&error);
+        let lines = render::plain_lines(&event).join("\n");
+        assert!(lines.contains("provider_unavailable"));
+        assert!(lines.contains("Your message is preserved"));
+        assert!(lines.contains("/retry"));
+    }
+
+    #[test]
+    fn local_provider_probe_is_read_only_and_classifies_llama_cpp_models() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let worker = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0u8; 2048];
+            let count = socket.read(&mut request).unwrap();
+            let text = String::from_utf8_lossy(&request[..count]);
+            assert!(text.starts_with("GET /v1/models HTTP/1.1"));
+            let body = r#"{"data":[{"id":"qwen-local","owned_by":"llamacpp"}]}"#;
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+        });
+        let candidate = probe_local_provider(&format!("http://127.0.0.1:{port}/v1"), 1000).unwrap();
+        assert_eq!(candidate["backend"], "llama_cpp");
+        assert_eq!(candidate["chatCapable"], true);
+        assert_eq!(candidate["models"][0]["id"], "qwen-local");
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn connect_hint_pairs_a_chat_service_with_a_separate_embedding_service() {
+        let candidates = vec![
+            json!({"baseUrl":"http://127.0.0.1:18080/v1","backend":"llama_cpp","chatCapable":true,"embeddingCapable":false,"models":[{"id":"qwen","role":"chat"}]}),
+            json!({"baseUrl":"http://127.0.0.1:18081/v1","backend":"llama_cpp","chatCapable":false,"embeddingCapable":true,"models":[{"id":"embeddinggemma","role":"embedding"}]}),
+        ];
+        let hint = local_provider_connect_hint(&candidates).unwrap();
+        assert_eq!(hint, "penny provider connect-local detected --force");
+        let payload = local_provider_connection_payload(&candidates).unwrap();
+        assert_eq!(payload["baseUrl"], "http://127.0.0.1:18080/v1");
+        assert_eq!(payload["embedBaseUrl"], "http://127.0.0.1:18081/v1");
     }
 }

@@ -111,10 +111,19 @@ Release signing is certificate-gated. `npm run release:sign:windows` performs a 
 
 `npm run doctor` is the same local environment check as `npm run preflight`. It reports Node/npm posture, local endpoint reachability, selected models, lane availability, compatible-model substitution, semantic-memory degradation, web-reading state, and LAN/token posture. Those states are separate; the deprecated `fallbackActive` field is only a compatibility projection.
 
-For llama.cpp or another already-running OpenAI-compatible endpoint, set the endpoint and backend in `.env`:
+For llama.cpp or another already-running OpenAI-compatible endpoint, the installed CLI can first inventory the common loopback endpoints without changing model state:
+
+```powershell
+penny provider detect-local
+penny provider connect-local detected --force
+penny runtime restart
+```
+
+`detect-local` probes only `GET /v1/models`. `connect-local` persists the detected chat and embedding endpoints after explicit confirmation. Restarting the Penny runtime applies that routing change; it does not restart llama.cpp, load or unload a model, or change the server configuration. For a manual source/dev profile, set the endpoint and backend in `.env`:
 
 ```dotenv
 PENNY_LMSTUDIO_BASE=http://127.0.0.1:18080/v1
+PENNY_LMSTUDIO_EMBED_BASE=http://127.0.0.1:18081/v1
 PENNY_LOCAL_LLM_BACKEND=llama_cpp
 PENNY_LOCAL_LLM_TRANSPORT=chat
 ```

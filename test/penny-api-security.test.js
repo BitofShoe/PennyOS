@@ -81,6 +81,7 @@ test('sensitive mutation routes require a token outside LAN mode', () => {
   const cases = [
     '/api/penny/lmstudio/model',
     '/api/penny/provider/openai/connect',
+    '/api/penny/provider/local/connect',
     '/api/penny/provider/local/reset',
     '/api/penny/web-settings',
     '/api/penny/voice/config',
