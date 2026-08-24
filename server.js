@@ -720,6 +720,7 @@ const WEB_SEARCH_ENABLED = process.env.PENNY_WEB_SEARCH_ENABLED === '1';
 const WEB_ANSWER_MODE = normalizeWebAnswerMode(process.env.PENNY_WEB_ANSWER_MODE);
 const WEB_SEARCH_TIMEOUT_MS = Number(process.env.PENNY_WEB_SEARCH_TIMEOUT_MS || 15000);
 const WEB_SEARCH_MAX_RESULTS = Number(process.env.PENNY_WEB_SEARCH_MAX_RESULTS || 6);
+const WEB_SEARCH_URL_TEMPLATE = process.env.PENNY_WEB_SEARCH_URL_TEMPLATE || 'https://lite.duckduckgo.com/lite/?q={query}';
 const WEB_FETCH_MAX_CHARS = Number(process.env.PENNY_WEB_FETCH_MAX_CHARS || 12000);
 const WEB_FETCH_MAX_BYTES = Number(process.env.PENNY_WEB_FETCH_MAX_BYTES || 900 * 1024);
 const WEB_USER_AGENT = process.env.PENNY_WEB_USER_AGENT || 'Penny/0.1 (+local tool search)';
@@ -1482,6 +1483,7 @@ const webToolsApi = createWebToolsApi({
   WEB_SEARCH_ENABLED,
   WEB_SEARCH_TIMEOUT_MS,
   WEB_SEARCH_MAX_RESULTS,
+  WEB_SEARCH_URL_TEMPLATE,
   WEB_FETCH_MAX_BYTES,
   WEB_FETCH_MAX_CHARS,
   clampNumber,

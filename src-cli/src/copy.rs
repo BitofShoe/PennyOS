@@ -39,6 +39,17 @@ const FAMILIES: &[(&str, &[&str])] = &[
     ("panel", PANEL), ("help", HELP), ("memory", MEMORY), ("web", WEB),
 ];
 
+// This is the production coverage matrix, kept beside the authored data so a
+// newly added surface cannot claim parity without naming its reviewed family.
+#[cfg(test)]
+const COVERAGE_MATRIX: &[(&str, &[&str])] = &[
+    ("startup-and-readiness", &["startup", "resume", "degraded"]),
+    ("work-and-tools", &["progress", "tool"]),
+    ("completion-and-recovery", &["completion", "no-result", "retry"]),
+    ("approval-and-failure", &["approval", "failure"]),
+    ("session-and-surfaces", &["session", "attachment", "panel", "help", "memory", "web"]),
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Preferences {
@@ -114,6 +125,15 @@ mod tests {
     fn bank_has_at_least_160_separate_fact_free_reactions() {
         assert!(FAMILIES.iter().map(|(_, values)| values.len()).sum::<usize>() >= 160);
         for (_, values) in FAMILIES { assert!(values.iter().all(|value| value.len() <= 72)); assert!(values.iter().all(|value| !value.contains('/') && !value.contains('\\'))); }
+    }
+
+    #[test]
+    fn coverage_matrix_names_every_family_exactly_once() {
+        let expected: BTreeSet<&str> = FAMILIES.iter().map(|(family, _)| *family).collect();
+        let covered: Vec<&str> = COVERAGE_MATRIX.iter().flat_map(|(_, families)| families.iter().copied()).collect();
+        assert_eq!(covered.iter().copied().collect::<BTreeSet<_>>(), expected);
+        assert_eq!(covered.len(), expected.len(), "a family appears in more than one coverage row");
+        assert!(COVERAGE_MATRIX.iter().all(|(_, families)| !families.is_empty()));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use render::{write_plain, InlineRegion, InteractiveTerminal, UiEvent};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::env;
+use std::fs;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 use std::sync::mpsc;
@@ -26,15 +27,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn help() -> &'static str {
-    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny writes [list|show|approve|deny] [ID]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
+    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit output path for binary results\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm an explicit mutation\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
 }
 
 fn completion(shell: &str) -> Result<String, CliError> {
     match shell {
-        "powershell" => Ok("Register-ArgumentCompleter -Native -CommandName penny -ScriptBlock { param($wordToComplete) 'ask','chat','status','doctor','sessions','writes','runtime','completion' | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_,$_,'ParameterValue',$_) } }\n".into()),
-        "bash" => Ok("complete -W 'ask chat status doctor sessions writes runtime completion' penny\n".into()),
-        "zsh" => Ok("compdef '_arguments 1:command:(ask chat status doctor sessions writes runtime completion)' penny\n".into()),
-        "fish" => Ok("complete -c penny -f -a 'ask chat status doctor sessions writes runtime completion'\n".into()),
+        "powershell" => Ok("Register-ArgumentCompleter -Native -CommandName penny -ScriptBlock { param($wordToComplete) 'ask','chat','status','doctor','sessions','memory','web','writes','voice','model','provider','runtime','completion' | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_,$_,'ParameterValue',$_) } }\n".into()),
+        "bash" => Ok("complete -W 'ask chat status doctor sessions memory web writes voice model provider runtime completion' penny\n".into()),
+        "zsh" => Ok("compdef '_arguments 1:command:(ask chat status doctor sessions memory web writes voice model provider runtime completion)' penny\n".into()),
+        "fish" => Ok("complete -c penny -f -a 'ask chat status doctor sessions memory web writes voice model provider runtime completion'\n".into()),
         _ => Err(CliError::invalid("completion shell must be powershell, bash, zsh, or fish")),
     }
 }
@@ -97,6 +98,25 @@ fn request_with_client(installed: &runtime::InstalledRuntime, endpoint: &str, me
             let replacement = bootstrap_client(installed)?;
             request_json(endpoint, method, path, Some(&replacement), body, timeout_ms)
         }
+        result => result,
+    }
+}
+
+fn request_raw_with_client(installed: &runtime::InstalledRuntime, endpoint: &str, method: &str, path: &str, body: Option<&Value>, timeout_ms: u64) -> Result<http::Response, CliError> {
+    fn once(endpoint: &str, method: &str, path: &str, token: &str, body: Option<&Value>, timeout_ms: u64) -> Result<http::Response, CliError> {
+        let response = http::request(endpoint, method, path, Some(token), body, timeout_ms).map_err(|message| CliError::runtime("transport_error", message))?;
+        if let Some(protocol) = response.headers.get("x-penny-protocol-version") {
+            if protocol != "penny.client.v1" { return Err(CliError::runtime("runtime_protocol_incompatible", format!("Penny returned unsupported protocol {protocol}"))); }
+        }
+        if !(200..300).contains(&response.status) {
+            let value = http::json(&response).unwrap_or_else(|_| json!({"error":"Penny returned a non-JSON failure"}));
+            return Err(public_http_error(&value, response.status));
+        }
+        Ok(response)
+    }
+    let token = client_token(installed)?;
+    match once(endpoint, method, path, &token, body, timeout_ms) {
+        Err(error) if stale_client_credential(&error) => once(endpoint, method, path, &bootstrap_client(installed)?, body, timeout_ms),
         result => result,
     }
 }
@@ -278,14 +298,14 @@ fn execute_sessions(cli: &args::Cli, action: &str, values: &[String]) -> Result<
         }
         "export" => request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{}/export", session_id(values)?), None, cli.timeout_ms)?,
         "purge" => {
-            if !cli.force { return Err(CliError::invalid("penny sessions purge requires --force; it clears visible transcript only, not canonical memory or advisory archive")); }
+            require_force(cli, "penny sessions purge", "clear visible transcript only; canonical memory and advisory archive remain separate")?;
             let id = session_id(values)?;
             let current = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{id}"), None, cli.timeout_ms)?;
             let revision = current.pointer("/session/revision").and_then(Value::as_u64).ok_or_else(|| CliError::runtime("session_response_invalid", "Session response has no revision"))?;
             request_with_client(&installed, &endpoint, "POST", &format!("/api/penny/sessions/{id}/purge"), Some(&json!({"expectedRevision":revision})), cli.timeout_ms)?
         }
         "delete" => {
-            if !cli.force { return Err(CliError::invalid("penny sessions delete requires --force; canonical memory and advisory archive remain separate")); }
+            require_force(cli, "penny sessions delete", "delete the selected transcript; canonical memory and advisory archive remain separate")?;
             let id = session_id(values)?;
             let current = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{id}"), None, cli.timeout_ms)?;
             let revision = current.pointer("/session/revision").and_then(Value::as_u64).ok_or_else(|| CliError::runtime("session_response_invalid", "Session response has no revision"))?;
@@ -615,33 +635,38 @@ fn resolve_pending_write<'a>(listed: &'a Value, id: Option<&str>) -> Result<&'a 
     }
 }
 
-fn explicit_workspace_decision(installed: &runtime::InstalledRuntime, endpoint: &str, decision: &str, id: &str, timeout_ms: u64) -> Result<Value, CliError> {
-    if !matches!(decision, "approve" | "deny") { return Err(CliError::invalid("workspace decision must be approve or deny")); }
-    let client_id = generated_id("penny-native-cli-workspace-decision");
+fn one_time_scoped_request(installed: &runtime::InstalledRuntime, endpoint: &str, scope: &str, label: &str, method: &str, path: &str, body: Option<&Value>, timeout_ms: u64) -> Result<(Value, Value), CliError> {
+    let client_id = generated_id("penny-native-cli-explicit-action");
     let issue_args = vec![
         "--client-id".to_string(), client_id.clone(),
-        "--label".to_string(), format!("Penny native CLI explicit {decision}"),
-        "--scopes".to_string(), "workspace-approve".to_string(),
+        "--label".to_string(), format!("Penny native CLI explicit {label}"),
+        "--scopes".to_string(), scope.to_string(),
     ];
     let issuance = runtime::invoke_host_with_args(installed, "issue-client", false, &issue_args)
-        .map_err(|message| CliError::runtime("approval_credential_issue_failed", message))?;
-    let token = issuance.get("token").and_then(Value::as_str).ok_or_else(|| CliError::runtime("approval_credential_issue_failed", "Penny runtime host did not disclose the one-time action token"))?;
-    let action_result = request_json(endpoint, "POST", &format!("/api/penny/workspace-writes/{decision}"), Some(token), Some(&json!({"id":id})), timeout_ms);
+        .map_err(|message| CliError::runtime("action_credential_issue_failed", message))?;
+    let token = issuance.get("token").and_then(Value::as_str).ok_or_else(|| CliError::runtime("action_credential_issue_failed", "Penny runtime host did not disclose the one-time action token"))?;
+    let action_result = request_json(endpoint, method, path, Some(token), body, timeout_ms);
     let revoke_args = vec!["--client-id".to_string(), client_id.clone()];
     let revocation = runtime::invoke_host_with_args(installed, "revoke-client", false, &revoke_args);
     match (action_result, revocation) {
-        (Ok(write), Ok(revoked)) => Ok(json!({
-            "schema":"penny.cli.workspace-write-decision.v1",
-            "ok":true,
-            "decision":decision,
-            "writeId":id,
-            "write":write.get("write").cloned().unwrap_or(write),
-            "authorization":{"clientId":client_id,"scopes":["workspace-approve"],"oneTime":true,"revoked":true,"revocation":revoked}
-        })),
+        (Ok(result), Ok(revoked)) => Ok((result, json!({"clientId":client_id,"scopes":[scope],"oneTime":true,"revoked":true,"revocation":revoked}))),
         (Err(error), Ok(_)) => Err(error),
-        (Ok(_), Err(message)) => Err(CliError::runtime("approval_credential_revoke_failed_after_decision", format!("The {decision} decision completed, but its one-time credential could not be revoked: {message}"))),
+        (Ok(_), Err(message)) => Err(CliError::runtime("action_credential_revoke_failed_after_mutation", format!("The explicit {label} action completed, but its one-time credential could not be revoked: {message}"))),
         (Err(error), Err(_)) => Err(error),
     }
+}
+
+fn explicit_workspace_decision(installed: &runtime::InstalledRuntime, endpoint: &str, decision: &str, id: &str, timeout_ms: u64) -> Result<Value, CliError> {
+    if !matches!(decision, "approve" | "deny") { return Err(CliError::invalid("workspace decision must be approve or deny")); }
+    let (write, authorization) = one_time_scoped_request(installed, endpoint, "workspace-approve", decision, "POST", &format!("/api/penny/workspace-writes/{decision}"), Some(&json!({"id":id})), timeout_ms)?;
+    Ok(json!({
+        "schema":"penny.cli.workspace-write-decision.v1",
+        "ok":true,
+        "decision":decision,
+        "writeId":id,
+        "write":write.get("write").cloned().unwrap_or(write),
+        "authorization":authorization
+    }))
 }
 
 fn choose_workspace_write_panel(writes: &[Value], no_color: bool) -> Result<Option<String>, CliError> {
@@ -737,6 +762,223 @@ fn execute_writes(cli: &args::Cli, action: &str, id: Option<&str>) -> Result<(),
     } else {
         println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&result).unwrap() } else { serde_json::to_string(&result).unwrap() });
     }
+    Ok(())
+}
+
+fn require_force(cli: &args::Cli, action: &str, consequence: &str) -> Result<(), CliError> {
+    if cli.force { return Ok(()); }
+    Err(CliError::approval(format!("{action} requires --force to confirm: {consequence}")))
+}
+
+fn feature_session_id(cli: &args::Cli) -> Result<&str, CliError> {
+    let id = cli.session.as_deref().unwrap_or("default");
+    if !valid_session_id(id) { return Err(CliError::invalid("--session contains unsupported characters")); }
+    Ok(id)
+}
+
+fn emit_feature_result(cli: &args::Cli, schema: &str, action: &str, result: Value, authorization: Option<Value>) {
+    let output = json!({"schema":schema,"ok":true,"action":action,"result":result,"authorization":authorization});
+    println!("{}", if cli.output == OutputMode::Human { serde_json::to_string_pretty(&output).unwrap() } else { serde_json::to_string(&output).unwrap() });
+}
+
+fn execute_memory(cli: &args::Cli, action: &str, values: &[String]) -> Result<(), CliError> {
+    let (installed, _, endpoint) = runtime_context(true)?;
+    let session_id = feature_session_id(cli)?;
+    let session_query = format!("sessionId={session_id}");
+    let (result, authorization) = match action {
+        "inspect" => (request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/memory/inspector?{session_query}"), None, cli.timeout_ms)?, None),
+        "export" => (request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/memory/export?{session_query}"), None, cli.timeout_ms)?, None),
+        "add" => {
+            require_force(cli, "penny memory add", "add explicit canonical memory for this session")?;
+            let text = values.join(" ").trim().to_string();
+            if text.is_empty() || text.len() > 4000 { return Err(CliError::invalid("memory add requires 1 to 4000 characters")); }
+            let current = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/memory?{session_query}"), None, cli.timeout_ms)?;
+            let mut memories = current.pointer("/memory/memories").and_then(Value::as_array).cloned().unwrap_or_default();
+            memories.insert(0, json!({"text":text,"kind":"fact","source":"explicit-cli"}));
+            let body = json!({"sessionId":session_id,"patch":{"memories":memories}});
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "memory-write", "memory-add", "PATCH", "/api/penny/memory", Some(&body), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        "remove" => {
+            require_force(cli, "penny memory remove", "remove one explicit canonical memory item")?;
+            let index = values.first().ok_or_else(|| CliError::invalid("memory remove requires a 1-based item number"))?.parse::<usize>().map_err(|_| CliError::invalid("memory remove requires a 1-based item number"))?;
+            let current = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/memory?{session_query}"), None, cli.timeout_ms)?;
+            let mut memories = current.pointer("/memory/memories").and_then(Value::as_array).cloned().unwrap_or_default();
+            if index == 0 || index > memories.len() { return Err(CliError::invalid("memory item number is out of range")); }
+            let removed = memories.remove(index - 1);
+            let body = json!({"sessionId":session_id,"patch":{"memories":memories}});
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "memory-write", "memory-remove", "PATCH", "/api/penny/memory", Some(&body), cli.timeout_ms)?;
+            (json!({"memory":value.get("memory"),"removed":removed,"authority":"explicit-canonical"}), Some(auth))
+        }
+        "review" if values.is_empty() => (request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/memory/inspector?{session_query}"), None, cli.timeout_ms)?, None),
+        "review" => {
+            require_force(cli, "penny memory review", "approve or reject one advisory promotion candidate")?;
+            let decision = values.first().map(String::as_str).unwrap_or("");
+            if !matches!(decision, "approve" | "reject") { return Err(CliError::invalid("memory review requires approve or reject")); }
+            let id = values.get(1).ok_or_else(|| CliError::invalid("memory review requires a queue ID"))?;
+            let body = json!({"sessionId":session_id,"queueId":id,"action":decision});
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "memory-write", "memory-review", "POST", "/api/penny/memory/review", Some(&body), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        "purge" => {
+            require_force(cli, "penny memory purge", "delete the selected canonical/advisory memory layers")?;
+            let target = values.first().map(String::as_str).ok_or_else(|| CliError::invalid("memory purge requires explicit, session, global, or all"))?;
+            let body = match target {
+                "explicit" => json!({"sessionId":session_id,"clearExplicit":true}),
+                "session" => json!({"sessionId":session_id,"clearSessionArchive":true,"clearEmbeddings":true}),
+                "global" => json!({"sessionId":session_id,"clearGlobalArchive":true,"clearEmbeddings":true}),
+                "all" => json!({"sessionId":session_id,"clearExplicit":true,"clearSessionArchive":true,"clearGlobalArchive":true,"clearEmbeddings":true}),
+                _ => return Err(CliError::invalid("memory purge requires explicit, session, global, or all")),
+            };
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "memory-write", "memory-purge", "POST", "/api/penny/memory/purge", Some(&body), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        other => return Err(CliError::invalid(format!("unsupported memory action: {other}"))),
+    };
+    emit_feature_result(cli, "penny.cli.memory-result.v1", action, result, authorization);
+    Ok(())
+}
+
+fn execute_web(cli: &args::Cli, action: &str, values: &[String]) -> Result<(), CliError> {
+    if matches!(action, "search" | "read") {
+        let query = values.join(" ").trim().to_string();
+        if query.is_empty() { return Err(CliError::invalid(format!("web {action} requires a query or URL"))); }
+        let prompt = if action == "search" {
+            format!("Search the web for {query}\nOpen the top result, read the page, and return source citations plus a concise evidence receipt.")
+        } else {
+            format!("Read this web source:\n{query}\nReturn the direct source URL and an evidence receipt.")
+        };
+        return execute_ask(cli, &prompt);
+    }
+    let (installed, _, endpoint) = runtime_context(true)?;
+    let (result, authorization) = match action {
+        "status" => (request_with_client(&installed, &endpoint, "GET", "/api/penny/web-settings", None, cli.timeout_ms)?, None),
+        "enable" | "disable" => {
+            require_force(cli, &format!("penny web {action}"), "update Penny's persisted web settings and require a runtime restart")?;
+            let mode = values.first().map(String::as_str).unwrap_or("model");
+            if !matches!(mode, "model" | "direct") { return Err(CliError::invalid("web answer mode must be model or direct")); }
+            let body = json!({"enabled":action == "enable","answerMode":mode});
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "web-settings", "POST", "/api/penny/web-settings", Some(&body), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        "mode" => {
+            require_force(cli, "penny web mode", "update Penny's persisted web answer mode and require a runtime restart")?;
+            let mode = values.first().map(String::as_str).ok_or_else(|| CliError::invalid("web mode requires model or direct"))?;
+            if !matches!(mode, "model" | "direct") { return Err(CliError::invalid("web mode requires model or direct")); }
+            let current = request_with_client(&installed, &endpoint, "GET", "/api/penny/web-settings", None, cli.timeout_ms)?;
+            let enabled = current.get("pending").and_then(|value| value.get("enabled")).or_else(|| current.get("enabled")).and_then(Value::as_bool).unwrap_or(false);
+            let body = json!({"enabled":enabled,"answerMode":mode});
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "web-settings", "POST", "/api/penny/web-settings", Some(&body), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        other => return Err(CliError::invalid(format!("unsupported web action: {other}"))),
+    };
+    emit_feature_result(cli, "penny.cli.web-result.v1", action, result, authorization);
+    Ok(())
+}
+
+fn scalar_value(raw: &str) -> Value {
+    match raw {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => raw.parse::<f64>().ok().and_then(serde_json::Number::from_f64).map(Value::Number).unwrap_or_else(|| Value::String(raw.to_string())),
+    }
+}
+
+fn key_value_body(values: &[String]) -> Result<Value, CliError> {
+    let mut object = serde_json::Map::new();
+    for value in values {
+        let (key, raw) = value.split_once('=').ok_or_else(|| CliError::invalid("configuration values must use key=value"))?;
+        if key.is_empty() || raw.is_empty() { return Err(CliError::invalid("configuration values must use non-empty key=value")); }
+        object.insert(key.to_string(), scalar_value(raw));
+    }
+    Ok(Value::Object(object))
+}
+
+fn execute_voice(cli: &args::Cli, action: &str, values: &[String]) -> Result<(), CliError> {
+    let (installed, _, endpoint) = runtime_context(true)?;
+    match action {
+        "status" => {
+            let result = request_with_client(&installed, &endpoint, "GET", "/api/penny/voice/status", None, cli.timeout_ms)?;
+            emit_feature_result(cli, "penny.cli.voice-result.v1", action, result, None);
+        }
+        "configure" => {
+            require_force(cli, "penny voice configure", "persist local voice settings; ambient microphone capture remains disabled")?;
+            let body = key_value_body(values)?;
+            let (result, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "voice-config", "POST", "/api/penny/voice/config", Some(&body), cli.timeout_ms)?;
+            emit_feature_result(cli, "penny.cli.voice-result.v1", action, result, Some(auth));
+        }
+        "speak" => {
+            let text = values.join(" ").trim().to_string();
+            if text.is_empty() || text.len() > 8000 { return Err(CliError::invalid("voice speak requires 1 to 8000 characters")); }
+            let destination = cli.destination.as_deref().ok_or_else(|| CliError::invalid("voice speak requires --out <PATH>; Penny never starts ambient microphone capture"))?;
+            let path = std::path::PathBuf::from(destination);
+            if path.exists() && !cli.force { return Err(CliError::approval("voice output already exists; use --force to confirm replacement")); }
+            let response = request_raw_with_client(&installed, &endpoint, "POST", "/api/penny/voice/speech", Some(&json!({"text":text})), cli.timeout_ms)?;
+            if response.body.len() > 20 * 1024 * 1024 { return Err(CliError::runtime("voice_output_too_large", "Penny voice output exceeded 20 MiB")); }
+            if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) { fs::create_dir_all(parent).map_err(|error| CliError::runtime("voice_output_failed", error.to_string()))?; }
+            fs::write(&path, &response.body).map_err(|error| CliError::runtime("voice_output_failed", error.to_string()))?;
+            emit_feature_result(cli, "penny.cli.voice-result.v1", action, json!({"path":path,"bytes":response.body.len(),"contentType":response.headers.get("content-type"),"ambientMicrophoneCapture":false}), None);
+        }
+        other => return Err(CliError::invalid(format!("unsupported voice action: {other}"))),
+    }
+    Ok(())
+}
+
+fn execute_model(cli: &args::Cli, action: &str, values: &[String]) -> Result<(), CliError> {
+    let (installed, _, endpoint) = runtime_context(true)?;
+    let (result, authorization) = match action {
+        "status" => (request_with_client(&installed, &endpoint, "GET", "/api/penny/lmstudio/status", None, cli.timeout_ms)?, None),
+        "select" => {
+            require_force(cli, "penny model select", "update Penny's runtime model preferences without loading or unloading a model")?;
+            if values.len() % 2 != 0 || values.is_empty() { return Err(CliError::invalid("model select requires pairs such as chat <id>, tool <id>, embed <id>, or fallback enabled|disabled")); }
+            let mut body = serde_json::Map::new();
+            for pair in values.chunks(2) {
+                match pair[0].as_str() {
+                    "chat" => { body.insert("chatModel".into(), Value::String(pair[1].clone())); }
+                    "tool" => { body.insert("toolModel".into(), Value::String(pair[1].clone())); }
+                    "embed" => { body.insert("embedModel".into(), Value::String(pair[1].clone())); }
+                    "fallback" if matches!(pair[1].as_str(), "enabled" | "disabled") => { body.insert("disableModelFallback".into(), Value::Bool(pair[1] == "disabled")); }
+                    other => return Err(CliError::invalid(format!("unsupported model preference: {other}"))),
+                };
+            }
+            let payload = Value::Object(body);
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "model-preference", "POST", "/api/penny/lmstudio/model", Some(&payload), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        other => return Err(CliError::invalid(format!("unsupported model action: {other}"))),
+    };
+    emit_feature_result(cli, "penny.cli.model-result.v1", action, result, authorization);
+    Ok(())
+}
+
+fn execute_provider(cli: &args::Cli, action: &str, values: &[String]) -> Result<(), CliError> {
+    let (installed, _, endpoint) = runtime_context(true)?;
+    let (result, authorization) = match action {
+        "status" => (request_with_client(&installed, &endpoint, "GET", "/api/penny/provider/status", None, cli.timeout_ms)?, None),
+        "connect-openai" => {
+            require_force(cli, "penny provider connect-openai", "send the supplied API key to the configured OpenAI endpoint and persist provider settings")?;
+            if !cli.secret_stdin { return Err(CliError::approval("provider connect-openai requires --secret-stdin so the API key is not placed in command history")); }
+            let mut secret = String::new();
+            io::stdin().read_to_string(&mut secret).map_err(|error| CliError::runtime("secret_input_failed", error.to_string()))?;
+            let secret = secret.trim();
+            if secret.is_empty() || secret.len() > 4096 { return Err(CliError::invalid("redirected provider secret must contain 1 to 4096 characters")); }
+            let mut body = key_value_body(values)?.as_object().cloned().unwrap_or_default();
+            body.insert("apiKey".into(), Value::String(secret.to_string()));
+            body.insert("acceptCloudDisclosure".into(), Value::Bool(true));
+            let payload = Value::Object(body);
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "provider-connect", "POST", "/api/penny/provider/openai/connect", Some(&payload), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        "reset-local" => {
+            require_force(cli, "penny provider reset-local", "reset persisted local-provider settings without implicit model lifecycle changes")?;
+            let payload = key_value_body(values)?;
+            let (value, auth) = one_time_scoped_request(&installed, &endpoint, "settings", "provider-reset", "POST", "/api/penny/provider/local/reset", Some(&payload), cli.timeout_ms)?;
+            (value, Some(auth))
+        }
+        other => return Err(CliError::invalid(format!("unsupported provider action: {other}"))),
+    };
+    emit_feature_result(cli, "penny.cli.provider-result.v1", action, result, authorization);
     Ok(())
 }
 
@@ -855,7 +1097,17 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
                 }
                 "/portrait" => {
                     let mood_name = parts.next().unwrap_or("calm");
-                    let mood = match mood_name { "calm" => portrait::Mood::Calm, "thinking" => portrait::Mood::Thinking, "annoyed" => portrait::Mood::Annoyed, _ => return Err(CliError::invalid("portrait mood must be calm, thinking, or annoyed")) };
+                    let mood = match mood_name {
+                        "calm" => portrait::Mood::Calm,
+                        "thinking" => portrait::Mood::Thinking,
+                        "annoyed" => portrait::Mood::Annoyed,
+                        "happy" => portrait::Mood::Happy,
+                        "excited" => portrait::Mood::Excited,
+                        "surprised" => portrait::Mood::Surprised,
+                        "flirty" => portrait::Mood::Flirty,
+                        "smug" => portrait::Mood::Smug,
+                        _ => return Err(CliError::invalid("portrait mood must be calm, thinking, annoyed, happy, excited, surprised, flirty, or smug")),
+                    };
                     let columns = crossterm::terminal::size().map(|value| value.0).unwrap_or(80);
                     if cli.no_art || cli.no_color || render::responsive_art_width(columns).is_none() {
                         write_plain(io::stdout(), &UiEvent::Failure { reaction: copy::select("no-result", "portrait"), fact: format!("Portrait omitted at {columns} columns or under the active no-art/no-color setting; semantic labels remain available."), code: "portrait_not_legible".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?;
@@ -884,7 +1136,18 @@ fn execute_chat(cli: &args::Cli) -> Result<(), CliError> {
                 }
                 "/retry" if last_prompt.is_empty() => write_plain(io::stdout(), &UiEvent::Failure { reaction: "Nothing to replay yet.".into(), fact: "This session has no prior user turn.".into(), code: "retry_unavailable".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
                 "/writes" => interactive_workspace_writes(&installed, &endpoint, cli)?,
-                "/memory" | "/web" | "/voice" => write_plain(io::stdout(), &UiEvent::Receipt { reaction: "That opens as a typed command.".into(), fact: format!("Exit chat and run `penny {}`; mutations still require explicit approval.", &command[1..]), receipt_id: "chat.command-fallback".into() }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
+                "/memory" => {
+                    let value = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/memory/inspector?sessionId={active_session}"), None, cli.timeout_ms)?;
+                    println!("{}", serde_json::to_string_pretty(&value).unwrap());
+                }
+                "/web" => {
+                    let value = request_with_client(&installed, &endpoint, "GET", "/api/penny/web-settings", None, cli.timeout_ms)?;
+                    println!("{}", serde_json::to_string_pretty(&value).unwrap());
+                }
+                "/voice" => {
+                    let value = request_with_client(&installed, &endpoint, "GET", "/api/penny/voice/status", None, cli.timeout_ms)?;
+                    println!("{}", serde_json::to_string_pretty(&value).unwrap());
+                }
                 "/retry" => {},
                 _ => write_plain(io::stdout(), &UiEvent::Failure { reaction: "I don’t know that slash command.".into(), fact: "Use /help to list supported chat commands.".into(), code: "unknown_chat_command".into(), retryable: false }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
             }
@@ -1007,6 +1270,11 @@ fn execute(cli: &args::Cli) -> Result<(), CliError> {
         Command::Ask { prompt } => execute_ask(cli, prompt),
         Command::Sessions { action, values } => execute_sessions(cli, action, values),
         Command::Writes { action, id } => execute_writes(cli, action, id.as_deref()),
+        Command::Memory { action, values } => execute_memory(cli, action, values),
+        Command::Web { action, values } => execute_web(cli, action, values),
+        Command::Voice { action, values } => execute_voice(cli, action, values),
+        Command::Model { action, values } => execute_model(cli, action, values),
+        Command::Provider { action, values } => execute_provider(cli, action, values),
         Command::Chat => execute_chat(cli),
     }
 }

@@ -15,6 +15,11 @@ pub enum Command {
     Doctor,
     Sessions { action: String, values: Vec<String> },
     Writes { action: String, id: Option<String> },
+    Memory { action: String, values: Vec<String> },
+    Web { action: String, values: Vec<String> },
+    Voice { action: String, values: Vec<String> },
+    Model { action: String, values: Vec<String> },
+    Provider { action: String, values: Vec<String> },
     Runtime { action: String, force: bool },
     Path { action: String },
     Completion { shell: String },
@@ -34,6 +39,8 @@ pub struct Cli {
     pub idempotency_key: Option<String>,
     pub force: bool,
     pub attachments: Vec<String>,
+    pub destination: Option<String>,
+    pub secret_stdin: bool,
 }
 
 fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
@@ -61,6 +68,8 @@ where
     let mut positional = Vec::new();
     let mut force = false;
     let mut attachments = Vec::new();
+    let mut destination = None;
+    let mut secret_stdin = false;
     let mut index = 0;
     while index < args.len() {
         let item = &args[index];
@@ -78,6 +87,8 @@ where
             "--session" => session = Some(value(&args, &mut index, item)?),
             "--idempotency-key" => idempotency_key = Some(value(&args, &mut index, item)?),
             "--attach" => attachments.push(value(&args, &mut index, item)?),
+            "--out" => destination = Some(value(&args, &mut index, item)?),
+            "--secret-stdin" => secret_stdin = true,
             "--version" | "-V" => positional.push("version".to_string()),
             "--help" | "-h" => positional.push("help".to_string()),
             _ if item.starts_with('-') => return Err(format!("unknown option: {item}")),
@@ -103,6 +114,11 @@ where
             action: positional.get(1).cloned().unwrap_or_else(|| "list".to_string()),
             id: positional.get(2).cloned(),
         },
+        Some("memory") => Command::Memory { action: positional.get(1).cloned().unwrap_or_else(|| "inspect".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
+        Some("web") => Command::Web { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
+        Some("voice") => Command::Voice { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
+        Some("model") => Command::Model { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
+        Some("provider") => Command::Provider { action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()), values: positional.get(2..).unwrap_or(&[]).to_vec() },
         Some("runtime") => Command::Runtime {
             action: positional.get(1).cloned().unwrap_or_else(|| "status".to_string()),
             force,
@@ -118,7 +134,7 @@ where
     if new_session && session.is_some() {
         return Err("--new-session and --session cannot be used together".to_string());
     }
-    Ok(Cli { command, output, no_color, no_art, timeout_ms, session, new_session, idempotency_key, force, attachments })
+    Ok(Cli { command, output, no_color, no_art, timeout_ms, session, new_session, idempotency_key, force, attachments, destination, secret_stdin })
 }
 
 #[cfg(test)]
@@ -160,5 +176,14 @@ mod tests {
     fn session_selection_is_unambiguous() {
         let error = parse(["--session", "one", "--new-session"].into_iter().map(OsString::from)).unwrap_err();
         assert!(error.contains("cannot"));
+    }
+
+    #[test]
+    fn parity_commands_keep_action_values_and_sensitive_io_flags_explicit() {
+        assert_eq!(parsed(&["memory", "add", "likes", "tea", "--force"]).command, Command::Memory { action: "add".into(), values: vec!["likes".into(), "tea".into()] });
+        let voice = parsed(&["voice", "speak", "hello", "--out", "reply.wav"]);
+        assert_eq!(voice.destination.as_deref(), Some("reply.wav"));
+        let provider = parsed(&["provider", "connect-openai", "--secret-stdin", "--force"]);
+        assert!(provider.secret_stdin);
     }
 }

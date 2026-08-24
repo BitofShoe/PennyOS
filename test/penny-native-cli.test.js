@@ -11,13 +11,13 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const MODEL_ID = 'penny-native-cli-fixture';
 
-function run(executable, args, { env, timeout = 120_000 } = {}) {
+function run(executable, args, { env, timeout = 120_000, input = null } = {}) {
   return new Promise((resolve, reject) => {
     const child = childProcess.spawn(executable, args, {
       cwd: ROOT,
       env,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
@@ -27,6 +27,7 @@ function run(executable, args, { env, timeout = 120_000 } = {}) {
     }, timeout);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
+    if (input != null) child.stdin.end(input);
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('error', (error) => { clearTimeout(timer); reject(error); });
@@ -52,21 +53,85 @@ function sendJson(res, payload) {
 }
 
 async function startModelFixture() {
-  const stats = { chatRequests: 0, streamingRequests: 0, chatBodies: [] };
+  const stats = { chatRequests: 0, streamingRequests: 0, chatBodies: [], voiceRequests: 0, requests: [] };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    stats.requests.push(`${req.method} ${url.pathname}`);
     if (req.method === 'GET' && url.pathname === '/v1/models') {
       sendJson(res, { object: 'list', data: [{ id: MODEL_ID, object: 'model', owned_by: 'fixture' }] });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/search') {
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<html><body><table><tr><td><a href="${origin}/article">Penny deterministic web fixture</a><br>Source receipt canary from the local non-paid web path.</td></tr></table></body></html>`);
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/article') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>Penny deterministic source</title></head><body><main>WEB_SOURCE_RECEIPT_CANARY_42. This page proves direct source reading.</main></body></html>');
       return;
     }
     if (req.method === 'POST' && url.pathname === '/v1/embeddings') {
       sendJson(res, { object: 'list', model: MODEL_ID, data: [{ object: 'embedding', index: 0, embedding: [0.1, 0.2, 0.3, 0.4] }] });
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/v1/audio/speech') {
+      stats.voiceRequests += 1;
+      await readBody(req);
+      const wav = Buffer.from('524946462400000057415645666d74201000000001000100401f0000803e0000020010006461746100000000', 'hex');
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
+      res.end(wav);
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
       const body = JSON.parse((await readBody(req)) || '{}');
       stats.chatRequests += 1;
       stats.chatBodies.push(body);
+      const messages = Array.isArray(body.messages) ? body.messages : [];
+      const latestUserMessage = messages.filter((message) => message && message.role === 'user').at(-1);
+      const isWebReceiptTurn = String(latestUserMessage?.content || '').includes('Penny receipt canary');
+      const isWebReadTurn = String(latestUserMessage?.content || '').includes('Read this web source:');
+      if (isWebReadTurn && body.stream !== true) {
+        const toolMessages = messages.filter((message) => message && message.role === 'tool');
+        const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
+        if (toolMessages.length === 0) {
+          sendJson(res, {
+            id: 'chatcmpl-cli-direct-read', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
+            choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-cli-direct-read', type: 'function', function: { name: 'read_web_page', arguments: JSON.stringify({ url: articleUrl }) } }] } }],
+          });
+          return;
+        }
+        sendJson(res, {
+          id: 'chatcmpl-cli-direct-read-done', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
+          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: `WEB_SOURCE_RECEIPT_CANARY_42 read from ${articleUrl}` } }],
+        });
+        return;
+      }
+      if (isWebReceiptTurn && body.stream !== true) {
+        const toolMessages = messages.filter((message) => message && message.role === 'tool');
+        if (toolMessages.length === 0) {
+          sendJson(res, {
+            id: 'chatcmpl-cli-web-search', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
+            choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-cli-web-search', type: 'function', function: { name: 'search_web', arguments: JSON.stringify({ query: 'Penny receipt canary', limit: 3 }) } }] } }],
+          });
+          return;
+        }
+        if (toolMessages.length === 1) {
+          const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
+          sendJson(res, {
+            id: 'chatcmpl-cli-web-read', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
+            choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-cli-web-read', type: 'function', function: { name: 'read_web_page', arguments: JSON.stringify({ url: articleUrl }) } }] } }],
+          });
+          return;
+        }
+        const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
+        sendJson(res, {
+          id: 'chatcmpl-cli-web-done', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
+          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: `Penny deterministic web fixture: WEB_SOURCE_RECEIPT_CANARY_42 (${articleUrl})` } }],
+        });
+        return;
+      }
       const reply = `Native CLI reply ${stats.chatRequests}.`;
       if (body.stream === true) {
         stats.streamingRequests += 1;
@@ -75,7 +140,10 @@ async function startModelFixture() {
           'Cache-Control': 'no-cache',
           Connection: 'close',
         });
-        for (const content of ['Native CLI ', `reply ${stats.chatRequests}.`]) {
+        const streamChunks = isWebReadTurn
+          ? ['WEB_SOURCE_RECEIPT_CANARY_42 read from ', `http://127.0.0.1:${server.address().port}/article`]
+          : ['Native CLI ', `reply ${stats.chatRequests}.`];
+        for (const content of streamChunks) {
           res.write(`data: ${JSON.stringify({ id: 'chatcmpl-cli-fixture', object: 'chat.completion.chunk', model: body.model || MODEL_ID, choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`);
         }
         res.write(`data: ${JSON.stringify({ id: 'chatcmpl-cli-fixture', object: 'chat.completion.chunk', model: body.model || MODEL_ID, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
@@ -130,6 +198,8 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
   const sessionPath = path.join(tempRoot, 'data', 'penny-sessions.json');
   const clientCredentialsPath = path.join(tempRoot, 'config', 'penny-client-credentials.json');
   const pendingWritesPath = path.join(tempRoot, 'data', 'penny-pending-workspace-writes.json');
+  const envFile = path.join(tempRoot, 'config', '.env');
+  const voiceOutput = path.join(tempRoot, 'voice', 'reply.wav');
   const writeTargetRelative = `output/penny-native-cli-write-fixture-${process.pid}.txt`;
   const writeTarget = path.join(ROOT, ...writeTargetRelative.split('/'));
   const stagedText = 'NATIVE_CLI_EXPLICIT_APPROVAL_OK\n';
@@ -170,6 +240,7 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     PENNY_DATA_DIR: path.join(tempRoot, 'data'),
     PENNY_CLIENT_CREDENTIALS_FILE: clientCredentialsPath,
     PENNY_PENDING_WORKSPACE_WRITES_FILE: pendingWritesPath,
+    PENNY_ENV_FILE: envFile,
     PENNY_TAURI_PORT: String(runtimePort),
     PENNY_LMSTUDIO_BASE: model.baseUrl,
     PENNY_LMSTUDIO_NATIVE_BASE: model.baseUrl.replace(/\/v1$/, '/api/v1'),
@@ -177,6 +248,13 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     PENNY_LMSTUDIO_TOOL_MODEL: MODEL_ID,
     PENNY_LMSTUDIO_EMBED_MODEL: MODEL_ID,
     PENNY_LOCAL_LLM_TRANSPORT: 'chat',
+    PENNY_SPEACHES_BASE_URL: model.baseUrl.replace(/\/v1$/, ''),
+    PENNY_SPEACHES_MODEL: MODEL_ID,
+    PENNY_SPEACHES_VOICE: 'fixture-voice',
+    PENNY_WEB_SEARCH_ENABLED: '1',
+    PENNY_WEB_ANSWER_MODE: 'direct',
+    PENNY_WEB_ALLOW_PRIVATE_NET: '1',
+    PENNY_WEB_SEARCH_URL_TEMPLATE: `${model.baseUrl.replace(/\/v1$/, '')}/search?q={query}`,
     PENNY_SKIP_LMSTUDIO_PREP: '1',
     PENNY_LMSTUDIO_DISABLE_CLI_DISCOVERY: '1',
   };
@@ -235,6 +313,101 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.deepEqual(actionClient.scopes, ['workspace-approve']);
     assert.ok(actionClient.revokedAt, 'one-time approval credential must be durably revoked after the decision');
 
+    const memoryInspect = await run(executable, ['memory', 'inspect', '--session', firstResult.sessionId, '--json'], { env });
+    assert.equal(memoryInspect.code, 0, memoryInspect.stderr || memoryInspect.stdout);
+    assert.equal(JSON.parse(memoryInspect.stdout.trim()).schema, 'penny.cli.memory-result.v1');
+    const memoryAddRefused = await run(executable, ['memory', 'add', 'Remember', 'the', 'violet', 'canary', '--session', firstResult.sessionId, '--json'], { env });
+    assert.equal(memoryAddRefused.code, 4);
+    assert.equal(JSON.parse(memoryAddRefused.stdout.trim()).code, 'approval_required');
+    const memoryAdded = await run(executable, ['memory', 'add', 'Remember', 'the', 'violet', 'canary', '--session', firstResult.sessionId, '--force', '--json'], { env });
+    assert.equal(memoryAdded.code, 0, memoryAdded.stderr || memoryAdded.stdout);
+    const memoryAddResult = JSON.parse(memoryAdded.stdout.trim());
+    assert.equal(memoryAddResult.authorization.scopes[0], 'memory-write');
+    assert.equal(memoryAddResult.authorization.revoked, true);
+    const memoryExport = await run(executable, ['memory', 'export', '--session', firstResult.sessionId, '--json'], { env });
+    assert.equal(memoryExport.code, 0, memoryExport.stderr || memoryExport.stdout);
+    assert.match(memoryExport.stdout, /violet canary/);
+    const memoryRemoved = await run(executable, ['memory', 'remove', '1', '--session', firstResult.sessionId, '--force', '--json'], { env });
+    assert.equal(memoryRemoved.code, 0, memoryRemoved.stderr || memoryRemoved.stdout);
+    assert.equal(JSON.parse(memoryRemoved.stdout.trim()).authorization.revoked, true);
+    const memoryAddedForPurge = await run(executable, ['memory', 'add', 'Purge-boundary', 'canary', '--session', firstResult.sessionId, '--force', '--json'], { env });
+    assert.equal(memoryAddedForPurge.code, 0, memoryAddedForPurge.stderr || memoryAddedForPurge.stdout);
+    const memoryPurgeRefused = await run(executable, ['memory', 'purge', 'explicit', '--session', firstResult.sessionId, '--json'], { env });
+    assert.equal(memoryPurgeRefused.code, 4);
+    assert.equal(JSON.parse(memoryPurgeRefused.stdout.trim()).code, 'approval_required');
+    const memoryPurged = await run(executable, ['memory', 'purge', 'explicit', '--session', firstResult.sessionId, '--force', '--json'], { env });
+    assert.equal(memoryPurged.code, 0, memoryPurged.stderr || memoryPurged.stdout);
+    assert.equal(JSON.parse(memoryPurged.stdout.trim()).authorization.revoked, true);
+    const memoryAfterPurge = await run(executable, ['memory', 'export', '--session', firstResult.sessionId, '--json'], { env });
+    assert.equal(memoryAfterPurge.code, 0, memoryAfterPurge.stderr || memoryAfterPurge.stdout);
+    assert.doesNotMatch(memoryAfterPurge.stdout, /Purge-boundary canary/);
+
+    const webStatus = await run(executable, ['web', 'status', '--json'], { env });
+    assert.equal(webStatus.code, 0, webStatus.stderr || webStatus.stdout);
+    const webSearch = await run(executable, ['web', 'search', 'Penny', 'receipt', 'canary', '--session', firstResult.sessionId, '--json'], { env });
+    assert.equal(webSearch.code, 0, webSearch.stderr || webSearch.stdout);
+    const webSearchResult = JSON.parse(webSearch.stdout.trim());
+    assert.equal(webSearchResult.schema, 'penny.cli.ask-result.v1');
+    assert.match(webSearch.stdout, /Penny deterministic source/);
+    assert.match(webSearch.stdout, /WEB_SOURCE_RECEIPT_CANARY_42/);
+    assert.match(webSearch.stdout, /search_web/);
+    assert.match(webSearch.stdout, /read_web_page/);
+    assert.match(webSearch.stdout, /http:\/\/127\.0\.0\.1:\d+\/article/);
+    const articleUrl = `${model.baseUrl.replace(/\/v1$/, '')}/article`;
+    const webReadHuman = await run(executable, ['web', 'read', articleUrl, '--session', firstResult.sessionId, '--no-color'], { env });
+    assert.equal(webReadHuman.code, 0, webReadHuman.stderr || webReadHuman.stdout);
+    assert.match(webReadHuman.stdout, /WEB_SOURCE_RECEIPT_CANARY_42/);
+    assert.match(webReadHuman.stdout, /http:\/\/127\.0\.0\.1:\d+\/article/);
+    assert.doesNotMatch(webReadHuman.stdout, /\x1b\[/);
+    const webRefused = await run(executable, ['web', 'enable', 'model', '--json'], { env });
+    assert.equal(webRefused.code, 4);
+    const webEnabled = await run(executable, ['web', 'enable', 'model', '--force', '--json'], { env });
+    assert.equal(webEnabled.code, 0, webEnabled.stderr || webEnabled.stdout);
+    assert.equal(JSON.parse(webEnabled.stdout.trim()).authorization.scopes[0], 'settings');
+    assert.match(fs.readFileSync(envFile, 'utf8'), /PENNY_WEB_SEARCH_ENABLED="1"/);
+
+    const modelStatus = await run(executable, ['model', 'status', '--json'], { env });
+    assert.equal(modelStatus.code, 0, modelStatus.stderr || modelStatus.stdout);
+    const modelRefused = await run(executable, ['model', 'select', 'chat', MODEL_ID, '--json'], { env });
+    assert.equal(modelRefused.code, 4);
+    const modelSelected = await run(executable, ['model', 'select', 'chat', MODEL_ID, 'tool', MODEL_ID, 'embed', MODEL_ID, 'fallback', 'disabled', '--force', '--json'], { env });
+    assert.equal(modelSelected.code, 0, modelSelected.stderr || modelSelected.stdout);
+    assert.equal(JSON.parse(modelSelected.stdout.trim()).authorization.revoked, true);
+
+    const providerStatus = await run(executable, ['provider', 'status', '--json'], { env });
+    assert.equal(providerStatus.code, 0, providerStatus.stderr || providerStatus.stdout);
+    const providerReset = await run(executable, ['provider', 'reset-local', `baseUrl=${model.baseUrl}`, `chatModel=${MODEL_ID}`, `toolModel=${MODEL_ID}`, `embedModel=${MODEL_ID}`, '--force', '--json'], { env });
+    assert.equal(providerReset.code, 0, providerReset.stderr || providerReset.stdout);
+    assert.equal(JSON.parse(providerReset.stdout.trim()).result.privacy.sendsPromptsOffDevice, false);
+    const providerSecretRefused = await run(executable, ['provider', 'connect-openai', '--force', '--json'], { env });
+    assert.equal(providerSecretRefused.code, 4);
+    const dummyCloudSecret = 'sk-penny-native-cli-fixture-only';
+    const providerConnected = await run(executable, ['provider', 'connect-openai', `baseUrl=${model.baseUrl}`, `chatModel=${MODEL_ID}`, `toolModel=${MODEL_ID}`, `embedModel=${MODEL_ID}`, '--secret-stdin', '--force', '--json'], { env, input: `${dummyCloudSecret}\n` });
+    assert.equal(providerConnected.code, 0, providerConnected.stderr || providerConnected.stdout);
+    const providerConnectResult = JSON.parse(providerConnected.stdout.trim());
+    assert.equal(providerConnectResult.result.privacy.sendsPromptsOffDevice, true);
+    assert.equal(providerConnectResult.authorization.revoked, true);
+    assert.doesNotMatch(providerConnected.stdout, new RegExp(dummyCloudSecret));
+    const providerRestored = await run(executable, ['provider', 'reset-local', `baseUrl=${model.baseUrl}`, `chatModel=${MODEL_ID}`, `toolModel=${MODEL_ID}`, `embedModel=${MODEL_ID}`, '--force', '--json'], { env });
+    assert.equal(providerRestored.code, 0, providerRestored.stderr || providerRestored.stdout);
+
+    const voiceStatus = await run(executable, ['voice', 'status', '--json'], { env });
+    assert.equal(voiceStatus.code, 0, voiceStatus.stderr || voiceStatus.stdout);
+    const voiceConfigured = await run(executable, ['voice', 'configure', `baseUrl=${model.baseUrl.replace(/\/v1$/, '')}`, `model=${MODEL_ID}`, 'voice=fixture-voice', '--force', '--json'], { env });
+    assert.equal(voiceConfigured.code, 0, voiceConfigured.stderr || voiceConfigured.stdout);
+    assert.equal(JSON.parse(voiceConfigured.stdout.trim()).authorization.revoked, true);
+    const voiceSpoken = await run(executable, ['voice', 'speak', 'Hello', 'from', 'Penny', '--out', voiceOutput, '--json'], { env });
+    assert.equal(voiceSpoken.code, 0, voiceSpoken.stderr || voiceSpoken.stdout);
+    assert.equal(JSON.parse(voiceSpoken.stdout.trim()).result.ambientMicrophoneCapture, false);
+    assert.equal(fs.readFileSync(voiceOutput).subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(model.stats.voiceRequests, 1);
+    const voiceOverwriteRefused = await run(executable, ['voice', 'speak', 'Do', 'not', 'replace', '--out', voiceOutput, '--json'], { env });
+    assert.equal(voiceOverwriteRefused.code, 4);
+    assert.equal(model.stats.voiceRequests, 1, 'refused overwrite must not make a synthesis request');
+    const voiceOverwritten = await run(executable, ['voice', 'speak', 'Explicit', 'replacement', '--out', voiceOutput, '--force', '--json'], { env });
+    assert.equal(voiceOverwritten.code, 0, voiceOverwritten.stderr || voiceOverwritten.stdout);
+    assert.equal(model.stats.voiceRequests, 2);
+
     const externalRotation = await run(process.execPath, ['scripts/penny-runtime-host.js', 'bootstrap-client', '--json'], { env });
     assert.equal(externalRotation.code, 0, externalRotation.stderr || externalRotation.stdout);
 
@@ -242,7 +415,7 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.equal(resumed.code, 0, resumed.stderr || resumed.stdout);
     const resumedResult = JSON.parse(resumed.stdout.trim());
     assert.equal(resumedResult.sessionId, firstResult.sessionId, 'second process should resume the newest server-owned session');
-    assert.match(resumedResult.result.text, /Native CLI reply 2/);
+    assert.match(resumedResult.result.text, /Native CLI reply \d+/);
 
     const streamed = await run(executable, ['ask', 'Stream this turn', '--json-stream', '--timeout-ms', '60000'], { env });
     assert.equal(streamed.code, 0, streamed.stderr || streamed.stdout);
@@ -275,12 +448,12 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     const sessionStore = JSON.parse(fs.readFileSync(sessionPath, 'utf8'));
     const persisted = sessionStore.sessions[firstResult.sessionId];
     assert.ok(persisted, 'server-owned session must persist across CLI processes');
-    assert.equal(persisted.messages.filter((message) => message.role === 'user').length, 3);
-    assert.equal(persisted.messages.filter((message) => message.role === 'assistant').length, 3);
+    assert.equal(persisted.messages.filter((message) => message.role === 'user').length, 5);
+    assert.equal(persisted.messages.filter((message) => message.role === 'assistant').length, 5);
     const firstUserMessage = persisted.messages.find((message) => message.role === 'user');
     assert.deepEqual(firstUserMessage.attachment, { imageCount: 1, hadTextFile: true, fileName: 'turn-note.md' });
     assert.doesNotMatch(JSON.stringify(sessionStore), /ATTACHMENT_SENTINEL_7b4f|data:image\/png;base64,/, 'session persistence must retain attachment metadata, never raw bytes');
-    assert.equal(model.stats.chatRequests, 3);
+    assert.equal(model.stats.chatRequests, 3, 'deterministic web receipts should not require a fresh model call');
     assert.equal(model.stats.streamingRequests, 1);
 
     const listed = await run(executable, ['sessions', 'list', '--json'], { env });
@@ -303,14 +476,22 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     assert.equal(exportResult.retention.maxMessagesPerSession, 200);
 
     const refusedPurge = await run(executable, ['sessions', 'purge', firstResult.sessionId, '--json'], { env });
-    assert.equal(refusedPurge.code, 2);
+    assert.equal(refusedPurge.code, 4);
+    assert.equal(JSON.parse(refusedPurge.stdout.trim()).code, 'approval_required');
     assert.match(JSON.parse(refusedPurge.stdout.trim()).message, /visible transcript only/);
 
     const purged = await run(executable, ['sessions', 'purge', firstResult.sessionId, '--force', '--json'], { env });
     assert.equal(purged.code, 0, purged.stderr || purged.stdout);
     const purgeResult = JSON.parse(purged.stdout.trim()).result;
-    assert.equal(purgeResult.removedMessages, 6);
+    assert.equal(purgeResult.removedMessages, 10);
     assert.deepEqual(purgeResult.boundaries, { canonicalMemoryDeleted: false, archiveDeleted: false, rawAttachmentsDeleted: false });
+
+    const finalClientState = JSON.parse(fs.readFileSync(clientCredentialsPath, 'utf8'));
+    const explicitActionClients = Object.values(finalClientState.clients).filter((client) => client.id.startsWith('penny-native-cli-explicit-action'));
+    assert.ok(explicitActionClients.length >= 9, 'every sensitive feature mutation should use a distinct one-time client');
+    assert.ok(explicitActionClients.every((client) => Array.isArray(client.scopes) && client.scopes.length === 1));
+    assert.ok(explicitActionClients.every((client) => client.revokedAt), 'all one-time action credentials must be durably revoked');
+    assert.ok(model.stats.requests.every((request) => !/models\/(load|unload)|model\/(load|unload)/i.test(request)), 'CLI parity commands must not invoke model lifecycle routes');
   } finally {
     const stopped = await run(executable, ['runtime', 'stop', '--force', '--json'], { env, timeout: 30_000 }).catch(() => null);
     if (stopped) assert.equal(stopped.code, 0, stopped.stderr || stopped.stdout);

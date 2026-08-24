@@ -7,7 +7,7 @@ pub const WIDTH: usize = 18;
 pub const HEIGHT: usize = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mood { Calm, Thinking, Annoyed }
+pub enum Mood { Calm, Thinking, Annoyed, Happy, Excited, Surprised, Flirty, Smug }
 
 // Hand-authored logical pixels. Each pair of rows becomes one upper-half-block terminal row.
 // `.` is transparent and uses the active terminal background.
@@ -62,8 +62,104 @@ pub const ANNOYED: [&str; HEIGHT] = [
     "...DKKKKDDKKKKD...",
 ];
 
+// These five consumer-parity moods are separately drawn cell atlases. Their eye,
+// brow, and mouth silhouettes change geometrically; none is a palette swap.
+pub const HAPPY: [&str; HEIGHT] = [
+    ".........O........",
+    "......OOOOO.......",
+    "...OOOOOOOOOOOO...",
+    "..ORRRRRRRRRRRRO..",
+    ".RRRRRRRRRRRRRRRR.",
+    ".RRRRSSSSSSSSRRRR.",
+    "RRRSSKSSSSSSKSSRRR",
+    "RRSSKSKSSSSKSKSSRR",
+    "RDSSSKSSSSSSKSSSDR",
+    "MDSSSSSSSSSSSSSSDM",
+    "MMSSSSKSSSSKSSSSMM",
+    ".MSSSSSKKKKSSSSSM.",
+    "..DDKKSSSSSSKKDD..",
+    "...DKKKKDDKKKKD...",
+];
+
+pub const EXCITED: [&str; HEIGHT] = [
+    ".........O........",
+    "......OOOOO.......",
+    "...OOOOOOOOOOOO...",
+    "..ORRRRRRRRRRRRO..",
+    ".RRRRRRRRRRRRRRRR.",
+    ".RRRRSSSSSSSSRRRR.",
+    "RRRSSKKSSSSKKSSRRR",
+    "RRSSKWWKSSKWWKSSRR",
+    "RDSSKPPKSSKPPKSSDR",
+    "MDSSKKKSSSSKKKSSDM",
+    "MMSSSSSKKKKSSSSSMM",
+    ".MSSSSKWWWWKSSSSM.",
+    "..DDKKKKKKKKKKDD..",
+    "...DKKKKDDKKKKD...",
+];
+
+pub const SURPRISED: [&str; HEIGHT] = [
+    ".........O........",
+    "......OOOOO.......",
+    "...OOOOOOOOOOOO...",
+    "..ORRRRRRRRRRRRO..",
+    ".RRRRRRRRRRRRRRRR.",
+    ".RRRRSSSSSSSSRRRR.",
+    "RRRSSKKSSSSKKSSRRR",
+    "RRSSKWWKSSKWWKSSRR",
+    "RDSSKPPKSSKPPKSSDR",
+    "MDSSSKKSSSSKKSSSDM",
+    "MMSSSSSSKKSSSSSSMM",
+    ".MSSSSSKWWKSSSSSM.",
+    "..DDKKSKKKKSKKDD..",
+    "...DKKKKDDKKKKD...",
+];
+
+pub const FLIRTY: [&str; HEIGHT] = [
+    ".........O........",
+    "......OOOOO.......",
+    "...OOOOOOOOOOOO...",
+    "..ORRRRRRRRRRRRO..",
+    ".RRRRRRRRRRRRRRRR.",
+    ".RRRRSSSSSSSSRRRR.",
+    "RRRSSKKSSSSSKSSRRR",
+    "RRSSKSKSSSSKSKSSRR",
+    "RDSSSKSSSSPWKSSSDR",
+    "MDSSSSSSSSSKKSSSDM",
+    "MMSSSSSSSSKSSSSSMM",
+    ".MSSSSSKKKSSSSSSM.",
+    "..DDKKSSSSKKKKDD..",
+    "...DKKKKDDKKKKD...",
+];
+
+pub const SMUG: [&str; HEIGHT] = [
+    ".........O........",
+    "......OOOOO.......",
+    "...OOOOOOOOOOOO...",
+    "..ORRRRRRRRRRRRO..",
+    ".RRRRRRRRRRRRRRRR.",
+    ".RRRRSSSSSSSSRRRR.",
+    "RRRSSKSSSSSSKKSRRR",
+    "RRSSKSKSSSSKSKSSRR",
+    "RDSSKWPSSSSSKSSSDR",
+    "MDSSKKSSSSSSSSSSDM",
+    "MMSSSSSSSSKSSSSSMM",
+    ".MSSSSKKKKKSSSSSM.",
+    "..DDKKSSSSSSKKDD..",
+    "...DKKKKDDKKKKD...",
+];
+
 pub fn atlas(mood: Mood) -> &'static [&'static str; HEIGHT] {
-    match mood { Mood::Calm => &CALM, Mood::Thinking => &THINKING, Mood::Annoyed => &ANNOYED }
+    match mood {
+        Mood::Calm => &CALM,
+        Mood::Thinking => &THINKING,
+        Mood::Annoyed => &ANNOYED,
+        Mood::Happy => &HAPPY,
+        Mood::Excited => &EXCITED,
+        Mood::Surprised => &SURPRISED,
+        Mood::Flirty => &FLIRTY,
+        Mood::Smug => &SMUG,
+    }
 }
 
 fn color(symbol: char) -> Option<Color> {
@@ -112,7 +208,7 @@ mod tests {
 
     #[test]
     fn production_atlases_are_exactly_18_by_14_with_orange_cowlicks() {
-        for mood in [Mood::Calm, Mood::Thinking, Mood::Annoyed] {
+        for mood in [Mood::Calm, Mood::Thinking, Mood::Annoyed, Mood::Happy, Mood::Excited, Mood::Surprised, Mood::Flirty, Mood::Smug] {
             let value = atlas(mood);
             assert_eq!(value.len(), HEIGHT);
             assert!(value.iter().all(|row| row.chars().count() == WIDTH));
@@ -129,6 +225,18 @@ mod tests {
         assert!(calm.symmetric_difference(&thinking).count() >= 4);
         assert!(calm.symmetric_difference(&annoyed).count() >= 6);
         assert!(thinking.symmetric_difference(&annoyed).count() >= 6);
+    }
+
+    #[test]
+    fn all_eight_moods_have_separately_authored_expression_geometry() {
+        let moods = [Mood::Calm, Mood::Thinking, Mood::Annoyed, Mood::Happy, Mood::Excited, Mood::Surprised, Mood::Flirty, Mood::Smug];
+        let geometries: Vec<_> = moods.into_iter().map(|mood| geometry(atlas(mood))).collect();
+        for left in 0..geometries.len() {
+            for right in (left + 1)..geometries.len() {
+                assert_ne!(geometries[left], geometries[right], "moods {left} and {right} share expression geometry");
+                assert!(geometries[left].symmetric_difference(&geometries[right]).count() >= 2, "moods {left} and {right} are not geometrically distinct enough");
+            }
+        }
     }
 
     #[test]
