@@ -111,6 +111,15 @@ const {
   createToolRegistry,
 } = require('./lib/penny-tool-registry');
 const {
+  createShellToolsApi,
+} = require('./lib/penny-shell-tools');
+const {
+  createShellApprovalBridge,
+} = require('./lib/penny-shell-approval-context');
+const {
+  createShellRoutes,
+} = require('./lib/penny-shell-routes');
+const {
   createLocalLaneApi,
 } = require('./lib/penny-local-lanes');
 const {
@@ -792,6 +801,9 @@ const PENNY_WEB_ALLOW_PRIVATE_NET = isEnabledEnv(process.env.PENNY_WEB_ALLOW_PRI
 const PENNY_ENABLE_DIRECT_WORKSPACE_WRITES = isEnabledEnv(process.env.PENNY_ENABLE_DIRECT_WORKSPACE_WRITES);
 const PENNY_ENABLE_REVIEW_SIDECARS = isEnabledEnv(process.env.PENNY_ENABLE_REVIEW_SIDECARS);
 const WEB_SEARCH_ENABLED = process.env.PENNY_WEB_SEARCH_ENABLED === '1';
+// run_shell kill switch (shell tool v1 spec): PENNY_SHELL_TOOLS=0 removes the
+// tool from the registry entirely — zero behavior change when disabled.
+const SHELL_TOOLS_ENABLED = process.env.PENNY_SHELL_TOOLS !== '0';
 const WEB_ANSWER_MODE = normalizeWebAnswerMode(process.env.PENNY_WEB_ANSWER_MODE);
 const WEB_SEARCH_TIMEOUT_MS = Number(process.env.PENNY_WEB_SEARCH_TIMEOUT_MS || 15000);
 const WEB_SEARCH_MAX_RESULTS = Number(process.env.PENNY_WEB_SEARCH_MAX_RESULTS || 6);
@@ -1602,6 +1614,24 @@ const {
   getGitStatusTool,
   readGitDiffTool,
 } = gitToolsApi;
+// run_shell v1: the approval bridge is process-wide (session grants and
+// parked asks live here); the executor pulls its gate from the per-turn
+// AsyncLocalStorage context the route handlers install. No context = deny.
+const shellApprovalBridge = SHELL_TOOLS_ENABLED ? createShellApprovalBridge() : null;
+const shellToolsApi = SHELL_TOOLS_ENABLED ? createShellToolsApi({
+  requestApproval: (request) => shellApprovalBridge.requestApproval(request),
+  workspaceRoot: __dirname,
+}) : null;
+const shellRoutesApi = SHELL_TOOLS_ENABLED ? createShellRoutes({
+  shellApprovalBridge,
+  sendJson,
+  parseJsonBody: async (req) => {
+    const rawBody = await safeReadBody(req);
+    return rawBody ? JSON.parse(rawBody) : {};
+  },
+  productVersion: PRODUCT_VERSION,
+  bootId: RUNTIME_BOOT_ID,
+}) : null;
 const runtimeToolsApi = createRuntimeToolsApi({
   projectRoot: __dirname,
   fs,
@@ -1644,6 +1674,7 @@ const {
   searchWebTool,
   readWebPageTool,
   readRecentLogsTool,
+  runShellTool: shellToolsApi?.runShellTool || null,
 });
 const directIntentApi = createDirectIntentApi({
   stripCodeFences,
@@ -2378,6 +2409,23 @@ const PENNY_TOOL_DEFINITIONS = [
       },
     },
   },
+  ...(SHELL_TOOLS_ENABLED ? [{
+    type: 'function',
+    function: {
+      name: 'run_shell',
+      description: 'Run one shell command through the system shell inside the Penny workspace. NOTHING EXECUTES UNTIL THE USER APPROVES: each call shows an approval prompt (run once / allow a session command prefix / deny). Hard-blocked destructive or credential-targeting commands are refused even if previously allowlisted. Returns exit code plus bounded stdout/stderr tails. Not for long-running servers.',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: 'The shell command line to run.' },
+          cwd: { type: 'string', description: 'Optional working directory inside the workspace root.' },
+          timeout_s: { type: 'number', description: 'Optional timeout in seconds (default 120, max 900); the process tree is killed at timeout.' },
+        },
+        required: ['command'],
+        additionalProperties: false,
+      },
+    },
+  }] : []),
 ];
 function buildLmStudioToolSystemPrompt({ memories, userText = '' }) {
   const promptContext = buildPennyPromptContextBlocks({
@@ -3897,6 +3945,8 @@ const routeHandlers = createPennyRouteHandlers({
   listPendingWorkspaceWrites: listPendingWorkspaceWritesTool,
   approvePendingWorkspaceWrite: approvePendingWorkspaceWriteTool,
   denyPendingWorkspaceWrite: denyPendingWorkspaceWriteTool,
+  shellApprovalBridge,
+  handleShellApprovalRoutes: shellRoutesApi?.handleShellApprovalRoutes || null,
   runSidecarWorkflow: sidecarWorkflowApi.runSidecarWorkflow,
   runtimeVoice: runtimeVoiceApi,
   handleRuntimeRoutes,
