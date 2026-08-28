@@ -242,6 +242,21 @@ test('large output is tail-truncated end-to-end', async () => {
   assert.ok(result.stdout.length <= 8192 + 16, `stdout length ${result.stdout.length}`);
 });
 
+test('inner double quotes reach cmd.exe verbatim (regression: silent empty stdout)', async () => {
+  // Windows-only failure mode: Node's default argv quoting rewrote the inner
+  // quotes of `node -e "…"` into MSVCRT escapes, so cmd.exe ran a different
+  // command than the approved text — empty stdout, exit 0, no error. The fix
+  // is windowsVerbatimArguments on the cmd.exe spawn.
+  const api = createShellToolsApi({
+    workspaceRoot: workspace(),
+    requestApproval: async () => ({ outcome: 'once' }),
+  });
+  const command = 'node -e "console.log(\'QUOTE-OK-1\')"';
+  const result = await api.runShellTool({ command });
+  assert.equal(result.ok, true, result.stderr || `exit ${result.exitCode}`);
+  assert.ok(result.stdout.includes('QUOTE-OK-1'), `stdout was: ${JSON.stringify(result.stdout)}`);
+});
+
 // ── timeout: process tree killed ────────────────────────────────────────────
 
 test('timeout kills the process tree', async () => {
