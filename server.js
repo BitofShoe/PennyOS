@@ -221,6 +221,7 @@ const {
   buildEpistemicPromptBlock,
 } = require('./lib/penny-epistemics');
 const { preprocessImageDataUrls } = require('./lib/penny-image-preprocess');
+const { defaultContextTokenBudget, estimateTokens, trimMessagesToTokenBudget } = require('./lib/penny-context-budget');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
@@ -3350,9 +3351,19 @@ function buildLmStudioMessages({ userText, messages, memories, image, file, late
       recent.push({ role: 'user', content: guardedInput });
     }
   }
+  const systemPrompt = buildLmStudioLeanSystemPrompt({ memories, userText, latencyBudget: budget });
+  /** Context-window gate: llama.cpp hard-fails (no compaction) past n_ctx.
+   *  Trim oldest turns until system+history fit the budget; the newest turn
+   *  always rides, even oversized — the provider stays the final authority. */
+  const contextBudgetTokens = defaultContextTokenBudget() - estimateTokens(systemPrompt) - 64;
+  let gated = trimMessagesToTokenBudget(recent, { budgetTokens: contextBudgetTokens });
+  if (!gated.length && recent.length) gated = recent.slice(-1);
+  if (gated.length < recent.length) {
+    console.log(`[context] trimmed ${recent.length - gated.length} oldest turn(s) to fit ${contextBudgetTokens} token budget`);
+  }
   return [
-      { role: 'system', content: buildLmStudioLeanSystemPrompt({ memories, userText, latencyBudget: budget }) },
-    ...recent,
+      { role: 'system', content: systemPrompt },
+    ...gated,
   ];
 }
 
