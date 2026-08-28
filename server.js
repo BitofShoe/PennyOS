@@ -220,6 +220,7 @@ const {
   buildArchiveSynthesis,
   buildEpistemicPromptBlock,
 } = require('./lib/penny-epistemics');
+const { preprocessImageDataUrls } = require('./lib/penny-image-preprocess');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
@@ -1946,10 +1947,16 @@ function sanitizeImageAttachments(value) {
   return images;
 }
 function normalizeImageDataUrls(value) {
-  const values = Array.isArray(value) ? value : (value ? [value] : []);
-  return values
-    .map(item => String(item || '').trim())
-    .filter(item => /^data:image\/[a-z0-9.+-]+;base64,/i.test(item));
+  // Single image chokepoint (all provider-input builders land here): filter
+  // to data:image/*;base64, and shrink oversized images BEFORE the provider
+  // send — the hosted vision endpoint 413s around ~600 KB. Shrink failure
+  // keeps the ORIGINAL bytes (loud-but-safe: turn fails as it does today,
+  // never silently loses detail, never silently drops the image).
+  const { urls, shrank } = preprocessImageDataUrls(value);
+  if (shrank > 0) {
+    console.log(`[vision] pre-processed ${shrank} oversized image(s) before provider send`);
+  }
+  return urls;
 }
 function sanitizeFileAttachment(value) {
   if (!value) return null;
