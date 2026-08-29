@@ -80,3 +80,29 @@ Date: 2026-08-28. Branch: `codex/pennyos-shell-tool-v1` (worktree `pennyos-shell
 - Commits (local only, no push): worktree `codex/pennyos-shell-tool-v1` → `3b16a8e`; DSH `main` → `a2b88c1`.
 - Disposable proof artifacts removed: session `cli_1787969658927_49880` deleted; client credential
   `mission-compaction-proof-20260828` revoked; scratch scripts under `%LOCALAPPDATA%/Temp` only.
+
+## Final live proof with model loaded (2026-08-29, push-authorized close-out)
+
+- Max loaded the model via Llama Control GUI and authorized pushing to main. Verified ACTUAL served
+  model: llama-server runs `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` (VRAM 15.5/16.3 GiB) registered
+  under the alias `qwen3.8-27b@q6_k_xl` — alias is a stale label; weights are gemma-26B, as Max
+  prefers. No model/config change made.
+- Two REAL bugs found by live proof and fixed (class-level, both deployed to installed runtime):
+  1. **Double `/v1` path**: `compactTurns` and `probeContextWindow` appended `/v1/...` to a base that
+     already ends in `/v1` (`PENNY_LMSTUDIO_BASE=http://127.0.0.1:18080/v1`) → instant 404, masked
+     earlier as `compaction_provider_error` in 0.1s. Fixed by normalizing the trailing `/v1` in both
+     modules. Side effect: adaptive context-window detection NOW WORKS live — reads real
+     `windowTokens: 50176` from the provider instead of silently falling back to 32768.
+  2. **Reasoning-model empty reply**: gemma-26B burns completion tokens on `reasoning_content`; a
+     2048-token budget produced spurious `compaction_empty_reply` (first live compact 502'd in 29s).
+     `maxOutputTokens` default raised to 4096 with comment. Retry succeeded.
+- LIVE PROOF (real model summarization): seeded 6-turn Verdant Skies session via routes →
+  `POST /compact` → HTTP 201 in ~15s, checkpoint `ckpt_7ff6b509…`, `compactedTurnCount: 2`,
+  `modelId: qwen3.8-27b@q6_k_xl`, summary gist is a genuine model-written digest of the seeded
+  content with structured facts. Raw transcript invariant held: `messages=6, rev=8,
+  rawIntact=true, checkpoints=1` after compact (checkpoint ADDS, never deletes).
+- Note: seed-script lesson — `beginTurn` takes `userMessage` as an OBJECT `{content}`; a bare
+  string seeds empty turns (model faithfully summarized "two empty turns" — correct behavior).
+- Cleanup: both disposable proof sessions deleted; both mission client credentials revoked
+  (`mission-final-proof-20260829`, `mission-final-proof-b-20260829`); token scratch files removed.
+- 83/83 focused tests green after every fix. Push authorization received from Max for both repos.
