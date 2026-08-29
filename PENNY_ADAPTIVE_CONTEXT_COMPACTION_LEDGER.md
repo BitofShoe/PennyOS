@@ -106,3 +106,7 @@ Date: 2026-08-28. Branch: `codex/pennyos-shell-tool-v1` (worktree `pennyos-shell
 - Cleanup: both disposable proof sessions deleted; both mission client credentials revoked
   (`mission-final-proof-20260829`, `mission-final-proof-b-20260829`); token scratch files removed.
 - 83/83 focused tests green after every fix. Push authorization received from Max for both repos.
+- PUSH OUTCOME: PennyOS → `git push origin HEAD:main` succeeded (`1df45fc..2f24226`, fast-forward,
+  47 commits). DSH → **403 Permission denied**: stored credentials are BitofShoe's and
+  Richard-Yang0130/deepseek-harness-cli rejects them; no alternate credential exists in Windows
+  credential manager. DSH commit `a2b88c1` remains LOCAL pending a credential or a BitofShoe fork.
