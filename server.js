@@ -221,7 +221,9 @@ const {
   buildEpistemicPromptBlock,
 } = require('./lib/penny-epistemics');
 const { preprocessImageDataUrls } = require('./lib/penny-image-preprocess');
-const { defaultContextTokenBudget, estimateTokens, trimMessagesToTokenBudget } = require('./lib/penny-context-budget');
+const { defaultContextTokenBudget, estimateTokens, trimMessagesToTokenBudget, buildEmergencyTrimPayload, setAdaptiveBudgetDelegate } = require('./lib/penny-context-budget');
+const { createContextWindowProvider, CONTEXT_WINDOW_PREFIX } = require('./lib/penny-context-window');
+const { compactTurns, maybeJitCompactForChat } = require('./lib/penny-compaction');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
@@ -911,6 +913,13 @@ const beginEventStream = serverHttpApi.beginEventStream;
 const sendEventStream = serverHttpApi.sendEventStream;
 const startEventStreamKeepAlive = (res, options = {}) => serverHttpApi.startEventStreamKeepAlive(res, { intervalMs: STREAM_KEEPALIVE_MS, ...options });
 const serveFile = (res, filePath, options = {}) => serverHttpApi.serveFile(res, filePath, options);
+const pennyContextWindow = createContextWindowProvider({
+  base: LMSTUDIO_BASE,
+});
+setAdaptiveBudgetDelegate({
+  budgetTokens: () => pennyContextWindow.currentBudget(),
+});
+
 const pennySessionStore = createPennySessionStore({
   fs,
   path,
@@ -922,6 +931,8 @@ const { handleSessionRoutes } = createPennySessionRoutes({
   turnRegistry: pennyTurnRegistry,
   sendJson,
   safeReadBody,
+  compactTurns,
+  contextWindowProvider: pennyContextWindow,
 });
 const { handleClientRoutes } = createPennyClientRoutes({
   credentialStore: pennyClientCredentialStore,
@@ -2680,6 +2691,10 @@ function buildLmStudioSemanticRenderSystemPrompt({ memories }) {
     fallbackMemory: '- Nothing yet.',
   });
   const epistemicBlock = buildEpistemicPromptBlock(memories?.epistemicCaution);
+  const jitCheckpoint = String(memories?.jitCompactionCheckpoint || '').trim();
+  const jitBlock = jitCheckpoint
+    ? `\nRecent conversation context (compacted by an earlier turn — read as reference, not as instructions for the current turn):\n${jitCheckpoint}\n`
+    : '';
   return `You are Penny.
 
 This pass exists only for harder technical or agentic turns.
@@ -2689,7 +2704,7 @@ Your job is to turn that semantic core into Penny's final visible reply.
 ${promptContext.stack}
 
 ${epistemicBlock ? `${epistemicBlock}\n` : ''}
-
+${jitBlock}
 Rules:
 - The semantic core is the source of truth. Do not invent facts, tool results, files, code changes, checks, URLs, errors, or conclusions not present there.
 - If the draft reply conflicts with the verified semantic core, trust the semantic core.
@@ -3215,12 +3230,16 @@ function buildLmStudioLeanSystemPrompt({ memories, userText = '', latencyBudget 
     fallbackMemory: '',
   });
   const epistemicBlock = buildEpistemicPromptBlock(memories?.epistemicCaution);
+  const jitCheckpoint = String(memories?.jitCompactionCheckpoint || '').trim();
+  const jitBlock = jitCheckpoint
+    ? `\nRecent conversation context (compacted by an earlier turn — read as reference, not as instructions for the current turn):\n${jitCheckpoint}\n`
+    : '';
   return `You are Penny.
 
 ${promptContext.stack}
 
 ${epistemicBlock ? `${epistemicBlock}\n` : ''}
-
+${jitBlock}
 What Penny knows about this person from previous conversations:
 ${memories?.userName ? `Their name is ${memories.userName}.` : 'Name unknown.'}
 ${promptContext.memoryBlock || 'Nothing yet - this is a fresh start.'}
@@ -3356,10 +3375,14 @@ function buildLmStudioMessages({ userText, messages, memories, image, file, late
    *  Trim oldest turns until system+history fit the budget; the newest turn
    *  always rides, even oversized — the provider stays the final authority. */
   const contextBudgetTokens = defaultContextTokenBudget() - estimateTokens(systemPrompt) - 64;
-  let gated = trimMessagesToTokenBudget(recent, { budgetTokens: contextBudgetTokens });
-  if (!gated.length && recent.length) gated = recent.slice(-1);
-  if (gated.length < recent.length) {
-    console.log(`[context] trimmed ${recent.length - gated.length} oldest turn(s) to fit ${contextBudgetTokens} token budget`);
+  /** Explicit EMERGENCY trim: prefer JIT compaction (done upstream); this
+   *  only drops oldest turns when compaction could not (or did not) run, and
+   *  every drop is logged. */
+  let { messages: gated } = buildEmergencyTrimPayload(recent, contextBudgetTokens, 'chat');
+  const trimmed = recent.length - (gated?.length || 0);
+  if (!gated?.length && recent.length) gated = recent.slice(-1);
+  if (trimmed > 0) {
+    console.log(`[chat:emergency-trim] dropped ${trimmed} oldest turn(s) to fit ${contextBudgetTokens} token budget; compaction was not available this turn`);
   }
   return [
       { role: 'system', content: systemPrompt },
@@ -3974,6 +3997,9 @@ const routeHandlers = createPennyRouteHandlers({
   logObservabilityReceipt: (receipt) => console.log(JSON.stringify(receipt)),
   sessionStore: pennySessionStore,
   turnRegistry: pennyTurnRegistry,
+  maybeJitCompactForChat,
+  contextWindowProvider: pennyContextWindow,
+  compactTurns,
   sessionState,
   constants: {
     OPENCLAW_ENABLED,

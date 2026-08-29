@@ -27,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn help() -> &'static str {
-    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor [status|bundle] [--out <PATH>]\n  penny sessions [list|new|resume|rename|archive|delete|export]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny acp                   Serve stable ACP v1 over stdio\n  penny mcp [PROFILE]         Serve MCP over stdio (default: read-only)\n  penny mcp-config [HOST] [PROFILE]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nMCP PROFILES:\n  read-only | memory | sessions | workspace\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit export destination (doctor bundle or voice audio)\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm a mutation or replacement of an existing export\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  -v, --verbose            Print content-free session/turn correlation receipts\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
+    "PennyOS native CLI\n\nUSAGE:\n  penny [chat] [OPTIONS]\n  penny ask <PROMPT> [--attach <PATH>] [--json|--json-stream]\n  penny status\n  penny doctor [status|bundle] [--out <PATH>]\n  penny sessions [list|new|resume|rename|archive|delete|export|compact|usage]\n  penny memory [inspect|export|add|remove|review|purge]\n  penny web [status|enable|disable|mode|search|read]\n  penny writes [list|show|approve|deny] [ID]\n  penny voice [status|configure|speak]\n  penny model [status|select]\n  penny provider [status|connect-openai|reset-local]\n  penny acp                   Serve stable ACP v1 over stdio\n  penny mcp [PROFILE]         Serve MCP over stdio (default: read-only)\n  penny mcp-config [HOST] [PROFILE]\n  penny runtime [start|status|stop|restart|logs]\n  penny path [status|enable|disable]\n  penny completion [powershell|bash|zsh|fish]\n\nMCP PROFILES:\n  read-only | memory | sessions | workspace\n\nOPTIONS:\n  --session <ID>           Resume a server-owned session\n  --new-session            Start a new session\n  --attach <PATH>          Attach a bounded file for the next turn (repeatable)\n  --out <PATH>             Explicit export destination (doctor bundle or voice audio)\n  --secret-stdin           Read a provider secret from redirected stdin\n  --force                  Confirm a mutation or replacement of an existing export\n  --idempotency-key <KEY>  Stable retry key\n  --timeout-ms <MS>        Bounded operation timeout\n  --json                   One deterministic JSON result\n  --json-stream            Newline-delimited JSON events\n  -v, --verbose            Print content-free session/turn correlation receipts\n  --no-color               Disable color\n  --no-art                 Disable portrait art\n  -h, --help               Show help\n  -V, --version            Show version\n"
 }
 
 fn completion(shell: &str) -> Result<String, CliError> {
@@ -480,6 +480,26 @@ fn emit_session_result(cli: &args::Cli, action: &str, result: &Value) -> Result<
             fact: format!("Removed {} messages and {} turns. Canonical memory and advisory archive were not deleted.", result.get("removedMessages").and_then(Value::as_u64).unwrap_or(0), result.get("removedTurns").and_then(Value::as_u64).unwrap_or(0)),
             receipt_id: "sessions.purge".into(),
         }).map_err(|error| CliError::runtime("output_error", error.to_string()))?,
+        "compact" => {
+            let state = result.pointer("/compaction/state").and_then(Value::as_str)
+                .unwrap_or("complete");
+            let count = result.pointer("/compaction/compactedTurnCount").and_then(Value::as_u64)
+                .or_else(|| result.pointer("/receipt/compactedTurnCount").and_then(Value::as_u64))
+                .unwrap_or(0);
+            write_plain(io::stdout(), &UiEvent::Receipt {
+                reaction: if state == "nothing-to-compact" {
+                    "Nothing needed compacting — the transcript fits its window.".into()
+                } else {
+                    format!("Compacted {count} older turn(s) into a checkpoint summary.").into()
+                },
+                fact: format!("State: {state}. The raw transcript is retained in full; the checkpoint now drives context for upcoming turns."),
+                receipt_id: "sessions.compact".into(),
+            }).map_err(|error| CliError::runtime("output_error", error.to_string()))?
+        }
+        "usage" => {
+            let raw = result.get("compaction").unwrap_or(result);
+            println!("{}", serde_json::to_string_pretty(raw).unwrap());
+        }
         _ => write_plain(io::stdout(), &UiEvent::Receipt {
             reaction: "Done.".into(),
             fact: format!("Session action `{action}` completed."),
@@ -524,6 +544,18 @@ fn execute_sessions(cli: &args::Cli, action: &str, values: &[String]) -> Result<
             request_with_client(&installed, &endpoint, "PATCH", &format!("/api/penny/sessions/{id}"), Some(&json!({"archived":action == "archive","expectedRevision":revision})), cli.timeout_ms)?
         }
         "export" => request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{}/export", session_id(values)?), None, cli.timeout_ms)?,
+        "compact" => {
+            let id = session_id(values)?;
+            let trigger = if values.len() > 1 && !values[1].trim().is_empty() {
+                values[1].trim().to_string()
+            } else {
+                "manual".to_string()
+            };
+            let current = request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{id}"), None, cli.timeout_ms)?;
+            let revision = current.pointer("/session/revision").and_then(Value::as_u64).ok_or_else(|| CliError::runtime("session_response_invalid", "Session response has no revision"))?;
+            request_with_client(&installed, &endpoint, "POST", &format!("/api/penny/sessions/{id}/compact"), Some(&json!({"trigger": trigger, "expectedRevision": revision})), cli.timeout_ms)?
+        }
+        "usage" => request_with_client(&installed, &endpoint, "GET", &format!("/api/penny/sessions/{}/compaction", session_id(values)?), None, cli.timeout_ms)?,
         "purge" => {
             require_force(cli, "penny sessions purge", "clear visible transcript only; canonical memory and advisory archive remain separate")?;
             let id = session_id(values)?;
