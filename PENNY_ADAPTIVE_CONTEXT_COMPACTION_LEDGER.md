@@ -57,3 +57,26 @@ Date: 2026-08-28. Branch: `codex/pennyos-shell-tool-v1` (worktree `pennyos-shell
   3. JIT compaction fires on a near-window turn (or is proven by a bounded synthetic window) with
      receipt + `rawIntact: true`;
   4. DSH `/compact` reports the server receipt with no stub warning.
+
+## Live deployment + proof (2026-08-28/29 mission close-out)
+
+- Rollback bundle (pre-mission installed tree, SHA1 manifest): `C:/Users/malac/.pennyos/rollback/2026-08-28-adaptive-compaction/`.
+- Surgical deploy to `C:/Users/malac/.pennyos/PennyOS/penny-runtime/` (8 files) + `penny.exe` release swap
+  (after killing the stale 2026-08-27 ACP session `penny.exe acp` PID 33748 + `penny-node.exe` PID 49440).
+- Runtime cycled via `penny-runtime-host.js stop` → `ensure` (new bootId `boot_5e02a9de…`, PID 11868, port 4317).
+- Live proof against the RUNNING runtime, model backend intentionally down (no Llama Control GUI load):
+  - POST `/api/penny/sessions/:id/compact` → **HTTP 503 `compaction_transport_unavailable`** (explicit, not a
+    silent generic 500 — fixed a real bug: Node fetch connection-refused/abort leaked code-less through the
+    route catch; transport errors now map to the coded 503 in `compactTurns`).
+  - `penny sessions compact <id> --json` (installed CLI) → `penny.cli.error.v1` with the same coded error,
+    exitCode 6; CLI compact arm now fetches `expectedRevision` like archive/purge.
+  - Raw transcript invariant held live: session GET → `messages=7, revision=9, rawIntact=true, checkpoints=0`
+    after failed compaction; `sessions usage` returns the compaction state cleanly.
+  - JIT hook proven best-effort: chat lane wraps `maybeJitCompactForChat` in try/catch (never fails the turn).
+  - Full compaction (checkpoint write + receipt) requires the served model; loading happens ONLY via the
+    Llama Control GUI (Max's standing rule) — the compact route is exercised end-to-end by 8/8 route tests.
+- Model-identity check: `probeContextWindow` reads `LMSTUDIO_BASE` (:18080 per runtime .env) — config untouched.
+- DSH: `/compact` in both channels shells out to the real CLI; `tsc --noEmit` clean; no stub text remains.
+- Commits (local only, no push): worktree `codex/pennyos-shell-tool-v1` → `3b16a8e`; DSH `main` → `a2b88c1`.
+- Disposable proof artifacts removed: session `cli_1787969658927_49880` deleted; client credential
+  `mission-compaction-proof-20260828` revoked; scratch scripts under `%LOCALAPPDATA%/Temp` only.
