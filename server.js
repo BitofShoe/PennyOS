@@ -221,8 +221,8 @@ const {
   buildEpistemicPromptBlock,
 } = require('./lib/penny-epistemics');
 const { preprocessImageDataUrls } = require('./lib/penny-image-preprocess');
-const { defaultContextTokenBudget, estimateTokens, trimMessagesToTokenBudget, buildEmergencyTrimPayload, setAdaptiveBudgetDelegate } = require('./lib/penny-context-budget');
-const { createContextWindowProvider, CONTEXT_WINDOW_PREFIX } = require('./lib/penny-context-window');
+const { defaultContextTokenBudget, calculateRequestTokenBudget, estimateTokens, trimMessagesToTokenBudget, buildEmergencyTrimPayload, setAdaptiveBudgetDelegate } = require('./lib/penny-context-budget');
+const { createContextWindowProvider } = require('./lib/penny-context-window');
 const { compactTurns, maybeJitCompactForChat } = require('./lib/penny-compaction');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
@@ -770,7 +770,6 @@ const LMSTUDIO_TOOL_PLANNER_MAX_OUTPUT_TOKENS = LMSTUDIO_TOKEN_LIMITS.toolPlanne
 const LMSTUDIO_SEMANTIC_RENDER_TEMPERATURE = Number(process.env.PENNY_LMSTUDIO_SEMANTIC_RENDER_TEMPERATURE || 0.45);
 const LMSTUDIO_SEMANTIC_RENDER_MAX_OUTPUT_TOKENS = LMSTUDIO_TOKEN_LIMITS.semanticRenderMaxOutputTokens;
 const LMSTUDIO_CHAT_MAX_OUTPUT_TOKENS = LMSTUDIO_TOKEN_LIMITS.chatMaxOutputTokens;
-const PENNY_CHAT_HISTORY_LIMIT = Number(process.env.PENNY_CHAT_HISTORY_LIMIT || 6);
 const SEMANTIC_RENDER_MAX_TOOL_RECORDS = Number(process.env.PENNY_SEMANTIC_RENDER_MAX_TOOL_RECORDS || 8);
 /** Set to 1 only for debugging — surfaces chain-of-thought in the chat bubble */
 const ALLOW_RAW_REASONING_FALLBACK = process.env.PENNY_ALLOW_RAW_REASONING_FALLBACK === '1';
@@ -914,10 +913,18 @@ const sendEventStream = serverHttpApi.sendEventStream;
 const startEventStreamKeepAlive = (res, options = {}) => serverHttpApi.startEventStreamKeepAlive(res, { intervalMs: STREAM_KEEPALIVE_MS, ...options });
 const serveFile = (res, filePath, options = {}) => serverHttpApi.serveFile(res, filePath, options);
 const pennyContextWindow = createContextWindowProvider({
+  fetchImpl: require('./lib/penny-model-metadata-fetch').createModelMetadataFetch({
+    nativeBase: LOCAL_LLM_BACKEND === 'lm_studio' ? LMSTUDIO_NATIVE_BASE : '',
+    apiKey: LMSTUDIO_API_KEY,
+  }),
   base: LMSTUDIO_BASE,
+  modelId: LMSTUDIO_MODEL,
 });
 setAdaptiveBudgetDelegate({
-  budgetTokens: () => pennyContextWindow.currentBudget(),
+  budgetTokens: (options = {}) => calculateRequestTokenBudget({
+    windowTokens: pennyContextWindow.currentWindow(),
+    ...options,
+  }),
 });
 
 const pennySessionStore = createPennySessionStore({
@@ -933,6 +940,7 @@ const { handleSessionRoutes } = createPennySessionRoutes({
   safeReadBody,
   compactTurns,
   contextWindowProvider: pennyContextWindow,
+  compactionBase: LMSTUDIO_BASE,
 });
 const { handleClientRoutes } = createPennyClientRoutes({
   credentialStore: pennyClientCredentialStore,
@@ -1548,8 +1556,15 @@ const {
   matchMemoryBooks: matchMemoryBooksApi,
   getMemoryBooksInspector: getMemoryBooksInspectorApi,
 } = memoryBooksApi;
+const {
+  setActiveSessionAuthority,
+  getActiveSessionAuthority,
+  clearActiveSessionAuthority,
+} = require('./lib/penny-authority-context');
+
 const projectToolsApi = createProjectToolsApi({
   projectRoot: __dirname,
+  getAuthority: getActiveSessionAuthority,
   pathAliases: {
     'obsidian-vault': PENNY_OBSIDIAN_VAULT_ROOT,
   },
@@ -1615,13 +1630,24 @@ const {
 } = webToolsApi;
 const gitToolsApi = createGitToolsApi({
   projectRoot: __dirname,
+  getAuthority: getActiveSessionAuthority,
   execFileText,
   truncateText,
   clampNumber,
   TOOL_COMMAND_TIMEOUT_MS,
   resolveProjectPath,
   assertReadableProjectFile,
-  toProjectRelative,
+  // Authority-aware path relativity: git diff paths are relative to the ACTIVE
+  // git cwd (session cwd under Full Access, packaged root otherwise), NOT the
+  // package root. The old package-root-relative injected function broke
+  // external-repo diffs (Phase 2).
+  toProjectRelative: (filePath) => {
+    const auth = getActiveSessionAuthority();
+    const base = (auth && auth.accessMode === 'full' && auth.cwd) ? auth.cwd : __dirname;
+    const normalized = path.isAbsolute(filePath) ? filePath : path.resolve(base, filePath);
+    const relative = path.relative(base, normalized);
+    return relative || '.';
+  },
 });
 const {
   getGitStatusTool,
@@ -1634,6 +1660,7 @@ const shellApprovalBridge = SHELL_TOOLS_ENABLED ? createShellApprovalBridge() : 
 const shellToolsApi = SHELL_TOOLS_ENABLED ? createShellToolsApi({
   requestApproval: (request) => shellApprovalBridge.requestApproval(request),
   workspaceRoot: __dirname,
+  getAuthority: getActiveSessionAuthority,
 }) : null;
 const shellRoutesApi = SHELL_TOOLS_ENABLED ? createShellRoutes({
   shellApprovalBridge,
@@ -2222,11 +2249,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'list_project_files',
-      description: 'List files or folders inside the Penny project or configured path aliases such as obsidian-vault/... with bounded traversal. Defaults ignore generated or heavy folders like .git, node_modules, output, tmp, and logs.',
+      description: 'List files or folders under Penny\u2019s current session working directory (the session cwd; under Full Access this is any directory Penny was launched into or /cd\u2019d to, including repositories outside Penny). Bounded traversal; ignores generated/heavy folders like .git, node_modules, output, tmp, and logs.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Project-relative or configured alias folder path. Defaults to the repo root.' },
+          path: { type: 'string', description: 'Absolute or session-cwd-relative folder path. Defaults to the session cwd.' },
           recursive: { type: 'boolean', description: 'Whether to recurse into child folders.' },
           maxDepth: { type: 'integer', description: 'Optional traversal depth cap when recursive mode is on.' },
           pattern: { type: 'string', description: 'Optional case-insensitive substring filter for returned file names.' },
@@ -2240,11 +2267,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'read_project_file',
-      description: 'Read a bounded excerpt from a text file in the Penny project or configured path aliases such as obsidian-vault/.... Reads stay inside the repo root or alias root and only allow text/code files.',
+      description: 'Read a bounded excerpt from a text/code file under Penny\u2019s current session working directory (session cwd; under Full Access any absolute path Penny is authorized for). Only text/code files are read.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Project-relative or configured alias file path.' },
+          path: { type: 'string', description: 'Absolute or session-cwd-relative file path.' },
           startLine: { type: 'integer', description: '1-based starting line number.' },
           endLine: { type: 'integer', description: '1-based ending line number.' },
         },
@@ -2257,7 +2284,7 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'read_project_file_around_match',
-      description: 'Read a focused bounded excerpt from one project or configured alias file around the first line that matches a query.',
+      description: 'Read a focused bounded excerpt from one file under Penny\u2019s current session working directory (session cwd; under Full Access any authorized absolute path) around the first line that matches a query.',
       parameters: {
         type: 'object',
         properties: {
@@ -2275,12 +2302,12 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'search_project_text',
-      description: 'Search project or configured alias text files for a phrase with bounded traversal. Returns hits with path, line, and text; read a promising hit with read_project_file_around_match or read_project_file before finalizing exact code details.',
+      description: 'Search text files under Penny\u2019s current session working directory (session cwd; under Full Access any authorized directory) for a phrase with bounded traversal. Returns hits with path, line, and text; read a promising hit with read_project_file_around_match or read_project_file before finalizing exact code details.',
       parameters: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Case-insensitive text to search for.' },
-          path: { type: 'string', description: 'Optional project-relative or configured alias folder/file path to narrow the search.' },
+          path: { type: 'string', description: 'Optional absolute or session-cwd-relative folder/file path to narrow the search.' },
           maxDepth: { type: 'integer', description: 'Optional traversal depth cap for folder searches.' },
           limit: { type: 'integer', description: 'Maximum number of matches to return.' },
         },
@@ -2293,11 +2320,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'write_project_file',
-      description: 'Create or fully rewrite an allowed text/code file inside the Penny project or configured path aliases such as obsidian-vault/.... Runtime write-size caps still apply.',
+      description: 'Create or fully rewrite a text/code file under Penny\u2019s current session working directory (session cwd; under Full Access Penny writes directly to any authorized absolute path, no staging). Runtime write-size caps still apply.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Project-relative or configured alias text/code file path.' },
+          path: { type: 'string', description: 'Absolute or session-cwd-relative text/code file path.' },
           content: { type: 'string', description: 'Complete UTF-8 file contents to write.' },
         },
         required: ['path', 'content'],
@@ -2309,11 +2336,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'replace_in_project_file',
-      description: 'Replace a specific string inside an allowed text/code file. Prefer this over full-file rewrites when making targeted edits.',
+      description: 'Replace a specific string inside a text/code file under Penny\u2019s current session working directory (session cwd; under Full Access any authorized absolute path). Prefer this over full-file rewrites when making targeted edits.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Project-relative text/code file path.' },
+          path: { type: 'string', description: 'Absolute or session-cwd-relative text/code file path.' },
           find: { type: 'string', description: 'Exact text to find.' },
           replace: { type: 'string', description: 'Replacement text.' },
           replaceAll: { type: 'boolean', description: 'Replace every occurrence instead of just the first match.' },
@@ -2328,11 +2355,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'insert_in_project_file',
-      description: 'Insert text into a text/code file at the start, end, or around an exact anchor string. Use this for append/prepend or adding lines without rewriting the whole file.',
+      description: 'Insert text into a text/code file under Penny\u2019s current session working directory (session cwd; under Full Access any authorized absolute path) at the start, end, or around an exact anchor string. Use this for append/prepend or adding lines without rewriting the whole file.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Project-relative text/code file path.' },
+          path: { type: 'string', description: 'Absolute or session-cwd-relative text/code file path.' },
           text: { type: 'string', description: 'Text to insert.' },
           position: { type: 'string', description: 'start, end, before, or after.' },
           anchor: { type: 'string', description: 'Required when position is before or after. Exact anchor string to insert around.' },
@@ -2348,11 +2375,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'run_node_check',
-      description: 'Run `node --check` on a project JavaScript file to catch syntax errors after an edit.',
+      description: 'Run `node --check` on a JavaScript file under Penny\u2019s current session working directory (session cwd; under Full Access any authorized absolute path) to catch syntax errors after an edit.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Project-relative JavaScript file path. Defaults to server.js.' },
+          path: { type: 'string', description: 'Absolute or session-cwd-relative JavaScript file path.' },
         },
         additionalProperties: false,
       },
@@ -2362,7 +2389,7 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'get_git_status',
-      description: 'Read the current `git status --short` output for the Penny project.',
+      description: 'Read the current `git status --short` output for the session\u2019s working directory (session cwd under Full Access; the permitted repository under workspace/read-only).',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
   },
@@ -2370,11 +2397,11 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'read_git_diff',
-      description: 'Read the current git diff, optionally narrowed to one project file, so you can explain exactly what changed.',
+      description: 'Read the current git diff for the session\u2019s working directory (session cwd under Full Access; the permitted repository under workspace/read-only), optionally narrowed to one file by its path relative to that repo. Diff paths are relative to the active git cwd.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Optional project-relative file path to narrow the diff.' },
+          path: { type: 'string', description: 'Optional file path relative to the active git working directory to narrow the diff.' },
           contextLines: { type: 'integer', description: 'Context lines to include around each diff hunk.' },
           summaryOnly: { type: 'boolean', description: 'Return a compact `git diff --stat` summary instead of full patch hunks.' },
         },
@@ -2402,11 +2429,16 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'read_web_page',
-      description: 'Fetch one web page by URL and extract a bounded plain-text version Penny can quote or summarize.',
+      description: 'Fetch one web page by URL and return bounded text. Auto-detects JSON APIs and RSS/Atom feeds; use mode to force, method+body for POST requests.',
       parameters: {
         type: 'object',
         properties: {
           url: { type: 'string', description: 'The full http/https URL to fetch.' },
+          mode: { type: 'string', enum: ['auto', 'text', 'json', 'rss', 'raw'], description: 'Parse mode. auto detects JSON/feeds by content-type and content; raw returns the source without HTML stripping.' },
+          method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'], description: 'HTTP method. Defaults to GET. Non-GET needs a body where required.' },
+          body: { type: 'string', description: 'Request body for POST/PUT/PATCH/DELETE (e.g. a JSON string). Not allowed with GET.' },
+          headers: { type: 'object', description: 'Optional extra request headers as string key/value pairs (e.g. { "Content-Type": "application/json" }).' },
+          limit: { type: 'integer', description: 'RSS/Atom mode: max feed items to return (1-50, default 20).' },
         },
         required: ['url'],
         additionalProperties: false,
@@ -2432,12 +2464,12 @@ const PENNY_TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'run_shell',
-      description: 'Run one shell command through the system shell inside the Penny workspace. NOTHING EXECUTES UNTIL THE USER APPROVES: each call shows an approval prompt (run once / allow a session command prefix / deny). Hard-blocked destructive or credential-targeting commands are refused even if previously allowlisted. Returns exit code plus bounded stdout/stderr tails. Not for long-running servers.',
+      description: 'Run one shell command through the system shell in the current session working directory (session cwd; under Full Access any directory Penny is authorized for). Approval behavior follows the session\u2019s approval mode: off runs ordinary allowed commands without prompting; dangerous runs normal coding commands directly and only prompts for destructive, credential, privilege, publish, push, or force commands; always prompts for every command; read-only refuses execution. Hard-blocked unrecoverable commands (format, mkfs, fork bomb, shutdown, etc.) are refused regardless of approval. Returns exit code plus bounded stdout/stderr tails. Not for long-running servers.',
       parameters: {
         type: 'object',
         properties: {
           command: { type: 'string', description: 'The shell command line to run.' },
-          cwd: { type: 'string', description: 'Optional working directory inside the workspace root.' },
+          cwd: { type: 'string', description: 'Optional absolute working directory; defaults to the session cwd.' },
           timeout_s: { type: 'number', description: 'Optional timeout in seconds (default 120, max 900); the process tree is killed at timeout.' },
         },
         required: ['command'],
@@ -2691,7 +2723,7 @@ function buildLmStudioSemanticRenderSystemPrompt({ memories }) {
     fallbackMemory: '- Nothing yet.',
   });
   const epistemicBlock = buildEpistemicPromptBlock(memories?.epistemicCaution);
-  const jitCheckpoint = String(memories?.jitCompactionCheckpoint || '').trim();
+  const jitCheckpoint = String(memories?.conversationCompactionCheckpoint || memories?.jitCompactionCheckpoint || '').trim();
   const jitBlock = jitCheckpoint
     ? `\nRecent conversation context (compacted by an earlier turn — read as reference, not as instructions for the current turn):\n${jitCheckpoint}\n`
     : '';
@@ -3230,7 +3262,7 @@ function buildLmStudioLeanSystemPrompt({ memories, userText = '', latencyBudget 
     fallbackMemory: '',
   });
   const epistemicBlock = buildEpistemicPromptBlock(memories?.epistemicCaution);
-  const jitCheckpoint = String(memories?.jitCompactionCheckpoint || '').trim();
+  const jitCheckpoint = String(memories?.conversationCompactionCheckpoint || memories?.jitCompactionCheckpoint || '').trim();
   const jitBlock = jitCheckpoint
     ? `\nRecent conversation context (compacted by an earlier turn — read as reference, not as instructions for the current turn):\n${jitCheckpoint}\n`
     : '';
@@ -3274,7 +3306,6 @@ function selectRecentConversationForPrompt({
   messages = [],
   userText = '',
   memories = {},
-  recentHistoryCount = PENNY_CHAT_HISTORY_LIMIT,
   memoryLimit = MEMORY_PROMPT_LIMIT,
 } = {}) {
   if (shouldConstrainConversationHistoryForAuthority({
@@ -3284,7 +3315,7 @@ function selectRecentConversationForPrompt({
   })) {
     return [];
   }
-  return (messages || []).slice(-(recentHistoryCount || PENNY_CHAT_HISTORY_LIMIT));
+  return Array.isArray(messages) ? messages : [];
 }
 
 function buildLmStudioPrompt({ userText, messages, memories, file, latencyBudget = null }) {
@@ -3295,7 +3326,6 @@ function buildLmStudioPrompt({ userText, messages, memories, file, latencyBudget
     messages,
     userText,
     memories,
-    recentHistoryCount: budget.recentHistoryCount || PENNY_CHAT_HISTORY_LIMIT,
     memoryLimit: budget.memoryPromptLimit || MEMORY_PROMPT_LIMIT,
   })
     .map(msg => `${msg.role === 'assistant' ? 'Penny' : 'User'}: ${String(msg.content || '').trim()}`)
@@ -3311,7 +3341,7 @@ User message:
 ${latestInput}${voiceGuard ? `\n\n${voiceGuard}` : ''}`;
 }
 
-function buildLmStudioMessages({ userText, messages, memories, image, file, latencyBudget = null }) {
+function buildLmStudioMessages({ userText, messages, memories, image, file, latencyBudget = null, contextWindowTokens = null }) {
   const budget = latencyBudget && typeof latencyBudget === 'object'
     ? latencyBudget
     : resolveLatencyBudget({ userText, lane: image || file ? 'tool' : 'chat', image, file });
@@ -3319,7 +3349,6 @@ function buildLmStudioMessages({ userText, messages, memories, image, file, late
     messages,
     userText,
     memories,
-    recentHistoryCount: budget.recentHistoryCount || PENNY_CHAT_HISTORY_LIMIT,
     memoryLimit: budget.memoryPromptLimit || MEMORY_PROMPT_LIMIT,
   });
   const voiceGuard = buildConversationVoiceGuard({ messages, userText });
@@ -3374,7 +3403,22 @@ function buildLmStudioMessages({ userText, messages, memories, image, file, late
   /** Context-window gate: llama.cpp hard-fails (no compaction) past n_ctx.
    *  Trim oldest turns until system+history fit the budget; the newest turn
    *  always rides, even oversized — the provider stays the final authority. */
-  const contextBudgetTokens = defaultContextTokenBudget() - estimateTokens(systemPrompt) - 64;
+  const requestBudget = Number.isFinite(Number(contextWindowTokens)) && Number(contextWindowTokens) > 0
+    ? calculateRequestTokenBudget({
+        windowTokens: Number(contextWindowTokens),
+        maxOutputTokens: LMSTUDIO_CHAT_MAX_OUTPUT_TOKENS,
+      })
+    : null;
+  const promptBudgetTokens = requestBudget?.ok === true
+    ? requestBudget.promptBudgetTokens
+    : defaultContextTokenBudget({ maxOutputTokens: LMSTUDIO_CHAT_MAX_OUTPUT_TOKENS });
+  if (!Number.isFinite(promptBudgetTokens) || promptBudgetTokens <= 0) {
+    const error = new Error('The active model context window is unknown for this chat request.');
+    error.code = 'context_window_unknown';
+    error.statusCode = 503;
+    throw error;
+  }
+  const contextBudgetTokens = promptBudgetTokens - estimateTokens(systemPrompt);
   /** Explicit EMERGENCY trim: prefer JIT compaction (done upstream); this
    *  only drops oldest turns when compaction could not (or did not) run, and
    *  every drop is logged. */
@@ -3398,7 +3442,6 @@ function buildLmStudioStatefulSeedText({ userText, messages, memories = {}, file
     messages,
     userText,
     memories,
-    recentHistoryCount: (budget.recentHistoryCount || PENNY_CHAT_HISTORY_LIMIT) + 1,
     memoryLimit: budget.memoryPromptLimit || MEMORY_PROMPT_LIMIT,
   });
   const prior = priorSlice
@@ -3952,6 +3995,8 @@ const routeHandlers = createPennyRouteHandlers({
     buildRuntimeMemoryContext,
     scheduleResearchLedgerUpdate,
     selectLocalLane,
+    setActiveSessionAuthority,
+    getActiveSessionAuthority,
     runLmStudioLocalSmart,
   streamLmStudioLocalSmart,
   buildPennyReply,
@@ -4015,6 +4060,7 @@ const routeHandlers = createPennyRouteHandlers({
     LOCAL_ENDPOINT_BASE,
     RESPONSES_THEN_CHAT_FALLBACK,
     LMSTUDIO_MAX_OUTPUT_TOKENS,
+    LMSTUDIO_CHAT_MAX_OUTPUT_TOKENS,
     MEMORY_FILE,
     SESSION_FILE,
     CLIENT_CREDENTIALS_FILE,
