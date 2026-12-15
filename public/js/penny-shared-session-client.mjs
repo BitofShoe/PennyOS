@@ -153,6 +153,16 @@ export function createSharedSessionClient({
     return data.export;
   }
 
+  async function forkSession({ turnId, title, sessionId = active?.id, revision = active?.revision } = {}) {
+    if (!enabled || !sessionId || !turnId || !Number.isInteger(revision)) return null;
+    const data = await readJsonResponse(await apiFetch(`/api/penny/sessions/${encodeURIComponent(sessionId)}/fork`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ turnId, title, expectedRevision: revision }),
+    }));
+    return data.session;
+  }
+
   async function purgeTranscript({ sessionId = active?.id, revision = active?.revision } = {}) {
     if (!enabled || !sessionId || !Number.isInteger(Number(revision))) return null;
     const data = await readJsonResponse(await apiFetch(`/api/penny/sessions/${encodeURIComponent(sessionId)}/purge`, {
@@ -184,6 +194,7 @@ export function createSharedSessionClient({
     prepareTurn,
     acceptServerSession,
     exportSession,
+    forkSession,
     purgeTranscript,
     preserveLegacySnapshot,
     restoreLegacyBackup,

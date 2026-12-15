@@ -53,6 +53,7 @@ function readSpeedFromEls(els = {}) {
 }
 
 function describeStatus(status = {}) {
+  if (status.provider === 'pocket') return status.ready ? 'Pocket TTS voice ready' : status.error;
   if (status.ready) return 'Speaches voice ready';
   if (status.reachable) return status.error || 'Speaches is reachable, but the configured voice model is not ready';
   return status.error || 'Speaches is not reachable';
@@ -61,6 +62,11 @@ function describeStatus(status = {}) {
 function describeSetupNote(status = {}, { speaking = false, statusMessage = '' } = {}) {
   const cfg = status.config || {};
   const voice = text(cfg.voice) || 'the configured voice';
+  if (status.provider === 'pocket') {
+    if (speaking) return 'Penny is generating speech locally.';
+    if (statusMessage) return statusMessage;
+    return status.ready ? `Penny will speak completed replies with ${voice} through Pocket TTS.` : status.error;
+  }
   const model = text(cfg.model) || 'the configured model';
   const baseUrl = text(cfg.baseUrl) || 'the configured Speaches URL';
   if (speaking) return 'Generating local voice audio through Speaches.';
@@ -96,7 +102,9 @@ export function createRuntimeVoiceController({
   let activeAudio = null;
   let activeUrl = '';
   let lastAudioUrl = '';
+  let lastPlaybackRate = 1;
   let lastVoice = '';
+  let pendingSpeech = null;
   let speaking = false;
   let statusMessage = '';
   let activeMeter = null;
@@ -334,7 +342,7 @@ export function createRuntimeVoiceController({
     setDisabled(els.voiceToggle, !ready);
     if (els.voiceToggle) els.voiceToggle.checked = ready && enabled;
     setDisabled(els.voiceTest, !ready || speaking);
-    setDisabled(els.voiceStop, !activeAudio);
+    setDisabled(els.voiceStop, !activeAudio && !pendingSpeech);
     setDisabled(els.voiceReplay, !lastAudioUrl);
     updateText(els.voiceStatus, speaking ? 'Generating voice...' : (statusMessage || describeStatus(status)));
     updateText(els.voiceSetupNote, describeSetupNote(status, { speaking, statusMessage }));
@@ -349,6 +357,14 @@ export function createRuntimeVoiceController({
   }
 
   function populateConfigFields(config = {}) {
+    const pocket = config.provider === 'pocket';
+    setDisabled(els.voiceBaseUrl, pocket);
+    setDisabled(els.voiceModel, pocket);
+    if (pocket) {
+      if (els.voiceBaseUrl) els.voiceBaseUrl.value = '';
+      if (els.voiceModel) els.voiceModel.value = text(config.model);
+      if (els.voiceName) els.voiceName.value = text(config.voice);
+    }
     if (els.voiceBaseUrl && !text(els.voiceBaseUrl.value)) els.voiceBaseUrl.value = text(config.baseUrl);
     if (els.voiceModel && !text(els.voiceModel.value)) els.voiceModel.value = text(config.model);
     if (els.voiceName && !text(els.voiceName.value)) els.voiceName.value = text(config.voice);
@@ -393,6 +409,8 @@ export function createRuntimeVoiceController({
   function stop({ revoke = false } = {}) {
     const stoppedGeneration = activeGeneration;
     const hadGeneration = generationActive || !!activeAudio || !!activeMeter || nativePreparing;
+    pendingSpeech?.abort();
+    pendingSpeech = null;
     if (activeAudio) {
       stopMeter('stop', activeAudio, stoppedGeneration);
       try {
@@ -546,6 +564,8 @@ export function createRuntimeVoiceController({
     if (!phrase || (!enabled && !force) || status.ready !== true) return { ok: false, skipped: true };
     stop({ revoke: true });
     const generationId = startGeneration();
+    const generation = new AbortController();
+    pendingSpeech = generation;
     speaking = true;
     statusMessage = test ? 'Generating test voice...' : 'Generating voice...';
     updateControls();
@@ -553,6 +573,7 @@ export function createRuntimeVoiceController({
       const res = await apiFetch('/api/penny/voice/speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: generation.signal,
         body: JSON.stringify({
           text: phrase,
           voice: currentVoice(),
@@ -578,7 +599,9 @@ export function createRuntimeVoiceController({
       }
       const url = URLApi.createObjectURL(blob);
       lastAudioUrl = url;
+      lastPlaybackRate = status.provider === 'pocket' ? readSpeedFromEls(els) : 1;
       const audio = attachAudio(url, generationId);
+      audio.playbackRate = lastPlaybackRate;
       await playAudio(audio);
       publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
       await Promise.allSettled([
@@ -587,11 +610,13 @@ export function createRuntimeVoiceController({
           : startMeter(audio, generationId),
         prepareNativeTimeline({ blob, phrase, generationId, audio, url }),
       ]);
+      if (!generationActive || activeGeneration !== generationId) return { ok: false, skipped: true };
       speaking = false;
       statusMessage = test ? 'Playing test voice' : 'Playing voice';
       updateControls();
       return { ok: true };
     } catch (error) {
+      if (generation.signal.aborted) return { ok: false, skipped: true };
       publishPlayback('request-error', {
         generationId,
         reason: error?.message || 'Voice request failed',
@@ -602,6 +627,11 @@ export function createRuntimeVoiceController({
       logger?.warn?.(`[penny voice] ${error?.message || error}`);
       updateControls();
       return { ok: false, error };
+    } finally {
+      if (pendingSpeech === generation) {
+        pendingSpeech = null;
+        updateControls();
+      }
     }
   }
 
@@ -616,6 +646,7 @@ export function createRuntimeVoiceController({
     try {
       const replayUrl = lastAudioUrl;
       const audio = attachAudio(replayUrl, generationId);
+      audio.playbackRate = lastPlaybackRate;
       await playAudio(audio);
       publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
       await Promise.allSettled([

@@ -5,6 +5,8 @@ const PUBLIC_PROVIDER_MESSAGES = Object.freeze({
   provider_stream_error: 'The local model provider stream failed.',
   provider_timeout: 'The local model provider timed out.',
   provider_unavailable: 'The local model provider is unavailable.',
+  context_window_unknown: 'The model server is connected, but Penny could not read this model’s loaded context size. Check the model in Settings and refresh the connection.',
+  context_budget_exhausted: 'This request is too large for the model’s loaded context. Try a shorter request or a model loaded with a larger context.',
 });
 
 export function readPublicProviderFailure(value = null, {

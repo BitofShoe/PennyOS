@@ -2235,7 +2235,7 @@ export function buildBrainModeNote({ mode = 'local', meta = null, status = null 
   const localRuntimeLabel = localRuntimeLabelFromStatus(status);
   if (!meta) {
     return mode === 'shadow'
-      ? 'The review route uses the optional OpenClaw path. It is still experimental and not Penny\'s normal chat path.'
+      ? 'This reply used the experimental external harness.'
       : `${localRuntimeLabel} is Penny's selected local model path right now. Conversation and tools routing happen automatically.`;
   }
   if (meta.requestedMode === 'shadow' && meta.usedFallback) {
@@ -2252,5 +2252,5 @@ export function buildBrainModeNote({ mode = 'local', meta = null, status = null 
   }
   return mode === 'local'
     ? `${localRuntimeLabel} handled the last reply.`
-    : 'Shadow is selected. This lane is experimental, and Penny will block the reply if OpenClaw fails.';
+    : 'External harness review is selected. The harness must respond for this route to complete.';
 }

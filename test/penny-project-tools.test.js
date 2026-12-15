@@ -58,7 +58,7 @@ function buildApi({
   };
 }
 
-test('listProjectFilesTool ignores generated folders and respects maxDepth', () => {
+test('listProjectFilesTool ignores generated folders and respects maxDepth', async () => {
   const { api, projectRoot, cleanup } = buildApi();
   try {
     fs.mkdirSync(path.join(projectRoot, '.git', 'objects'), { recursive: true });
@@ -68,7 +68,7 @@ test('listProjectFilesTool ignores generated folders and respects maxDepth', () 
     fs.writeFileSync(path.join(projectRoot, 'src', 'nested', 'deeper', 'deep.js'), 'export const deep = true;\n');
     fs.writeFileSync(path.join(projectRoot, 'src', 'app.js'), 'export const app = true;\n');
 
-    const listed = api.listProjectFilesTool({ path: '.', recursive: true, maxDepth: 1, limit: 32 });
+    const listed = await api.listProjectFilesTool({ path: '.', recursive: true, maxDepth: 1, limit: 32 });
     assert.equal(listed.items.some((item) => item.includes('.git')), false);
     assert.equal(listed.items.some((item) => item.includes('node_modules')), false);
     assert.equal(listed.items.some((item) => item.includes('output')), false);
@@ -95,14 +95,14 @@ test('searchProjectTextTool skips ignored folders and oversized files', () => {
   }
 });
 
-test('project tool guards reject root escapes and oversized writes', () => {
+test('project tool guards reject root escapes and oversized writes', async () => {
   const { api, projectRoot, cleanup } = buildApi();
   try {
     const outsideFile = path.join(path.dirname(projectRoot), 'outside.txt');
     fs.writeFileSync(outsideFile, 'nope\n');
-    assert.throws(() => api.readProjectFileTool({ path: path.join('..', 'outside.txt') }), /inside the Penny project/i);
-    assert.throws(() => api.readProjectFileTool({ path: '..\\outside.txt' }), /inside the Penny project/i);
-    assert.throws(() => api.readProjectFileTool({ path: 'src\\..\\..\\outside.txt' }), /inside the Penny project/i);
+    await assert.rejects(() => api.readProjectFileTool({ path: path.join('..', 'outside.txt') }), /inside the Penny project/i);
+    await assert.rejects(() => api.readProjectFileTool({ path: '..\\outside.txt' }), /inside the Penny project/i);
+    await assert.rejects(() => api.readProjectFileTool({ path: 'src\\..\\..\\outside.txt' }), /inside the Penny project/i);
     assert.throws(() => api.writeProjectFileTool({ path: 'src/big.js', content: 'x'.repeat(1024) }), /Keep tool writes under/i);
     fs.rmSync(outsideFile, { force: true });
   } finally {
@@ -110,7 +110,7 @@ test('project tool guards reject root escapes and oversized writes', () => {
   }
 });
 
-test('project tools reject symlink escapes for reads, replacements, and writes', (t) => {
+test('project tools reject symlink escapes for reads, replacements, and writes', async (t) => {
   const { api, projectRoot, cleanup } = buildApi();
   const outsideRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-project-tools-outside-'));
   try {
@@ -127,7 +127,7 @@ test('project tools reject symlink escapes for reads, replacements, and writes',
       throw error;
     }
 
-    assert.throws(
+    await assert.rejects(
       () => api.readProjectFileTool({ path: 'src/linked-outside/secret.txt' }),
       /inside the Penny project/i,
     );
@@ -146,7 +146,7 @@ test('project tools reject symlink escapes for reads, replacements, and writes',
   }
 });
 
-test('project path aliases resolve scoped external roots', () => {
+test('project path aliases resolve scoped external roots', async () => {
   const vaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-local-notes-'));
   const { api, cleanup } = buildApi({
     pathAliases: {
@@ -158,7 +158,7 @@ test('project path aliases resolve scoped external roots', () => {
     fs.mkdirSync(path.join(vaultRoot, 'Shared Notes'), { recursive: true });
     fs.writeFileSync(path.join(vaultRoot, 'Shared Notes', 'LOCAL NOTE.md'), '# Local Note\n\nActual vault copy.\n');
 
-    const read = api.readProjectFileTool({ path: 'obsidian-vault/Shared Notes/LOCAL NOTE.md' });
+    const read = await api.readProjectFileTool({ path: 'obsidian-vault/Shared Notes/LOCAL NOTE.md' });
     assert.equal(read.path, 'obsidian-vault/Shared Notes/LOCAL NOTE.md');
     assert.match(read.excerpt, /Actual vault copy/);
 
@@ -169,11 +169,11 @@ test('project path aliases resolve scoped external roots', () => {
     assert.equal(written.path, 'obsidian-vault/Shared Notes/REWRITE.md');
     assert.equal(fs.readFileSync(path.join(vaultRoot, 'Shared Notes', 'REWRITE.md'), 'utf8'), 'rewritten\n');
 
-    assert.throws(
+    await assert.rejects(
       () => api.readProjectFileTool({ path: 'obsidian-vault/../outside.md' }),
       /inside the obsidian-vault alias/i,
     );
-    assert.throws(
+    await assert.rejects(
       () => api.readProjectFileTool({ path: 'obsidian-vault\\..\\outside.md' }),
       /inside the obsidian-vault alias/i,
     );
@@ -342,7 +342,7 @@ test('reloaded pending workspace writes can be denied and still detect changed-b
   }
 });
 
-test('project read tools refuse secret-bearing files but allow env example', () => {
+test('project read tools refuse secret-bearing files but allow env example', async () => {
   const { api, projectRoot, cleanup } = buildApi({
     textExtensions: new Set(['', '.env', '.example', '.txt', '.md', '.js', '.json']),
   });
@@ -350,9 +350,9 @@ test('project read tools refuse secret-bearing files but allow env example', () 
     fs.writeFileSync(path.join(projectRoot, '.env'), 'PENNY_API_TOKEN=secret\n');
     fs.writeFileSync(path.join(projectRoot, '.env.example'), 'PENNY_API_TOKEN=\n');
     fs.writeFileSync(path.join(projectRoot, 'notes.txt'), 'PENNY_API_TOKEN=not-a-secret-example\n');
-    assert.throws(() => api.readProjectFileTool({ path: '.env' }), /secret-bearing|not readable/i);
-    assert.throws(() => api.readProjectFileAroundMatchTool({ path: '.env', query: 'PENNY_API_TOKEN' }), /secret-bearing|not readable/i);
-    const example = api.readProjectFileTool({ path: '.env.example' });
+    await assert.rejects(() => api.readProjectFileTool({ path: '.env' }), /secret-bearing|not readable/i);
+    await assert.rejects(() => api.readProjectFileAroundMatchTool({ path: '.env', query: 'PENNY_API_TOKEN' }), /secret-bearing|not readable/i);
+    const example = await api.readProjectFileTool({ path: '.env.example' });
     assert.match(example.excerpt, /PENNY_API_TOKEN=/);
     const searched = api.searchProjectTextTool({ query: 'PENNY_API_TOKEN', path: '.', limit: 10 });
     assert.equal(searched.hits.some((hit) => hit.path === '.env'), false);
@@ -399,7 +399,7 @@ test('project write tools refuse secret-bearing files before staging patch previ
   }
 });
 
-test('project tools protect nested and aliased env files', () => {
+test('project tools protect nested and aliased env files', async () => {
   const aliasRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-project-tools-alias-'));
   const { api, projectRoot, cleanup } = buildApi({
     pathAliases: { external: aliasRoot },
@@ -410,9 +410,9 @@ test('project tools protect nested and aliased env files', () => {
     fs.writeFileSync(path.join(projectRoot, 'config', '.env'), 'NESTED_SECRET=1\n');
     fs.writeFileSync(path.join(aliasRoot, '.env'), 'ALIASED_SECRET=1\n');
 
-    assert.throws(() => api.readProjectFileTool({ path: 'config/.env' }), /secret-bearing|not readable/i);
+    await assert.rejects(() => api.readProjectFileTool({ path: 'config/.env' }), /secret-bearing|not readable/i);
     assert.throws(() => api.writeProjectFileTool({ path: 'config/.env', content: 'NESTED_SECRET=2\n' }), /secret-bearing|cannot be edited/i);
-    assert.throws(() => api.readProjectFileTool({ path: 'external/.env' }), /secret-bearing|not readable/i);
+    await assert.rejects(() => api.readProjectFileTool({ path: 'external/.env' }), /secret-bearing|not readable/i);
     assert.throws(() => api.writeProjectFileTool({ path: 'external/.env', content: 'ALIASED_SECRET=2\n' }), /secret-bearing|cannot be edited/i);
     assert.equal(api.listPendingWorkspaceWritesTool().count, 0);
   } finally {
@@ -421,7 +421,7 @@ test('project tools protect nested and aliased env files', () => {
   }
 });
 
-test('project tools reject secret-bearing symlink targets and remove unsafe persisted previews', (t) => {
+test('project tools reject secret-bearing symlink targets and remove unsafe persisted previews', async (t) => {
   const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-project-tools-secret-link-'));
   const secretPath = path.join(projectRoot, '.env');
   const linkPath = path.join(projectRoot, 'logs', 'public.log');
@@ -457,7 +457,7 @@ test('project tools reject secret-bearing symlink targets and remove unsafe pers
       textExtensions: new Set(['', '.env', '.example', '.log', '.txt', '.md', '.js', '.json']),
     });
     try {
-      assert.throws(() => api.readProjectFileTool({ path: 'logs/public.log' }), /secret-bearing|not readable/i);
+      await assert.rejects(() => api.readProjectFileTool({ path: 'logs/public.log' }), /secret-bearing|not readable/i);
       assert.throws(() => api.writeProjectFileTool({ path: 'logs/public.log', content: 'safe text\n' }), /symlink path|secret-bearing/i);
       assert.equal(api.listPendingWorkspaceWritesTool().count, 0);
       const persisted = fs.readFileSync(pendingPath, 'utf8');

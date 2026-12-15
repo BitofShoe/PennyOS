@@ -80,6 +80,15 @@ test('selectLocalLane keeps image turns on the chat lane', () => {
   assert.equal(selection.reasonCode, LOCAL_LANE_REASON_CODES.IMAGE_CHAT);
 });
 
+test('selectLocalLane accepts an explicit tool turn while preserving image routing', () => {
+  const { selectLocalLane } = buildApi();
+  const selected = selectLocalLane({ userText: 'Help me figure this out.', useTools: true });
+  assert.equal(selected.localLane, 'tool');
+  assert.equal(selected.reasonCode, LOCAL_LANE_REASON_CODES.FORCED_TOOL_LOOP);
+  assert.equal(selectLocalLane({ userText: 'Help me figure this out.', useTools: 'true' }).localLane, 'chat');
+  assert.equal(selectLocalLane({ userText: 'Describe this.', image: 'data:image/png;base64,abc', useTools: true }).localLane, 'chat');
+});
+
 test('selectLocalLane pushes direct inspect and file turns onto the tool lane', () => {
   const { selectLocalLane } = buildApi();
   const direct = selectLocalLane({ userText: 'Search for "Shadow failed" in public/app.js.' });
@@ -128,6 +137,20 @@ test('selectLocalLane pushes direct inspect and file turns onto the tool lane', 
     userText: 'tell me what this file says',
     file: { name: 'notes.md', text: 'hi', lineCount: 1 },
   }).localLane, 'tool');
+});
+
+test('selectLocalLane sends dependent file reads and write readbacks through the full tool loop', () => {
+  const { selectLocalLane } = buildApi();
+  for (const userText of [
+    'Read dispatch.txt first, then the two files it points to. Give the exact current approval codes. Read only.',
+    'Read dispatch.txt, then open the referenced document and report its version.',
+    'Append the exact line READY to proof.txt, then read the file back to verify it.',
+  ]) {
+    const result = selectLocalLane({ userText });
+    assert.equal(result.directIntent, null);
+    assert.equal(result.reasonCode, LOCAL_LANE_REASON_CODES.FORCED_TOOL_LOOP);
+  }
+  assert.equal(selectLocalLane({ userText: 'Read dispatch.txt, then summarize it.' }).directIntent.name, 'read_project_file');
 });
 
 test('selectLocalLane upgrades uploaded-file correction turns into deterministic attached-file reads', () => {

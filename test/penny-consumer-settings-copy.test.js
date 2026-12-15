@@ -34,8 +34,8 @@ test('consumer setup appears before voice and companion controls on first settin
 
 test('first-run setup copy avoids internal lane and shadow-brain jargon', () => {
   const html = readPublicIndex();
-  const start = html.indexOf('<section class="settings-block" id="localModelSetupSection">');
-  const end = html.indexOf('<div class="section-label">Local diagnostics</div>', start);
+  const start = html.indexOf('id="localModelSetupSection"');
+  const end = html.indexOf('<summary>Connection diagnostics</summary>', start);
   assert.notEqual(start, -1, 'local setup section should be easy to find');
   assert.notEqual(end, -1, 'local diagnostics section should follow local setup');
   const localSetup = html.slice(start, end);
@@ -69,9 +69,11 @@ test('settings expose secret-free CLI posture, dry-run PATH repair, and data-pre
   const html = readPublicIndex();
   const script = fs.readFileSync(path.join(ROOT, 'public/js/penny-app.js'), 'utf8');
   const start = html.indexOf('id="integrationsSettingsSection"');
-  const end = html.indexOf('id="localModelSetupSection"', start);
+  const end = html.indexOf('</section>', start);
+  const local = html.indexOf('id="localModelSetupSection"');
   assert.notEqual(start, -1, 'CLI and integrations section should exist');
-  assert.notEqual(end, -1, 'local model setup should follow integrations');
+  assert.notEqual(end, -1, 'integrations section should close');
+  assert.ok(local >= 0 && local < start, 'local model setup should precede integrations');
   const section = html.slice(start, end);
   assert.match(section, /CLI \/ protocol/i);
   assert.match(section, /CLI on PATH/i);

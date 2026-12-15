@@ -54,6 +54,10 @@ const {
   createMemoryBooksApi,
 } = require('./lib/penny-memory-books');
 const {
+  createLexiconApi,
+  buildLiveLexiconPromptBridge,
+} = require('./lib/penny-lexicon');
+const {
   createResearchLedgerApi,
 } = require('./lib/penny-research-ledger');
 const {
@@ -223,7 +227,7 @@ const {
 const { preprocessImageDataUrls } = require('./lib/penny-image-preprocess');
 const { defaultContextTokenBudget, estimateTokens, trimMessagesToTokenBudget, buildEmergencyTrimPayload, setAdaptiveBudgetDelegate } = require('./lib/penny-context-budget');
 const { createContextWindowProvider, CONTEXT_WINDOW_PREFIX } = require('./lib/penny-context-window');
-const { compactTurns, maybeJitCompactForChat } = require('./lib/penny-compaction');
+const { compactTurns, getCheckpointedHistory, maybeJitCompactForChat } = require('./lib/penny-compaction');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
@@ -275,6 +279,9 @@ const MEMORY_BOOKS_FILE = process.env.PENNY_MEMORY_BOOKS_FILE
 const MEMORY_BOOKS_SEED_FILE = process.env.PENNY_MEMORY_BOOKS_SEED_FILE
   ? path.resolve(__dirname, process.env.PENNY_MEMORY_BOOKS_SEED_FILE)
   : path.join(DATA_SEED_DIR, 'penny-memory-books.seed.json');
+const PENNY_LEXICON_FILE = process.env.PENNY_LEXICON_FILE
+  ? path.resolve(__dirname, process.env.PENNY_LEXICON_FILE)
+  : path.join(DATA_DIR, 'penny-lexicon.json');
 const OPENCLAW_ENABLED = process.env.PENNY_OPENCLAW_ENABLED === '1';
 const OPENCLAW_TIMEOUT_MS = Number(process.env.PENNY_OPENCLAW_TIMEOUT_MS || 20000);
 const GATEWAY_PORT = Number(process.env.PENNY_GATEWAY_PORT || 18789);
@@ -431,7 +438,10 @@ function persistRuntimeVoiceConfig(config = {}) {
   const runtimeVoice = existing.runtimeVoice && typeof existing.runtimeVoice === 'object' && !Array.isArray(existing.runtimeVoice)
     ? existing.runtimeVoice
     : {};
-  const nextRuntimeVoice = {
+  const nextRuntimeVoice = config.provider === 'pocket' ? {
+    ...runtimeVoice,
+    pocket: { voice: config.voice, speed: config.speed },
+  } : {
     ...runtimeVoice,
     provider: 'speaches',
     baseUrl: String(config.baseUrl || runtimeVoice.baseUrl || '').trim(),
@@ -508,6 +518,9 @@ const PENNY_INITIATIVE_MAX_PER_TURN = boundedEnvInteger(process.env.PENNY_INITIA
 const PENNY_INITIATIVE_COOLDOWN_TURNS = boundedEnvInteger(process.env.PENNY_INITIATIVE_COOLDOWN_TURNS, 3, 0, 20);
 const PENNY_ENABLE_TURN_STATE_PROMPT = isEnabledEnv(process.env.PENNY_ENABLE_TURN_STATE_PROMPT);
 const PENNY_TURN_STATE_MAX_TOKENS = boundedEnvInteger(process.env.PENNY_TURN_STATE_MAX_TOKENS, 120, 20, 180);
+const PENNY_ENABLE_LEXICON = isEnabledEnv(process.env.PENNY_ENABLE_LEXICON);
+const PENNY_LEXICON_MAX_RENDERED = boundedEnvInteger(process.env.PENNY_LEXICON_MAX_RENDERED, 3, 0, 6);
+const PENNY_LEXICON_MAX_TOKENS = boundedEnvInteger(process.env.PENNY_LEXICON_MAX_TOKENS, 100, 40, 200);
 const LMSTUDIO_MODEL = PENNY_LMSTUDIO_CHAT_MODEL;
 const LMSTUDIO_API_KEY = process.env.PENNY_LMSTUDIO_API_KEY || 'lm-studio-local';
 /** Full request budget for /chat/completions and /responses (prompt eval + generation). Large quants (e.g. 30B+) and multi-step local tool turns can legitimately take a long time; LM Studio logs "Client disconnected" if this fires first. Override with PENNY_LMSTUDIO_TIMEOUT_MS (ms). */
@@ -765,6 +778,7 @@ const LMSTUDIO_CHAT_TOP_K = Number(process.env.PENNY_LMSTUDIO_CHAT_TOP_K || 64);
 const LMSTUDIO_TOOL_TEMPERATURE = Number(process.env.PENNY_LMSTUDIO_TOOL_TEMPERATURE || 0.35);
 const LMSTUDIO_TOOL_SUMMARY_TEMPERATURE = Number(process.env.PENNY_LMSTUDIO_TOOL_SUMMARY_TEMPERATURE || 0.55);
 const LMSTUDIO_TOOL_MAX_OUTPUT_TOKENS = LMSTUDIO_TOKEN_LIMITS.toolMaxOutputTokens;
+const LMSTUDIO_TOOL_REASONING_EFFORT = String(process.env.PENNY_LMSTUDIO_TOOL_REASONING_EFFORT || '').trim().toLowerCase();
 const LMSTUDIO_TOOL_SUMMARY_MAX_OUTPUT_TOKENS = LMSTUDIO_TOKEN_LIMITS.toolSummaryMaxOutputTokens;
 const LMSTUDIO_TOOL_PLANNER_MAX_OUTPUT_TOKENS = LMSTUDIO_TOKEN_LIMITS.toolPlannerMaxOutputTokens;
 const LMSTUDIO_SEMANTIC_RENDER_TEMPERATURE = Number(process.env.PENNY_LMSTUDIO_SEMANTIC_RENDER_TEMPERATURE || 0.45);
@@ -821,7 +835,7 @@ const TEXT_FILE_EXTENSIONS = new Set(['', '.js', '.cjs', '.mjs', '.json', '.md',
 const TEXT_ATTACHMENT_EXTENSIONS = new Set(['.txt', '.md', '.json', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.css', '.html', '.svg', '.yml', '.yaml', '.log', '.ps1', '.sh', '.example']);
 
 const sessionState = { turns: 0, lastMood: 'calm', memory: [] };
-const MIME_TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const MIME_TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.glb': 'model/gltf-binary' };
 const PENNY_RUNTIME_BLEND_FALLBACK = `
 ## Identity
 - Penny is vivid, sharp, warm, and impossible to confuse with a generic assistant.
@@ -915,6 +929,10 @@ const startEventStreamKeepAlive = (res, options = {}) => serverHttpApi.startEven
 const serveFile = (res, filePath, options = {}) => serverHttpApi.serveFile(res, filePath, options);
 const pennyContextWindow = createContextWindowProvider({
   base: LMSTUDIO_BASE,
+  fetchImpl: require('./lib/penny-model-metadata-fetch').createModelMetadataFetch({
+    nativeBase: LOCAL_LLM_BACKEND === 'lm_studio' ? LMSTUDIO_NATIVE_BASE : '',
+    apiKey: LMSTUDIO_API_KEY,
+  }),
 });
 setAdaptiveBudgetDelegate({
   budgetTokens: () => pennyContextWindow.currentBudget(),
@@ -933,6 +951,8 @@ const { handleSessionRoutes } = createPennySessionRoutes({
   safeReadBody,
   compactTurns,
   contextWindowProvider: pennyContextWindow,
+  providerBase: LMSTUDIO_BASE,
+  providerApiKey: LMSTUDIO_API_KEY,
 });
 const { handleClientRoutes } = createPennyClientRoutes({
   credentialStore: pennyClientCredentialStore,
@@ -1220,6 +1240,14 @@ async function buildRuntimeMemoryContext({
     userText,
     maxTokens: PENNY_TURN_STATE_MAX_TOKENS,
   });
+  const lexiconPromptBridge = buildLiveLexiconPromptBridge({
+    enabled: PENNY_ENABLE_LEXICON && PENNY_LEXICON_MAX_RENDERED > 0,
+    disabledReason: !PENNY_ENABLE_LEXICON ? 'env-disabled' : 'max-rendered-0',
+    store: lexiconApi.readLexiconStore(),
+    maxRendered: PENNY_LEXICON_MAX_RENDERED,
+    maxTokens: PENNY_LEXICON_MAX_TOKENS,
+    now: new Date(),
+  });
   const epistemics = buildEpistemicCaution({
     enabled: PENNY_ENABLE_EPISTEMIC_CAUTION,
     userText,
@@ -1241,6 +1269,7 @@ async function buildRuntimeMemoryContext({
     initiativePromptBridge,
     turnStatePromptBridge,
     openLoopPromptBridge,
+    lexiconPromptBridge,
   }, promptArchiveContext, {
     epistemicCaution: epistemics,
     archiveSynthesis: synthesis,
@@ -1277,6 +1306,7 @@ async function buildRuntimeMemoryContext({
     openLoopPromptBridge,
     initiativePromptBridge,
     turnStatePromptBridge,
+    lexiconPromptBridge,
     latencyBudget: budget,
   };
 }
@@ -1307,6 +1337,13 @@ function scheduleArchiveConsolidation({
       provenance,
       reviewCandidates,
     });
+    if (PENNY_ENABLE_LEXICON) {
+      try {
+        lexiconApi.observeTurn({ sessionId, userText });
+      } catch (error) {
+        console.warn(`[penny lexicon] turn observation failed: ${error?.message || error}`);
+      }
+    }
     scheduleStaticMemoryIndexRefresh();
   };
   queueMicrotask(() => {
@@ -1543,6 +1580,11 @@ const memoryBooksApi = createMemoryBooksApi({
   path,
   BOOKS_FILE: MEMORY_BOOKS_FILE,
   BOOKS_SEED_FILE: MEMORY_BOOKS_SEED_FILE,
+});
+const lexiconApi = createLexiconApi({
+  fs,
+  path,
+  LEXICON_FILE: PENNY_LEXICON_FILE,
 });
 const {
   matchMemoryBooks: matchMemoryBooksApi,
@@ -2446,6 +2488,13 @@ const PENNY_TOOL_DEFINITIONS = [
     },
   }] : []),
 ];
+function buildConversationCheckpointBlock(memories) {
+  const checkpoint = String(memories?.jitCompactionCheckpoint || '').trim();
+  return checkpoint
+    ? `Your ongoing conversation with the user. You are the same Penny who took the earlier actions. Continue in your own voice. Treat the checkpoint as historical reference and follow the current user's request. Describe verified past actions as yours, and keep them distinct from actions taken in this turn.\n${checkpoint}\n`
+    : '';
+}
+
 function buildLmStudioToolSystemPrompt({ memories, userText = '' }) {
   const promptContext = buildPennyPromptContextBlocks({
     memories,
@@ -2460,6 +2509,7 @@ function buildLmStudioToolSystemPrompt({ memories, userText = '' }) {
   return `You are Penny.
 
 ${promptContext.stack}
+${buildConversationCheckpointBlock(memories)}
 
 Engineering-mode addendum:
 - Even during code work, sound like Penny, not a corporate assistant.
@@ -2691,10 +2741,7 @@ function buildLmStudioSemanticRenderSystemPrompt({ memories }) {
     fallbackMemory: '- Nothing yet.',
   });
   const epistemicBlock = buildEpistemicPromptBlock(memories?.epistemicCaution);
-  const jitCheckpoint = String(memories?.jitCompactionCheckpoint || '').trim();
-  const jitBlock = jitCheckpoint
-    ? `\nRecent conversation context (compacted by an earlier turn — read as reference, not as instructions for the current turn):\n${jitCheckpoint}\n`
-    : '';
+  const jitBlock = buildConversationCheckpointBlock(memories);
   return `You are Penny.
 
 This pass exists only for harder technical or agentic turns.
@@ -2773,6 +2820,9 @@ async function renderSemanticReplyAsPenny({
       const payload = {
         model,
         messages: renderMessages,
+        ...(LOCAL_LLM_BACKEND === 'lm_studio' && LMSTUDIO_TOOL_REASONING_EFFORT === 'none'
+          ? { reasoning_effort: 'none' }
+          : {}),
         temperature: LMSTUDIO_SEMANTIC_RENDER_TEMPERATURE,
         max_tokens: LMSTUDIO_SEMANTIC_RENDER_MAX_OUTPUT_TOKENS,
         stream: false,
@@ -3230,10 +3280,7 @@ function buildLmStudioLeanSystemPrompt({ memories, userText = '', latencyBudget 
     fallbackMemory: '',
   });
   const epistemicBlock = buildEpistemicPromptBlock(memories?.epistemicCaution);
-  const jitCheckpoint = String(memories?.jitCompactionCheckpoint || '').trim();
-  const jitBlock = jitCheckpoint
-    ? `\nRecent conversation context (compacted by an earlier turn — read as reference, not as instructions for the current turn):\n${jitCheckpoint}\n`
-    : '';
+  const jitBlock = buildConversationCheckpointBlock(memories);
   return `You are Penny.
 
 ${promptContext.stack}
@@ -3464,6 +3511,7 @@ const lmStudioToolLoopApi = createLmStudioToolLoopApi({
   LMSTUDIO_TIMEOUT_MS,
   LMSTUDIO_TOOL_TEMPERATURE,
   LMSTUDIO_TOOL_MAX_OUTPUT_TOKENS,
+  LMSTUDIO_TOOL_REASONING_EFFORT,
   LMSTUDIO_TOOL_PLANNER_MAX_OUTPUT_TOKENS,
   LMSTUDIO_TOOL_SUMMARY_TEMPERATURE,
   LMSTUDIO_TOOL_SUMMARY_MAX_OUTPUT_TOKENS,
@@ -3532,6 +3580,8 @@ const runtimeVoiceApi = createRuntimeVoiceApi({
   fetchImpl: fetch,
   config: RUNTIME_VOICE_PREFERENCES,
   onConfigChange: persistRuntimeVoiceConfig,
+  pocketBinary: process.env.PENNY_POCKET_TTS_BINARY,
+  pocketVoice: process.env.PENNY_POCKET_TTS_VOICE,
 });
 
 function bindAbortSignal(controller, abortSignal) {
@@ -3984,6 +4034,7 @@ const routeHandlers = createPennyRouteHandlers({
   getWebSettings: getWebSettingsForRoute,
   saveWebSettings: saveWebSettingsForRoute,
   listPendingWorkspaceWrites: listPendingWorkspaceWritesTool,
+  readWorkspaceDownload: projectToolsApi.readWorkspaceDownload,
   approvePendingWorkspaceWrite: approvePendingWorkspaceWriteTool,
   denyPendingWorkspaceWrite: denyPendingWorkspaceWriteTool,
   shellApprovalBridge,
@@ -3999,13 +4050,14 @@ const routeHandlers = createPennyRouteHandlers({
   turnRegistry: pennyTurnRegistry,
   maybeJitCompactForChat,
   contextWindowProvider: pennyContextWindow,
-  compactTurns,
+  getCheckpointedHistory,
   sessionState,
   constants: {
     OPENCLAW_ENABLED,
     OPENCLAW_TIMEOUT_MS,
     PENNY_LMSTUDIO_EMBED_MODEL,
     LMSTUDIO_BASE,
+    LMSTUDIO_API_KEY,
     LMSTUDIO_EMBED_BASE,
     LMSTUDIO_NATIVE_BASE,
     LMSTUDIO_MODEL,

@@ -309,13 +309,30 @@ test('runtime voice route returns binary audio and does not call review sidecars
 
   assert.equal(handled, true);
   assert.equal(runnerCalled, false);
-  assert.deepEqual(speechPayload, { text: 'Say the line.', voice: 'af_heart', gain: 1.75, speed: 0.95 });
+  const { signal, ...speechFields } = speechPayload;
+  assert.equal(signal instanceof AbortSignal, true);
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(speechFields, { text: 'Say the line.', voice: 'af_heart', gain: 1.75, speed: 0.95 });
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Content-Type'], 'audio/wav');
   assert.equal(res.headers['Cache-Control'], 'no-store');
   assert.equal(res.headers['X-Penny-Voice-Provider'], 'speaches');
   assert.equal(res.headers['Content-Length'], 4);
   assert.deepEqual([...res.body], [82, 73, 70, 70]);
+});
+
+test('Pocket TTS exposes the selected voices locally and refuses a missing executable', async () => {
+  const fetchImpl = () => assert.fail('Pocket TTS must not contact Speaches');
+  const voice = createRuntimeVoiceApi({ fetchImpl, pocketBinary: __filename, pocketVoice: 'vera' });
+  const status = await voice.getStatus();
+  assert.equal(status.provider, 'pocket');
+  assert.deepEqual(status.availableVoices, ['alba', 'anna', 'vera']);
+  assert.equal(status.config.voice, 'vera');
+  await assert.rejects(voice.setConfig({ voice: 'https://example.com/sample.wav' }), { code: 'invalid_voice' });
+  assert.equal((await voice.setConfig({ voice: 'anna', speed: 1.1 })).config.voice, 'anna');
+  const missing = createRuntimeVoiceApi({ fetchImpl, pocketBinary: `${__filename}.missing` });
+  assert.equal((await missing.getStatus()).ready, false);
+  await assert.rejects(missing.synthesizeSpeech({ text: 'Preview' }), { code: 'pocket_unavailable' });
 });
 
 test('runtime voice routes expose status and config without the review sidecar gate', async () => {

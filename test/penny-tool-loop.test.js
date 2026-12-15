@@ -108,6 +108,7 @@ function buildToolLoopApi({
       { type: 'function', function: { name: 'read_git_diff' } },
       { type: 'function', function: { name: 'write_project_file' } },
       { type: 'function', function: { name: 'replace_in_project_file' } },
+      { type: 'function', function: { name: 'run_shell' } },
     ],
     composeToolRecordFallback(toolRecords = []) {
       return `fallback from ${toolRecords.length} tool records\n[MOOD:annoyed]`;
@@ -165,6 +166,25 @@ test('runLmStudioToolLoop rejects edit turns that try to finalize without a conf
 
   assert.equal(api.shouldFallbackToManualToolLoop({ code: 'tool_loop_missing_workspace_write' }), true);
   assert.equal(api.toolCalls.length, 0);
+});
+
+test('explicit read-only tool requests suppress shell and write tools in the native loop', async () => {
+  const api = buildToolLoopApi({
+    responses: [
+      { choices: [{ message: { tool_calls: [
+        { id: 'shell', function: { name: 'run_shell', arguments: '{}' } },
+        { id: 'read', function: { name: 'read_project_file', arguments: '{"path":"README.md"}' } },
+      ] } }] },
+      { choices: [{ message: { content: 'Here’s the result.\n[MOOD:calm]' } }] },
+    ],
+  });
+  await api.runLmStudioToolLoop({
+    userText: 'Find the project title. Use filesystem tools and leave files alone.',
+    messages: [],
+    memories: {},
+  });
+  assert.deepEqual(api.toolCalls.map(({ name }) => name), ['read_project_file']);
+  assert.ok(!api.payloads[0].tools.some(({ function: tool }) => tool.name === 'run_shell'));
 });
 
 test('runLmStudioToolLoop keeps apostrophe paths intact for write-required rescue', async () => {
@@ -639,6 +659,42 @@ test('runLmStudioToolLoop records prompt-visible raw-json evidence facts for nat
       toolRecordIndexes: [0],
     },
   ]);
+});
+
+test('runLmStudioToolLoop overlaps independent reads and preserves call order across a write', async () => {
+  const events = [];
+  const calls = [
+    ['a', 'read_project_file', 'a.md'],
+    ['b', 'read_project_file', 'b.md'],
+    ['w', 'write_project_file', 'proof.md'],
+    ['r', 'read_project_file', 'proof.md'],
+  ].map(([id, name, path]) => ({
+    id, type: 'function', function: { name, arguments: JSON.stringify({ path }) },
+  }));
+  const api = buildToolLoopApi({
+    responses: [
+      { choices: [{ message: { tool_calls: calls } }] },
+      { choices: [{ message: { content: 'I checked a.md and b.md, wrote proof.md, and read back proof.md.\n[MOOD:thinking]' } }] },
+      { choices: [{ message: { content: 'I checked a.md and b.md, wrote proof.md, and read back proof.md. Git status confirms the change.\n[MOOD:thinking]' } }] },
+    ],
+    async executePennyTool(name, { path }) {
+      events.push(`start ${path}`);
+      if (path === 'a.md') await new Promise(resolve => setImmediate(resolve));
+      events.push(`end ${path}`);
+      return { ok: true, label: name, data: { path } };
+    },
+  });
+  await api.runLmStudioToolLoop({
+    userText: 'Check the current fixtures.',
+    messages: [], memories: {}, laneRuntime: {},
+  });
+  assert.deepEqual(events, [
+    'start a.md', 'start b.md', 'end b.md', 'end a.md',
+    'start proof.md', 'end proof.md', 'start proof.md', 'end proof.md',
+    'start undefined', 'end undefined',
+  ]);
+  const receipts = api.payloads[1].messages.filter(message => message.role === 'tool');
+  assert.deepEqual(receipts.map(message => message.tool_call_id), ['a', 'b', 'w', 'r']);
 });
 
 test('runLmStudioToolLoop preserves tool calls while keeping reasoning_content out of follow-up payloads and evidence', async () => {

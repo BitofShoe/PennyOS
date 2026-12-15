@@ -55,6 +55,14 @@ test('renderTranscriptContentHtml keeps Markdown rendering escaped', async () =>
   assert.doesNotMatch(html, /<img\b/);
 });
 
+test('renderTranscriptContentHtml makes sources and issued downloads clickable without accepting active-content URLs', async () => {
+  const { renderTranscriptContentHtml } = await helpersPromise;
+  const html = renderTranscriptContentHtml('See [source](https://example.com/report) and [download](/api/penny/workspace-writes/download?id=00000000-0000-4000-8000-000000000000). [unsafe](javascript:alert%281%29)');
+  assert.match(html, /<a href="https:\/\/example.com\/report" target="_blank" rel="noopener noreferrer">source<\/a>/);
+  assert.match(html, /download>download<\/a>/);
+  assert.doesNotMatch(html, /href="javascript:/i);
+});
+
 test('renderTranscriptContentHtml keeps streaming unclosed fences as escaped code blocks', async () => {
   const { renderTranscriptContentHtml } = await helpersPromise;
   const html = renderTranscriptContentHtml('```js\nconst x = "<script>alert(1)</script>";', { streaming: true });
