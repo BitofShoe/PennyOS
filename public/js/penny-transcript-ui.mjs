@@ -47,10 +47,23 @@ function sanitizeCodeLanguage(value = '') {
 
 function renderInlineTranscriptText(text = '', escapeHtmlFn = escapeHtml) {
   return String(text || '')
-    .split(/(`[^`\n]+`)/g)
+    .split(/(`[^`\n]+`|\[[^\]\n]+\]\([^\s)]+\))/g)
     .map((part) => {
       if (/^`[^`\n]+`$/.test(part)) {
         return `<code class="bubble-inline-code">${escapeHtmlFn(part.slice(1, -1))}</code>`;
+      }
+      const link = part.match(/^\[([^\]\n]+)\]\(([^\s)]+)\)$/);
+      if (link) {
+        const [, label, address] = link;
+        if (/^\/api\/penny\/workspace-writes\/download\?id=[0-9a-f-]{36}$/i.test(address)) {
+          return `<a href="${escapeHtmlFn(address)}" download>${escapeHtmlFn(label)}</a>`;
+        }
+        try {
+          const url = new URL(address);
+          if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+            return `<a href="${escapeHtmlFn(url.href)}" target="_blank" rel="noopener noreferrer">${escapeHtmlFn(label)}</a>`;
+          }
+        } catch {}
       }
       return escapeHtmlFn(part)
         .replace(/\*\*([^*\n][\s\S]*?)\*\*/g, '<strong>$1</strong>')

@@ -30,6 +30,8 @@ import {
 import {
   createClientStreamReducer,
 } from './penny-stream-state.mjs';
+import { createPennyPerformance } from './penny-performance.mjs';
+import { createDesktopStage } from './penny-desktop-stage.mjs';
 import {
   createSharedSessionClient,
 } from './penny-shared-session-client.mjs';
@@ -284,6 +286,8 @@ function setComposerNotice(text = '', tone = 'muted', source = 'manual') {
 
 function updateModelConnectionNotice(status = state.backendStatus) {
   const summary = summarizeShellModelConnection(status);
+  const settingsAction = document.getElementById('openConnectionSettings');
+  if (settingsAction) settingsAction.hidden = summary.ready || summary.checking;
   if (!summary.ready && !summary.checking) {
     setComposerNotice(summary.noticeText, 'warn', 'model-connection');
     return summary;
@@ -338,11 +342,25 @@ function renderApiTokenControls() {
 const attachmentUi = createAttachmentUi({ els, setComposerNotice });
 const chatRequestGuard = createChatRequestGuard();
 let avatarMotionMode = readRegisteredLayeredMotionMode();
+const pennyPerformance = createPennyPerformance({
+  shell: els.shell,
+  windowRef: window,
+  canMove: () => avatarMotionMode !== 'off' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
+let composerEngaged = false;
 const runtimeVoice = createRuntimeVoiceController({
   els,
   apiFetch,
   audioAlignedVisemesEnabled: isAudioAlignedVisemesFeatureEnabled(window),
-  onPlaybackEvent: (event) => forwardVoicePlaybackToLayeredMotion(event),
+  onPlaybackEvent(event) {
+    pennyPerformance.voice(event, runtimeVoice.getLayeredMotionPlaybackBridge()?.start);
+    desktopStage?.voice(event);
+    forwardVoicePlaybackToLayeredMotion(event);
+  },
+});
+const desktopStage = createDesktopStage({
+  getVoicePlayback: () => runtimeVoice.getLayeredMotionPlaybackBridge(),
+  getMotionMode: () => avatarMotionMode,
 });
 
 function removeTrailingStreamingAssistantDraft() {
@@ -355,6 +373,8 @@ function removeTrailingStreamingAssistantDraft() {
 function cancelActiveChatRequest({ removeStreamingDraft = false, clearLoading = true } = {}) {
   const canceledRequestId = chatRequestGuard.cancel();
   runtimeVoice.stop();
+  pennyPerformance.cancel();
+  composerEngaged = false;
   if (removeStreamingDraft) removeTrailingStreamingAssistantDraft();
   if (clearLoading) state.loading = false;
   if (canceledRequestId !== null && state.sharedSessionReady) {
@@ -915,13 +935,21 @@ function renderSprite(mood, palette) {
 
 function updateTheme() {
   const palette = applyMoodCssVariables(document.documentElement, state.mood, MOODS);
-  els.moodPill.textContent = state.loading ? 'thinking' : palette.label;
+  els.moodPill.textContent = state.loading
+    ? (state.presence === 'tooling' ? 'working' : 'thinking')
+    : (state.presence === 'error' ? 'idle' : palette.label);
   els.presenceValue.textContent = state.presence;
   els.turnsValue.textContent = String(state.turns);
   const modelSummary = summarizeShellModelConnection(state.backendStatus);
+  const localStatus = state.backendStatus?.lmStudio;
+  const activeModel = localStatus?.resolvedChatModel || localStatus?.resolvedModel;
   const statusText = state.loading ? 'processing' : state.consolidating ? 'saving memory' : state.syncingMemory ? 'syncing memory' : modelSummary.statusText;
   els.statusValue.textContent = statusText;
-  els.statusValueTop.textContent = statusText;
+  els.statusValueTop.textContent = statusText === 'live' && activeModel ? activeModel : statusText;
+  els.statusValueTop.title = els.statusValueTop.textContent;
+  els.shell.dataset.connection = modelSummary.checking ? 'checking' : modelSummary.ready ? 'ready' : 'offline';
+  const stopTurn = document.getElementById('stopTurn');
+  if (stopTurn) stopTurn.hidden = !state.loading;
   renderSprite(state.mood, palette);
   els.shell.dataset.mood = state.mood;
   els.shell.dataset.expressionPack = activeExpressionPack.id || 'default';
@@ -938,7 +966,16 @@ function updateBackendStatusUi(status = null) {
 }
 
 function updateModelSetupUi(status = null) {
-  return updateModelSetupUiHelper({ els, status });
+  const setup = updateModelSetupUiHelper({ els, status });
+  const url = document.getElementById('localEndpointUrl');
+  const backend = document.getElementById('localEndpointBackend');
+  const model = document.getElementById('localEndpointModel');
+  if (url && !url.value && setup.localEndpointBase) {
+    url.value = setup.localEndpointBase;
+    backend.value = setup.localLlmBackend;
+    model.placeholder = setup.selectedChatModel || 'Exact model ID from the server';
+  }
+  return setup;
 }
 
 function pennyAvatarDescriptor(mood = state.mood) {
@@ -1268,7 +1305,8 @@ function updateWorkspaceWritesBadge(payload = {}) {
 async function reviewWorkspaceWrite(id = '', action = '') {
   const normalizedAction = String(action || '').trim().toLowerCase();
   if (normalizedAction !== 'approve' && normalizedAction !== 'deny') return;
-  await workspaceWritesRequest(`/api/penny/workspace-writes/${normalizedAction}`, 'POST', { id });
+  const data = await workspaceWritesRequest(`/api/penny/workspace-writes/${normalizedAction}`, 'POST', { id });
+  if (normalizedAction === 'approve') pennyPerformance.approved(data.write);
   await loadWorkspaceWrites();
 }
 
@@ -1491,9 +1529,36 @@ function setOpenAiCloudPanelVisible(visible = true) {
 
 function focusLocalModelSetup() {
   setOpenAiCloudPanelVisible(false);
-  setProviderSetupNote('Local model setup is selected. Start LM Studio, llama.cpp, or another local OpenAI-compatible server, then choose the loaded model below.', 'muted');
-  els.localModelSetupSection?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  els.modelSelect?.focus();
+  els.localModelSetupSection?.scrollIntoView?.({ block: 'start' });
+  els.localModelSetupSection?.focus({ preventScroll: true });
+}
+
+async function saveLocalEndpoint(event) {
+  const button = event.currentTarget;
+  const note = document.getElementById('localEndpointNote');
+  const baseUrl = document.getElementById('localEndpointUrl').value.trim();
+  const chatModel = document.getElementById('localEndpointModel').value.trim();
+  const backend = document.getElementById('localEndpointBackend').value;
+  if (!baseUrl || !chatModel) {
+    note.textContent = 'Enter the API base URL and the server’s exact model ID.';
+    return;
+  }
+  button.disabled = true;
+  note.textContent = 'Checking the local server…';
+  try {
+    const response = await apiFetch('/api/penny/provider/local/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseUrl, chatModel, backend, transport: 'chat' }),
+    });
+    const result = await response.json();
+    if (!response.ok || result.ok !== true) throw new Error(result.error || 'Unable to save this connection.');
+    note.textContent = 'Connection saved. The new address takes effect after the Penny runtime restarts.';
+  } catch (error) {
+    note.textContent = error?.message || 'Unable to reach the local server.';
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function setProviderBusy(busy = false) {
@@ -1847,13 +1912,25 @@ async function sendMessage() {
     if (pendingImages.length || pendingFile) setComposerNotice('Add a short prompt so Penny knows what to do with the attachment.', 'warn');
     return;
   }
+  const connection = summarizeShellModelConnection(state.backendStatus);
+  if (!connection.ready && !connection.checking) {
+    await loadBackendStatus();
+    if (!summarizeShellModelConnection(state.backendStatus).ready || els.composer.value.trim() !== userText) return;
+  }
+  runtimeVoice.stop();
   if (state.memory.voiceOn === true && runtimeVoice.isEnabled()) void runtimeVoice.primePlayback();
   const { requestId, signal, replacedRequestId } = chatRequestGuard.start();
+  composerEngaged = false;
+  pennyPerformance.start(requestId);
+  if (els.composerNotice?.dataset.source === 'turn-stopped') setComposerNotice();
   if (replacedRequestId !== null) {
     removeTrailingStreamingAssistantDraft();
   }
   const imageData = pendingImages.map(image => image?.dataUrl).filter(Boolean);
   const fileData = pendingFile ? { ...pendingFile } : null;
+  const toolToggle = document.getElementById('useTools');
+  const useTools = toolToggle?.checked === true;
+  if (useTools) toolToggle.checked = false;
   const msgObj = { id: createMessageId('user'), role: 'user', content: userText };
   if (imageData.length) msgObj.images = imageData;
   if (fileData) msgObj.file = { name: fileData.name, size: fileData.size, lineCount: fileData.lineCount, type: fileData.type };
@@ -1865,6 +1942,7 @@ async function sendMessage() {
   attachmentUi.clearPendingAttachments(); state.loading = true; state.presence = 'thinking'; renderMessages({ forceStickToLatest: true }); updateTheme(); saveState();
   try {
     const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true };
+    if (useTools) body.useTools = true;
     if (imageData.length) body.images = imageData;
     if (fileData) body.file = fileData;
     const sharedTurn = state.sharedSessionReady
@@ -1898,6 +1976,7 @@ async function sendMessage() {
         const transition = streamReducer.apply(event, data);
         if (!transition.changed) return;
         if (event === 'stream.reset') {
+          pennyPerformance.reset(requestId);
           streamedText = '';
           const last = state.messages[state.messages.length - 1];
           if (last?.role === 'assistant' && last?.streaming) {
@@ -1922,6 +2001,7 @@ async function sendMessage() {
           return;
         }
         if (event === 'tool') {
+          pennyPerformance.tool(requestId, data);
           const last = state.messages[state.messages.length - 1];
           if (last?.role === 'assistant' && last?.streaming) {
             last.toolStatus = data?.label || `using ${data?.name || 'tool'}`;
@@ -1935,6 +2015,7 @@ async function sendMessage() {
           finalData = data;
           return;
         }
+        if (event === 'cancelled') throw new DOMException('Turn cancelled', 'AbortError');
         if (event === 'error') {
           if (data?.session && sharedSessionClient.acceptServerSession(data.session)) {
             state.sharedSessionRevision = Number(data.session.revision);
@@ -1949,6 +2030,7 @@ async function sendMessage() {
     });
     if (!chatRequestGuard.isActive(requestId)) return;
     if (!finalData) throw new Error('Stream ended without a final Penny payload.');
+    pennyPerformance.complete(requestId, finalData.meta);
     const parsed = parseMood(finalData.text || streamedText || 'Something glitched.', finalData.meta?.mood || '');
     const last = state.messages[state.messages.length - 1];
     if (last?.role === 'assistant') {
@@ -1965,6 +2047,7 @@ async function sendMessage() {
       decisionSource: inferExpressionSource(finalData.text || streamedText || '', finalData.meta?.mood || ''),
       decisionReason: `Reply mood resolved to ${parsed.mood} from Penny's latest response.`,
     });
+    desktopStage?.reply();
     const shouldSpeakAfterReply = state.memory.voiceOn === true && runtimeVoice.isEnabled();
     state.presence = 'present';
     state.turns = finalData.meta?.turns || state.turns + 1;
@@ -1986,30 +2069,27 @@ async function sendMessage() {
   } catch (error) {
     if (!chatRequestGuard.isActive(requestId)) return;
     if (isAbortError(error)) {
+      pennyPerformance.cancel();
       removeTrailingStreamingAssistantDraft();
       state.presence = state.messages.length ? 'present' : 'idle';
       return;
     }
+    pennyPerformance.fail(requestId);
     const modelSummary = summarizeShellModelConnection(state.backendStatus);
     if (!modelSummary.ready && !modelSummary.checking) {
       setComposerNotice(modelSummary.noticeText, 'warn', 'model-connection');
     }
-    const prefix = state.memory.brainMode === 'shadow'
-      ? 'The experimental review route did not return a reply.'
-      : (modelSummary.ready ? 'Local LLM did not return a reply.' : modelSummary.failurePrefix);
+    const failure = !modelSummary.ready && !modelSummary.checking
+      ? modelSummary.noticeText
+      : (error?.message || 'The model connection ended before Penny could reply.');
     const last = state.messages[state.messages.length - 1];
     if (last?.role === 'assistant' && last.streaming) {
-      last.content = `${prefix} ${error?.message || 'Try again in a moment.'}`;
+      last.content = failure;
       delete last.toolStatus;
       delete last.streaming;
     } else {
-      state.messages.push({ id: createMessageId('assistant'), role: 'assistant', content: `${prefix} ${error?.message || 'Try again in a moment.'}` });
+      state.messages.push({ id: createMessageId('assistant'), role: 'assistant', content: failure });
     }
-    applyExpressionDecision({
-      autoMood: 'thinking',
-      decisionSource: 'error-fallback',
-      decisionReason: 'The last request failed, so the shell fell back to the thinking state.',
-    });
     state.presence = 'error';
   } finally {
     if (!chatRequestGuard.finish(requestId)) return;
@@ -2022,6 +2102,22 @@ ensureMemoryInspectorUi();
 for (const tab of els.tabs) tab.addEventListener('click', () => switchPanel(tab.dataset.panel));
 window.addEventListener('resize', queueStaticCyberDecorBoundsSync);
 els.send.addEventListener('click', sendMessage);
+document.getElementById('stopTurn')?.addEventListener('click', () => {
+  if (!cancelActiveChatRequest({ removeStreamingDraft: true })) return;
+  state.presence = 'idle';
+  setComposerNotice('Turn stopped.', 'muted', 'turn-stopped');
+  renderMessages();
+  updateTheme();
+  saveState();
+  els.composer.focus();
+});
+document.getElementById('openConnectionSettings')?.addEventListener('click', () => {
+  switchPanel('settings');
+  focusLocalModelSetup();
+  const server = document.getElementById('localEndpointSettings');
+  if (server && state.backendStatus?.lmStudio?.reachable !== true) server.open = true;
+});
+document.getElementById('saveLocalEndpoint')?.addEventListener('click', saveLocalEndpoint);
 
 async function attachImageFiles(files) {
   const selected = Array.from(files || []).filter(Boolean);
@@ -2117,11 +2213,20 @@ if (els.composerDropZone) {
   });
 }
 els.composer.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } });
+function engageComposer(event) {
+  if (!event.isTrusted || composerEngaged) return;
+  composerEngaged = true;
+  runtimeVoice.stop();
+  pennyPerformance.attention();
+}
+els.composer.addEventListener('pointerdown', engageComposer);
+els.composer.addEventListener('input', engageComposer);
 els.composer.addEventListener('focus', () => {
   els.shell?.classList.add('is-composing');
   document.querySelector('.core')?.classList.add('is-composing');
 });
 els.composer.addEventListener('blur', () => {
+  composerEngaged = false;
   els.shell?.classList.remove('is-composing');
   document.querySelector('.core')?.classList.remove('is-composing');
 });
@@ -2331,6 +2436,13 @@ renderApiTokenControls();
 loadDurableMemory();
 loadWorkspaceWrites({ quiet: true });
 loadBackendStatus();
+void apiFetch('/api/penny/runtime/manifest').then(async (response) => {
+  if (!response.ok || (await response.json()).runtime?.managed !== true) return;
+  // An open desktop view still owns the runtime between turns.
+  window.setInterval(() => {
+    void apiFetch('/api/penny/runtime/manifest').catch(() => {});
+  }, 60_000);
+}).catch(() => {});
 refreshRuntimeVoiceStatus();
 refreshIntegrations({ quiet: true });
 async function initializeExpressionPack() {

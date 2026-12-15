@@ -16,7 +16,7 @@ export function createClientStreamReducer() {
       }
 
       if (event === 'tool') {
-        const key = [data.state, data.name, data.label, data.ok]
+        const key = [data.state, data.callId, data.name, data.label, data.ok]
           .map(value => String(value ?? ''))
           .join('\n');
         if (key === toolKey) return { changed: false, text };

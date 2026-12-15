@@ -300,7 +300,9 @@ You are looking for these states:
 - The model list endpoint would show a model under `/v1/models`.
 - PennyOS Settings -> First-run local brain setup says the local brain is ready or lets you pick the visible model.
 
-If LM Studio is open but Penny says no model is ready, the usual reason is that the server is not started or the model is installed but not loaded. A model sitting in your library is not a brain. Load it, start the server, then make Penny look again.
+If the chat shows **Open model settings**, check the server address there against the endpoint shown by your running model server. For a different port or a llama.cpp server, open **Local server address**, select the server type, and enter its API base URL and exact model ID. **Test and save connection** checks the endpoint before saving. Restart the Penny runtime to apply the address. The native CLI can do that with `penny runtime restart`.
+
+The Windows desktop app and a server started from a checkout can read different config files. Change the desktop connection through Settings for the app you opened. An installed model must also be loaded and available on the selected endpoint.
 
 ## Embedding Model Setup
 

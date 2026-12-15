@@ -1235,7 +1235,7 @@ test('direct write route survives semantic-render gating on side-effecting turns
       body: JSON.stringify({
         sessionId: 'route-semantic-render-bug',
         messages: [
-          { role: 'user', content: 'Write tmp/route-semantic-render-bug.js with exactly this line: console.log("hi");' },
+          { role: 'user', content: 'Link the saved file in your reply. Write tmp/route-semantic-render-bug.js with exactly this line: console.log("hi");' },
         ],
         memories: { brainMode: 'local' },
       }),
@@ -1244,6 +1244,15 @@ test('direct write route survives semantic-render gating on side-effecting turns
     assert.equal(response.statusCode, 200);
     assert.equal(response.json.meta.localLane, 'tool');
     assert.match(response.json.text, /tmp\/route-semantic-render-bug\.js/i);
+    const download = response.json.text.match(/\((\/api\/penny\/workspace-writes\/download\?id=[\da-f-]+)\)/i)?.[1];
+    assert.ok(download, response.json.text);
+    const href = `http://127.0.0.1:${address.port}${download}`;
+    const denied = await fetch(href);
+    assert.equal(denied.status, 401);
+    const downloaded = await fetch(href, { headers: routeTokenHeaders() });
+    assert.equal(downloaded.status, 200);
+    assert.match(downloaded.headers.get('content-disposition'), /attachment.*route-semantic-render-bug\.js/);
+    assert.equal(await downloaded.text(), 'console.log("hi");');
     assert.equal(fs.existsSync(repoTempFile), true);
   } finally {
     await new Promise((resolve) => started.close(() => resolve()));
@@ -1884,7 +1893,7 @@ test('direct web inspect fallback stays deterministic on the public chat route',
       body: JSON.stringify({
         sessionId: 'route-web-fallback-test',
         messages: [
-          { role: 'user', content: 'Search the web for the OpenClaw browser docs and tell me what it is.' },
+          { role: 'user', content: 'Search the web for the OpenClaw browser docs, tell me what it is, and link the source.' },
         ],
         memories: { brainMode: 'local' },
       }),
@@ -1894,6 +1903,7 @@ test('direct web inspect fallback stays deterministic on the public chat route',
     assert.equal(response.json.meta.localLane, 'tool');
     assert.match(response.json.text, /Browser Tool/);
     assert.match(response.json.text, /Browser automation for websites and page interactions\./);
+    assert.doesNotMatch(response.json.text, /\]\(https:\/\//);
   } finally {
     await new Promise((resolve) => started.close(() => resolve()));
     await mockLmStudio.close();

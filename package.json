@@ -1,6 +1,6 @@
 {
   "name": "pennyos",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "private": true,
   "description": "Local-first PennyOS companion runtime for local OpenAI-compatible model endpoints.",
   "license": "MIT",
@@ -27,6 +27,9 @@
     "public/app.js",
     "public/index.html",
     "public/styles.css",
+    "public/penny-desktop.css",
+    "public/penny-stage.css",
+    "public/stage/",
     "public/pennyos-help.html",
     "public/penny-pitch.css",
     "public/penny-pitch.html",

@@ -76,6 +76,28 @@ test('desktop-created visible session resumes through another client after runti
       assistantMessage: { id: 'assistant-cross-client', role: 'assistant', content: 'Persisted Penny reply' },
     });
     assert.equal(completed.statusCode, 201);
+    const origin = '/api/penny/sessions/desktop-to-cli';
+    const later = await requestJson(port, 'POST', `${origin}/turns`, token, {
+      turnId: 'turn-later',
+      idempotencyKey: 'idem-later',
+      expectedRevision: completed.body.session.revision,
+      userMessage: { content: 'Later instruction' },
+    });
+    assert.equal(later.statusCode, 201);
+    const sourceRevision = later.body.session.revision;
+    const stale = await requestJson(port, 'POST', `${origin}/fork`, token, {
+      turnId: 'turn-cross-client', expectedRevision: completed.body.session.revision,
+    });
+    assert.equal(stale.statusCode, 409);
+    const unfinished = await requestJson(port, 'POST', `${origin}/fork`, token, {
+      turnId: 'turn-later', expectedRevision: sourceRevision,
+    });
+    assert.equal(unfinished.statusCode, 409);
+    const forked = await requestJson(port, 'POST', `${origin}/fork`, token, {
+      turnId: 'turn-cross-client', expectedRevision: sourceRevision, title: 'Alternative take',
+    });
+    assert.equal(forked.statusCode, 201);
+    const forkPath = `/api/penny/sessions/${forked.body.session.id}`;
     await new Promise((resolve) => server.close(resolve));
     server = null;
 
@@ -86,7 +108,22 @@ test('desktop-created visible session resumes through another client after runti
     assert.deepEqual(resumed.body.session.messages.map(({ role, content }) => [role, content]), [
       ['user', 'Resume me elsewhere'],
       ['assistant', 'Persisted Penny reply'],
+      ['user', 'Later instruction'],
     ]);
+    assert.equal(resumed.body.session.revision, sourceRevision);
+    const reopenedFork = await requestJson(port, 'GET', forkPath, token);
+    assert.equal(reopenedFork.statusCode, 200);
+    assert.deepEqual(reopenedFork.body.session.messages, resumed.body.session.messages.slice(0, 2));
+    assert.equal(reopenedFork.body.session.title, 'Alternative take');
+    assert.deepEqual(reopenedFork.body.session.forkedFrom, { sessionId: 'desktop-to-cli', turnId: 'turn-cross-client' });
+    const continued = await requestJson(port, 'POST', `${forkPath}/turns`, token, {
+      turnId: 'turn-on-fork',
+      idempotencyKey: 'idem-cross-client',
+      expectedRevision: reopenedFork.body.session.revision,
+      userMessage: { content: 'Continue this fork' },
+    });
+    assert.equal(continued.statusCode, 201);
+    assert.equal(continued.body.session.messages.at(-1).content, 'Continue this fork');
     const memoryFile = process.env.PENNY_MEMORY_FILE;
     if (fs.existsSync(memoryFile)) assert.doesNotMatch(fs.readFileSync(memoryFile, 'utf8'), /Resume me elsewhere|Persisted Penny reply/);
   } finally {

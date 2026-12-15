@@ -5,17 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PennyOS Local Companion</title>
     <link rel="stylesheet" href="/styles.css?v=20260730c" />
+    <link rel="stylesheet" href="/penny-desktop.css?v=2" />
+    <link rel="stylesheet" href="/penny-stage.css?v=1" />
   </head>
   <body>
     <div class="app-shell" id="shell" data-mood="calm">
       <div class="stage-grid" aria-hidden="true"></div>
 
       <div class="layout">
+        <section id="pennyStage" class="penny-stage" aria-label="Penny’s 3D stage" hidden>
+          <div id="pennyStageCanvas" class="penny-stage-canvas" role="img" aria-label="Penny in her room"></div>
+          <div class="penny-stage-toolbar">
+            <h1>Penny<span>.</span></h1>
+            <div class="penny-stage-actions">
+                <button id="pennyStageReplay" type="button" disabled>Replay expression</button>
+              <button id="pennyStageCoffee" type="button" disabled>Coffee break</button>
+              <button id="pennyStageChat" type="button" aria-controls="pennyConversation" aria-expanded="true">Hide chat</button>
+              <button id="pennyStageClose" type="button">Exit stage</button>
+            </div>
+          </div>
+          <p id="pennyStageStatus" class="penny-stage-status" role="status" hidden></p>
+        </section>
         <aside class="panel sidebar">
           <canvas id="particleCanvas" class="particle-canvas" aria-hidden="true"></canvas>
           <div class="sidebar-copy">
             <div class="brand">
-              <div class="brand-mark">PENNY</div>
+              <div class="brand-mark">PENNY<span>.</span></div>
             </div>
 
             <div class="pill-row">
@@ -52,7 +67,7 @@
           <span id="turnsValue" hidden>0</span>
         </aside>
 
-        <main class="panel main">
+        <main class="panel main" id="pennyConversation">
           <div class="topbar">
             <div class="topbar-title">
               <div class="mobile-mood-display" aria-hidden="true">
@@ -60,12 +75,17 @@
               </div>
 
               <div>
-                <div class="title">Penny Live Link</div>
+                <h1 class="title">Live link</h1>
               </div>
             </div>
 
             <div class="status-stack">
               <div class="status-live" id="statusValueTop">checking model</div>
+              <button id="openPennyStage" class="secondary-btn tiny penny-stage-open" type="button">3D stage</button>
+              <div class="penny-stage-panel-controls">
+                <button id="pennyStageMove" type="button" aria-label="Move chat" title="Drag or use arrow keys to move chat">Move</button>
+                <button id="pennyStageGlass" type="button" aria-pressed="false">Transparent</button>
+              </div>
             </div>
           </div>
 
@@ -85,32 +105,6 @@
               <div class="hud-bracket bl"></div>
               <div class="hud-bracket br"></div>
 
-              <div class="cyber-decor" aria-hidden="true">
-                <img src="/sprites/packs/default/chibi/smug.png" class="decor-float decor-chibi" style="top:8%;left:6%;animation-delay:0s" alt="" />
-                <img src="/sprites/packs/default/chibi/happy.png" class="decor-float decor-chibi" style="top:62%;right:4%;animation-delay:-4s" alt="" />
-                <img src="/sprites/packs/default/chibi/thinking.png" class="decor-float decor-chibi" style="top:35%;left:78%;animation-delay:-9s" alt="" />
-                <img src="/sprites/packs/default/chibi/happy.png" class="decor-float decor-chibi" style="bottom:12%;left:12%;animation-delay:-14s" alt="" />
-                <img src="/sprites/packs/default/chibi/flirty.png" class="decor-float decor-chibi" style="top:20%;left:92%;animation-delay:-1.5s" alt="" />
-                <img src="/sprites/packs/default/chibi/calm.png" class="decor-float decor-chibi" style="bottom:28%;right:12%;animation-delay:-19s" alt="" />
-                <img src="/sprites/packs/default/chibi/excited.png" class="decor-float decor-chibi" style="top:48%;left:22%;animation-delay:-21s" alt="" />
-                <img src="/sprites/decor/pixel-headphones.png" class="decor-float decor-tech" style="top:18%;right:10%;animation-delay:-2s" alt="" />
-                <img src="/sprites/decor/pixel-monitor.png" class="decor-float decor-tech" style="bottom:22%;right:18%;animation-delay:-7s" alt="" />
-                <img src="/sprites/decor/pixel-chip.png" class="decor-float decor-tech" style="top:52%;left:4%;animation-delay:-11s" alt="" />
-                <img src="/sprites/decor/pixel-chip.png" class="decor-float decor-tech" style="top:12%;left:38%;animation-delay:-22s" alt="" />
-                <img src="/sprites/decor/pixel-monitor.png" class="decor-float decor-tech" style="bottom:8%;left:58%;animation-delay:-17s" alt="" />
-                <img src="/sprites/decor/pixel-headphones.png" class="decor-float decor-tech" style="top:72%;right:26%;animation-delay:-12s" alt="" />
-                <img src="/sprites/decor/pixel-crystal.png" class="decor-float decor-cyber" style="top:75%;left:68%;animation-delay:-5s" alt="" />
-                <img src="/sprites/decor/pixel-blossoms.png" class="decor-float decor-cyber" style="top:5%;left:45%;animation-delay:-13s" alt="" />
-                <img src="/sprites/decor/pixel-crystal.png" class="decor-float decor-cyber" style="bottom:38%;left:8%;animation-delay:-24s" alt="" />
-                <img src="/sprites/decor/pixel-blossoms.png" class="decor-float decor-cyber" style="top:58%;right:6%;animation-delay:-8s" alt="" />
-                <span class="decor-float decor-text" style="top:28%;left:2%;animation-delay:-3s">電脳</span>
-                <span class="decor-float decor-text" style="top:88%;right:8%;animation-delay:-8s">SYS://PENNY.CORE</span>
-                <span class="decor-float decor-text" style="top:48%;right:2%;animation-delay:-16s">&gt;&gt;STREAM</span>
-                <span class="decor-float decor-text" style="bottom:5%;left:42%;animation-delay:-6s">接続</span>
-                <span class="decor-float decor-text" style="top:14%;left:52%;animation-delay:-10s">LINK_OK</span>
-                <span class="decor-float decor-text" style="bottom:18%;right:32%;animation-delay:-14s">BUFFER</span>
-              </div>
-
               <div class="intro" id="intro" hidden aria-hidden="true"></div>
 
               <div id="chat"></div>
@@ -129,13 +123,14 @@
               <button id="filePreviewRemove" class="file-preview-remove" type="button">&times;</button>
             </div>
 
-            <div id="composerNotice" class="composer-notice" hidden></div>
+            <div id="composerNotice" class="composer-notice" role="status" hidden></div>
+            <button id="openConnectionSettings" class="secondary-btn tiny connection-action" type="button" hidden>Open model settings</button>
             <p id="attachmentHint" class="attachment-hint">Drop up to 4 images or one small text file. The folder button bundles up to 12 selected text/code files for this turn only; pasted paths are not uploads.</p>
 
             <div id="composerDropZone" class="composer-wrap">
               <div class="composer-frame">
                 <label class="composer-label" for="composer">Open channel</label>
-                <textarea id="composer" class="composer" placeholder="Say something to Penny..." autocomplete="off" rows="3" spellcheck="true"></textarea>
+                <textarea id="composer" class="composer" placeholder="Say something to Penny..." autocomplete="off" rows="2" spellcheck="true"></textarea>
               </div>
 
               <div class="composer-tools">
@@ -152,9 +147,12 @@
                     <div class="emoji-grid" id="emojiGrid"></div>
                   </div>
                 </div>
+                <label class="turn-tools" title="Give Penny access to tools for this turn">
+                  <input id="useTools" type="checkbox" /> Use tools
+                </label>
+                <button id="stopTurn" class="secondary-btn tiny stop-turn" type="button" hidden>Stop</button>
+                <button id="send" class="send-btn" type="button">Send</button>
               </div>
-
-              <button id="send" class="send-btn" type="button">Transmit</button>
             </div>
           </section>
 
@@ -204,6 +202,116 @@
                 </div>
               </section>
 
+              <section class="settings-block" id="localModelSetupSection" tabindex="-1">
+                <div class="section-label">Local model setup</div>
+                <div class="setup-card setup-needs-setup" id="modelSetupPanel">
+                  <div class="setup-head">
+                    <div>
+                      <div class="settings-title">Choose your local models.</div>
+                      <p class="setup-status" id="modelSetupStatus">Checking local model server...</p>
+                    </div>
+                    <button id="refreshModelSetup" class="secondary-btn tiny" type="button">Refresh</button>
+                  </div>
+
+                  <p class="setup-hint" id="modelSetupHint">
+                    Start your local model server, then refresh to see its models.
+                  </p>
+
+                  <label class="field">
+                    <span>Conversation model</span>
+                    <select id="modelSelect" class="input-lite">
+                      <option value="">loading models...</option>
+                    </select>
+                  </label>
+
+                  <details class="advanced-model-routing">
+                    <summary>Advanced model routing</summary>
+
+                    <label class="field">
+                      <span>File and project model</span>
+                      <select id="toolModelSelect" class="input-lite">
+                        <option value="">loading models...</option>
+                      </select>
+                    </label>
+
+                    <label class="field">
+                      <span>Memory search model</span>
+                      <select id="embedModelSelect" class="input-lite">
+                        <option value="">basic memory search</option>
+                      </select>
+                    </label>
+
+                    <label class="check-row compact">
+                      <input id="modelSetupFallback" type="checkbox" checked />
+                      <span>Allow Penny to use another compatible loaded model if the saved one is missing</span>
+                    </label>
+
+                    <div class="card-note" id="modelSetupEmbedding">
+                      Memory search is optional; Penny can still use basic keyword search when the embedding model is missing.
+                    </div>
+                  </details>
+
+                  <details class="advanced-model-routing" id="localEndpointSettings">
+                    <summary>Local server address</summary>
+                    <label class="field">
+                      <span>Server type</span>
+                      <select class="input-lite" id="localEndpointBackend">
+                        <option value="lm_studio">LM Studio</option>
+                        <option value="llama_cpp">llama.cpp</option>
+                        <option value="openai_compatible">Other OpenAI-compatible server</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>API base URL</span>
+                      <input class="input-lite" id="localEndpointUrl" type="url" placeholder="Loopback address and API path" />
+                    </label>
+                    <label class="field">
+                      <span>Conversation model ID</span>
+                      <input class="input-lite" id="localEndpointModel" type="text" spellcheck="false" />
+                    </label>
+                    <button class="secondary-btn" id="saveLocalEndpoint" type="button">Test and save connection</button>
+                    <p class="card-note" id="localEndpointNote" role="status"></p>
+                  </details>
+                  <button id="saveModelSetup" class="secondary-btn" type="button">Save model setup</button>
+                </div>
+
+                <details class="settings-details">
+                  <summary>Connection diagnostics</summary>
+                  <div class="settings-details-body">
+                    <div class="diagnostics">
+                      <div class="diag-row">
+                        <span>Local link</span>
+                        <strong id="backendReachability">checking</strong>
+                      </div>
+
+                      <div class="diag-row">
+                        <span>Conversation model</span>
+                        <strong id="backendModel">pending</strong>
+                      </div>
+
+                      <div class="diag-row">
+                        <span>File/project model</span>
+                        <strong id="backendToolModel">pending</strong>
+                      </div>
+
+                      <div class="diag-row">
+                        <span>Web reading</span>
+                        <strong id="backendWebReading">checking</strong>
+                      </div>
+
+                      <div class="diag-row">
+                        <span>Last reply path</span>
+                        <strong id="backendLastLane">pending</strong>
+                      </div>
+                    </div>
+
+                    <div class="card-note" id="brainModeNote">
+                      Penny is using the selected model route. The review route stays optional and experimental.
+                    </div>
+                  </div>
+                </details>
+              </section>
+
               <section class="settings-block">
                 <div class="section-label">Companion controls</div>
                 <div class="settings-title">Name, voice, and expression.</div>
@@ -215,11 +323,12 @@
 
                 <label class="check-row">
                   <input id="voiceToggle" type="checkbox" disabled />
-                  <span>Speak assistant replies with local Speaches</span>
+                  <span>Read Penny’s replies aloud</span>
                 </label>
 
-                <div class="card-note">
-                  <span id="voiceStatus">Checking local voice...</span>
+                <div class="voice-quick">
+                  <span class="card-note" id="voiceStatus" role="status">Checking local voice…</span>
+                  <button id="voiceTest" class="secondary-btn tiny" type="button" disabled>Preview voice</button>
                 </div>
 
                 <details class="settings-details">
@@ -257,7 +366,6 @@
                 <div class="button-stack settings-action-grid">
                   <button id="saveVoiceSetup" class="secondary-btn" type="button">Save voice</button>
                   <button id="refreshVoiceStatus" class="secondary-btn" type="button">Refresh voice</button>
-                  <button id="voiceTest" class="secondary-btn" type="button" disabled>Test voice</button>
                   <button id="voiceStop" class="secondary-btn" type="button" disabled>Stop</button>
                   <button id="voiceReplay" class="secondary-btn" type="button" disabled>Replay</button>
 	                </div>
@@ -308,7 +416,7 @@
 
                   <label id="brainModeShadowRow" class="check-row compact" hidden>
                     <input id="brainModeShadow" name="brainMode" type="radio" />
-                    <span>Review route (experimental)</span>
+                    <span>External harness review (experimental)</span>
                   </label>
 
                   <label class="check-row compact">
@@ -452,90 +560,7 @@
                 </div>
               </section>
 
-              <section class="settings-block" id="localModelSetupSection">
-                <div class="section-label">Local model setup</div>
-                <div class="setup-card setup-needs-setup" id="modelSetupPanel">
-                  <div class="setup-head">
-                    <div>
-                      <div class="settings-title">Choose your local models.</div>
-                      <p class="setup-status" id="modelSetupStatus">Checking local model server...</p>
-                    </div>
-                    <button id="refreshModelSetup" class="secondary-btn tiny" type="button">Refresh</button>
-                  </div>
-
-                  <p class="setup-hint" id="modelSetupHint">
-                    Penny will look for loaded local models and keep the boring setup failures visible here.
-                  </p>
-
-                  <label class="field">
-                    <span>Conversation model</span>
-                    <select id="modelSelect" class="input-lite">
-                      <option value="">loading models...</option>
-                    </select>
-                  </label>
-
-                  <details class="advanced-model-routing">
-                    <summary>Advanced model routing</summary>
-
-                    <label class="field">
-                      <span>File and project model</span>
-                      <select id="toolModelSelect" class="input-lite">
-                        <option value="">loading models...</option>
-                      </select>
-                    </label>
-
-                    <label class="field">
-                      <span>Memory search model</span>
-                      <select id="embedModelSelect" class="input-lite">
-                        <option value="">basic memory search</option>
-                      </select>
-                    </label>
-
-                    <label class="check-row compact">
-                      <input id="modelSetupFallback" type="checkbox" checked />
-                      <span>Allow Penny to use another compatible loaded model if the saved one is missing</span>
-                    </label>
-
-                    <div class="card-note" id="modelSetupEmbedding">
-                      Memory search is optional; Penny can still use basic keyword search when the embedding model is missing.
-                    </div>
-                  </details>
-
-                  <button id="saveModelSetup" class="secondary-btn" type="button">Save model setup</button>
-                </div>
-
-                <div class="section-label">Local diagnostics</div>
-                <div class="diagnostics">
-                  <div class="diag-row">
-                    <span>Local link</span>
-                    <strong id="backendReachability">checking</strong>
-                  </div>
-
-                  <div class="diag-row">
-                    <span>Conversation model</span>
-                    <strong id="backendModel">pending</strong>
-                  </div>
-
-                  <div class="diag-row">
-                    <span>File/project model</span>
-                    <strong id="backendToolModel">pending</strong>
-                  </div>
-
-                  <div class="diag-row">
-                    <span>Web reading</span>
-                    <strong id="backendWebReading">checking</strong>
-                  </div>
-
-                  <div class="diag-row">
-                    <span>Last reply path</span>
-                    <strong id="backendLastLane">pending</strong>
-                  </div>
-                </div>
-
-                <div class="card-note" id="brainModeNote">
-                  Penny is using the selected model route. The review route stays optional and experimental.
-                </div>
-
+              <section class="settings-block">
                 <div class="storage-block">
                   <div class="section-label">API access</div>
                   <label class="field">
@@ -577,6 +602,6 @@
       </div>
     </div>
 
-  <script type="module" src="/app.js?v=20260730c"></script>
+  <script type="module" src="/app.js?v=20261202c"></script>
 </body>
 </html>
