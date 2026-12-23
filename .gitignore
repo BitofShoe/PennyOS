@@ -25,6 +25,7 @@ lyra-prototype/
 .penny-local-preferences.json
 .openclaw/
 data/penny-memory*.json
+data/penny-memory*.json.bak
 data/penny-open-loops*.json
 data/penny-pending-workspace-writes.json
 !data/penny-memory.seed.json

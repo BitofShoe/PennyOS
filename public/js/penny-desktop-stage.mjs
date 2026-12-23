@@ -4,10 +4,10 @@ const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], Arrow
 function storedPreferences() {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return { active: value?.active ?? !!value, glass: value?.glass === true,
+    return { active: value?.active ?? true, glass: value?.glass === true,
       x: Number.isFinite(value?.x) ? value.x : 1, y: Number.isFinite(value?.y) ? value.y : 0 };
   } catch {
-    return { active: false, glass: false, x: 1, y: 0 };
+    return { active: true, glass: false, x: 1, y: 0 };
   }
 }
 
@@ -39,23 +39,38 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences)); } catch {}
   }
 
+  let view = 'chat';
+  const railWidth = () => (layout.clientWidth > 720 ? layout.querySelector('.penny-rail')?.offsetWidth || 0 : 0);
+
   function movableArea() {
-    return { width: Math.max(1, layout.clientWidth - chat.offsetWidth - 36),
+    return { width: Math.max(1, layout.clientWidth - railWidth() - chat.offsetWidth - 36),
       height: Math.max(1, layout.clientHeight - chat.offsetHeight - 94) };
+  }
+
+  // Keep Penny in the middle of whatever part of the room is not covered.
+  function freeSpot() {
+    const width = Math.max(1, stage.clientWidth);
+    const start = railWidth();
+    if ((!showChat && view === 'chat') || layout.clientWidth <= 720) return (start + width) / 2 / width;
+    const left = chat.offsetLeft;
+    const right = left + chat.offsetWidth;
+    const roomLeft = left - start;
+    const roomRight = width - right;
+    return (roomLeft >= roomRight ? (start + left) / 2 : (right + width) / 2) / width;
   }
 
   function updateLayout() {
     if (!active) return;
     shell.dataset.stageChat = showChat ? 'shown' : 'hidden';
     const { width, height } = movableArea();
-    shell.style.setProperty('--penny-chat-x', `${18 + width * preferences.x}px`);
+    shell.style.setProperty('--penny-chat-x', `${railWidth() + 18 + width * preferences.x}px`);
     shell.style.setProperty('--penny-chat-y', `${76 + height * preferences.y}px`);
     shell.style.setProperty('--penny-chat-right', 'auto');
     shell.dataset.stageGlass = String(preferences.glass);
     chatToggle.textContent = showChat ? 'Hide chat' : 'Show chat';
     chatToggle.setAttribute('aria-expanded', String(showChat));
     glass.setAttribute('aria-pressed', String(preferences.glass));
-    renderer?.resize({ chat: showChat, side: preferences.x });
+    renderer?.resize({ chat: showChat || view !== 'chat', focus: freeSpot() });
   }
 
   function turn() {
@@ -90,7 +105,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     try {
       if (!renderer) {
         say('Opening Penny’s room…');
-        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=10')
+        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=19')
           .then(module => module.createPennyStageRenderer({ host, stage, getMotionMode,
             onCoffeeAvailability: available => { coffee.disabled = !available; } }));
         renderer = await opening;
@@ -109,7 +124,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
       if (!active) return;
       console.warn('Penny’s 3D stage could not open.', error);
       stage.dataset.ready = 'failed';
-      say('The 3D room couldn’t open. Exit stage to return to the portrait.');
+      say('The 3D room couldn’t open. Portrait view still works.');
     }
   }
 
@@ -148,16 +163,24 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
   documentRef.addEventListener('keydown', event => {
     if (event.key === 'Escape' && active && !chat.contains(documentRef.activeElement)) closeStage();
   });
+  chat.addEventListener('input', event => { if (active && event.target.matches('textarea')) renderer?.listen(); });
   window.addEventListener('resize', updateLayout);
+  chat.addEventListener('transitionend', event => { if (event.target === chat) updateLayout(); });
   new MutationObserver(turn).observe(shell, { attributes: true, attributeFilter: ['data-penny-reaction', 'data-penny-speaking', 'data-mood'] });
 
   if (preferences.active) void openStage(false);
   return {
+    showView(next) {
+      view = next;
+      if (next !== 'chat') showChat = true;
+      updateLayout();
+    },
     voice(event) { if (active) renderer?.voice(event); },
-    reply() {
+    // `request` is what you asked: "take a sip" gets the sip as well as the answer.
+    reply(request = '') {
       if (!active || !renderer) return;
       turn();
-      renderer.replayMood(shell.dataset.mood || 'calm');
+      if (!renderer.act(request)) renderer.replayMood(shell.dataset.mood || 'calm');
     },
   };
 }

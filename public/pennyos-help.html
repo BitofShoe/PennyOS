@@ -256,6 +256,7 @@
           <a class="pill" href="#cli">CLI</a>
           <a class="pill" href="#uninstall">Uninstall</a>
           <a class="pill" href="#faq">FAQ</a>
+          <a class="pill" href="#credits">Credits</a>
         </div>
       </div>
       <img src="/sprites/packs/pen2/pen2-smug-presenting.png" alt="Penny presenting herself." />
@@ -265,20 +266,20 @@
       <h2>Quick Start</h2>
       <div class="grid">
         <div class="step">
-          <h3>1. Start a local model server</h3>
-          <p>Use LM Studio, llama.cpp, or another OpenAI-compatible local server. Penny expects one on loopback, usually address <code>127.0.0.1</code>, port <code>1234</code>, path <code>/v1</code>.</p>
+          <h3>1. Open PennyOS</h3>
+          <p>Use the Start Menu shortcut or <code>pennyos.exe</code>. Penny looks through your model folders, including the ones LM Studio uses.</p>
         </div>
         <div class="step">
-          <h3>2. Load a chat model</h3>
-          <p>The model must be loaded or exposed by the server. Seeing a model installed on disk is not the same thing as serving it.</p>
+          <h3>2. Press Start on a model</h3>
+          <p>Open Settings, then Models. Every model she can run is listed with its size. Press Start and she loads it herself. No other app needs to be open.</p>
         </div>
         <div class="step">
-          <h3>3. Open PennyOS</h3>
-          <p>Use the Start Menu shortcut or <code>pennyos.exe</code>. Penny opens her UI, checks the local server, and reports what she can actually see.</p>
+          <h3>3. Adjust it if you like</h3>
+          <p>Adjust sets how much conversation it holds and how it shares your graphics card with normal memory. Automatic is a good first choice.</p>
         </div>
         <div class="step">
-          <h3>4. Pick lanes in Settings</h3>
-          <p>Open Settings, then First-run local brain setup. Pick the chat model, tool model, and optional embedding model from the dropdowns, then save.</p>
+          <h3>4. Say something</h3>
+          <p>Next time, Penny wakes your last model when you write to her. A new model file in one of your folders shows up by itself.</p>
         </div>
       </div>
     </section>
@@ -307,8 +308,8 @@
     </section>
 
     <section id="lm-studio">
-      <h2>LM Studio Setup</h2>
-      <p>LM Studio is the friendliest path for most Windows users. The basic loop is download LM Studio, download a model, load it, then start the local server.</p>
+      <h2>Using LM Studio instead</h2>
+      <p>Penny can run models herself, so this is optional. LM Studio is still a friendly place to download them, and Penny finds what it downloads. Follow these steps only if you want LM Studio to do the running.</p>
       <ol>
         <li>Install LM Studio for Windows.</li>
         <li>Open LM Studio and download an instruction-tuned chat model. Do not use an embedding-only model for chat.</li>
@@ -326,10 +327,11 @@
     <section id="embeddings">
       <h2>Embedding Model Setup</h2>
       <p>Embeddings are Penny's semantic memory search lane. They are useful for better recall, but they are not chat models.</p>
+      <p>The easy way: tick "Also run the small memory-search model" in Settings, under Models. The steps below are for serving one yourself.</p>
       <ol>
         <li>Download an embedding model in LM Studio or serve one from your OpenAI-compatible runtime.</li>
         <li>Make sure the local server's <code>/v1/models</code> endpoint can see it.</li>
-        <li>Open PennyOS Settings, press Refresh in First-run local brain setup, then pick it under Embedding model.</li>
+        <li>Open PennyOS Settings, press Refresh in Models, then pick it under Embedding model.</li>
         <li>Save model setup.</li>
       </ol>
       <div class="callout" data-tone="blue">
@@ -405,13 +407,13 @@ PENNY_LOCAL_LLM_TRANSPORT=chat</code></pre>
           <img src="/sprites/packs/pen2/pen2-smug-glasses.png" alt="" />
           <div>
             <h3>Settings</h3>
-            <p>Use First-run local brain setup to pick chat, tool, and embedding lanes. Use diagnostics when Penny says the endpoint is not ready.</p>
+            <p>Use the Models page in Settings to pick chat, tool, and embedding lanes. Use diagnostics when Penny says the endpoint is not ready.</p>
           </div>
         </div>
       </div>
       <div class="callout" data-tone="blue">
         <h3>About voice</h3>
-        <p>The old browser read-aloud voice is gone because it used system voices, not Penny. PennyOS can speak completed assistant replies through a separate local Speaches server when you configure it in Settings; the app does not bundle Speaches, TTS models, or voice downloads.</p>
+        <p>Penny has a built-in voice that runs on your processor. It needs no other app and leaves the graphics card alone. The first time you use it on a new PC, it fetches its voice files from Hugging Face once; after that it works offline. Open Settings, then Voice, pick one and press Preview voice. You can also point her at a separate speech server there.</p>
       </div>
     </section>
 
@@ -425,7 +427,7 @@ penny</code></pre>
       <p>The desktop and CLI use the same local runtime, sessions, memory, provider settings, and staged-write approvals. ACP is the full-fidelity agent transport. MCP is read-only by default; mutation profiles need explicit host setup and per-action confirmation.</p>
       <div class="callout" data-tone="blue">
         <h3>No surprise model management</h3>
-        <p>The CLI detects your current model endpoint over HTTP. It does not download, load, unload, or swap LM Studio/llama.cpp models.</p>
+        <p>The CLI uses whichever model is already running. It does not download, start, or swap models. Do that in Settings, under Models.</p>
       </div>
     </section>
 
@@ -435,10 +437,21 @@ penny</code></pre>
       <p>For a complete wipe, uninstall PennyOS first, then delete the <code>com.bitofshoe.pennyos</code> folders under your Windows roaming and local app-data locations. Transcript deletion and canonical-memory purge are deliberately separate actions inside Penny.</p>
     </section>
 
+    <section id="credits">
+      <h2>Credits</h2>
+      <p>Penny's built-in voice is Pocket TTS by Kyutai (github.com/kyutai-labs/pocket-tts), under CC BY 4.0 (creativecommons.org/licenses/by/4.0). The recordings behind the voices come from Kyutai's voice collection (huggingface.co/kyutai/tts-voices):</p>
+      <ul>
+        <li>Eve, Azelma, Vera, Anna, Eponine, Fantine, Jane, Mary, Charles, George, Michael and Paul: the VCTK corpus, University of Edinburgh, CC BY 4.0.</li>
+        <li>Alba: Alba Mackenna, CC BY 4.0.</li>
+        <li>Caro Davy, Bill Boerst, Javert, Marius, Peter Yearsley and Stuart Bell: public domain (CC0).</li>
+      </ul>
+      <p>Penny evens out their volume. Her body movement was generated with NVIDIA Kimodo and fitted to her by hand-written tools. Her room is drawn with Three.js (MIT). Her mug adapts Isa Lousberg's Blue Mug (CC0).</p>
+    </section>
+
     <section id="faq">
       <h2>FAQ</h2>
       <h3>Does PennyOS include LM Studio, llama.cpp, or models?</h3>
-      <p>No. The installed app includes Penny's desktop shell, bundled Penny server sidecar, public UI, seed memory, and runtime resources. You still need a local model endpoint or explicit OpenAI cloud setup for model-backed chat.</p>
+      <p>Models are not included. If you have LM Studio or llama.cpp on this PC, Penny finds its engine and runs your model files with it directly. You can also use OpenAI cloud.</p>
       <h3>Is OpenAI cloud private like local mode?</h3>
       <p>No. OpenAI cloud can send prompts, memory context, and tool context to OpenAI. It is optional and off unless you save an API key in Settings.</p>
       <h3>Why does the dropdown show so many models?</h3>
@@ -448,14 +461,14 @@ penny</code></pre>
       <h3>Why is semantic memory sometimes "fallback"?</h3>
       <p>The embedding lane is optional. If the configured embedding model is missing, unloaded, or different from the model currently exposed by the server, Penny can still chat and use keyword fallback.</p>
       <h3>How do I make Penny speak?</h3>
-      <p>Run Speaches locally, then open Settings, save the Speaches URL, model, and voice. The voice toggle stays disabled until Penny can reach the service and see the configured model.</p>
+      <p>Press Voice at the bottom left. Settings, then Voice, has the list of voices and a preview. If the switch is greyed out, that page says what is missing.</p>
       <h3>Will this cross wires with another Penny run?</h3>
       <p>The desktop package stores writable state in app data. Source/dev runs usually use checkout-local state. If both are open on the same port, one will lose. Run one Penny at a time unless you deliberately changed ports.</p>
       <div class="penny-faq" aria-label="Penny's FAQ, Penny-style">
         <h3>Penny's FAQ, Penny-style</h3>
         <div class="faq-item">
           <h4>Do I come with a brain?</h4>
-          <p>Nope. I'm the body, the outfit, and the absolute <em>attitude</em>. You have to provide the actual intelligence. Hook me up to LM Studio, llama.cpp, some other local OpenAI-compatible server, or just plug in an OpenAI cloud key if you're feeling lazy.</p>
+          <p>Nope. I'm the body, the outfit, and the absolute <em>attitude</em>. You bring the model file, I run it myself. Or plug in an OpenAI cloud key if you're feeling lazy.</p>
         </div>
         <div class="faq-item">
           <h4>Is the OpenAI cloud private?</h4>
@@ -463,7 +476,7 @@ penny</code></pre>
         </div>
         <div class="faq-item">
           <h4>Why is the model dropdown a mess?</h4>
-          <p>Because I show you everything the runtime reports plus whatever candidates are saved. Just because a model is on the list doesn't mean it's actually awake. Go wake it up in LM Studio or llama.cpp first, then come back to me.</p>
+          <p>Because I show you everything the runtime reports plus whatever candidates are saved. Just because a model is on the list doesn't mean it's actually awake. Press Start on one in Settings and I'll wake it up.</p>
         </div>
         <div class="faq-item">
           <h4>Why is my memory "falling back"?</h4>
@@ -471,7 +484,7 @@ penny</code></pre>
         </div>
         <div class="faq-item">
           <h4>How do I make you actually talk?</h4>
-          <p>Get Speaches running locally. Go into my Settings, save the URL, the model, and the voice. Once I can actually "see" the service, the toggle will unlock. Until then, you're stuck reading.</p>
+          <p>Hit Voice, bottom left. That's it. If you don't like how I sound, there's a whole list in Settings. Choose carefully, I do take it personally.</p>
         </div>
         <div class="faq-item">
           <h4>Can I run two Pennys at once?</h4>

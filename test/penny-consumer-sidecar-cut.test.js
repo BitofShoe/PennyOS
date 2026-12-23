@@ -40,7 +40,7 @@ test('consumer docs describe sidecar harnesses as source-dev only', () => {
   assert.match(guide, /not exposed in the consumer Settings UI/i);
   assert.match(guide, /not part of the downloadable app runtime/i);
   assert.match(guide, /Runtime voice uses `\/api\/penny\/voice\/\*`/i);
-  assert.match(help, /does not bundle Speaches, TTS models, or voice downloads/i);
+  assert.match(help, /fetches its voice files from Hugging Face once; after that it works offline/i);
   assert.doesNotMatch(readme, /Local sidecar workflows/);
 });
 

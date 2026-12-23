@@ -114,6 +114,14 @@ import {
   renderMemoryInspector as renderMemoryInspectorUi,
   buildBrainModeNote,
 } from './penny-memory-panel.mjs';
+import { createEnginePanel } from './penny-engine-panel.mjs';
+import {
+  createApprovalDock,
+  createChatHistory,
+  createFolderControl,
+  createSettingsNav,
+  createVoicePicker,
+} from './penny-home.mjs';
 import {
   renderWorkspaceWritesPanel,
   buildWorkspaceWritesBadgeState,
@@ -270,6 +278,8 @@ const els = {
   filePreviewRemove: document.getElementById('filePreviewRemove'),
   composerNotice: document.getElementById('composerNotice'),
   composerDropZone: document.getElementById('composerDropZone'),
+  viewTitle: document.getElementById('viewTitle'),
+  railVoice: document.getElementById('railVoice'),
 };
 
 function ensureMemoryInspectorUi() {
@@ -288,10 +298,11 @@ function updateModelConnectionNotice(status = state.backendStatus) {
   const summary = summarizeShellModelConnection(status);
   const settingsAction = document.getElementById('openConnectionSettings');
   if (settingsAction) settingsAction.hidden = summary.ready || summary.checking;
-  if (!summary.ready && !summary.checking) {
+  if (!summary.ready && !summary.checking && !enginePanel?.canServe()) {
     setComposerNotice(summary.noticeText, 'warn', 'model-connection');
     return summary;
   }
+  if (settingsAction) settingsAction.hidden = true;
   if (els.composerNotice?.dataset.source === 'model-connection') {
     setComposerNotice('', 'muted', 'model-connection');
   }
@@ -321,11 +332,16 @@ function apiHeaders(headers = {}) {
   return merged;
 }
 
-function apiFetch(url, options = {}) {
-  return fetch(url, {
-    ...options,
-    headers: apiHeaders(options.headers || {}),
-  });
+// When Penny's server restarts under an open page, the page's pass is stale. One
+// quiet visit to the front page gets a new one, then the request goes again. A
+// request refused this way never ran, so repeating it is safe.
+let renewingPass = null;
+async function apiFetch(url, options = {}) {
+  const send = () => fetch(url, { ...options, headers: apiHeaders(options.headers || {}) });
+  const response = await send();
+  if (response.status !== 401 || getApiAccessToken() || options.signal?.aborted) return response;
+  renewingPass ||= fetch('/', { cache: 'no-store' }).then(page => page.ok, () => false).finally(() => { setTimeout(() => { renewingPass = null; }, 3000); });
+  return await renewingPass ? send() : response;
 }
 
 const sharedSessionClient = createSharedSessionClient({ apiFetch, storageRef: localStorage, locationRef: window.location });
@@ -336,7 +352,7 @@ function renderApiTokenControls() {
   if (els.apiTokenStatus) {
     els.apiTokenStatus.textContent = token
       ? 'Access token saved for this browser.'
-      : 'Local browsers receive a loopback session cookie automatically.';
+      : 'This PC connects by itself. No token needed.';
   }
 }
 const attachmentUi = createAttachmentUi({ els, setComposerNotice });
@@ -372,6 +388,7 @@ function removeTrailingStreamingAssistantDraft() {
 
 function cancelActiveChatRequest({ removeStreamingDraft = false, clearLoading = true } = {}) {
   const canceledRequestId = chatRequestGuard.cancel();
+  approvalDock?.clear();
   runtimeVoice.stop();
   pennyPerformance.cancel();
   composerEngaged = false;
@@ -433,7 +450,8 @@ function renderExpressionDecisionUi() {
   const overrideText = decision.manualOverride
     ? ` Locked to ${decision.manualOverride}; auto mood was ${autoMood}.`
     : '';
-  els.expressionDecisionNote.textContent = `Current expression: ${decision.mood} via ${sourceLabel}. ${decision.decisionReason}${overrideText}`.trim();
+  els.expressionDecisionNote.textContent = state.expressionOverrideMood ? `Pinned to ${decision.mood}.` : `Right now: ${decision.mood}. Her face follows the conversation.`;
+  els.expressionDecisionNote.title = `${sourceLabel}. ${decision.decisionReason}${overrideText}`.trim();
 }
 
 function applyExpressionDecision({
@@ -945,8 +963,11 @@ function updateTheme() {
   const activeModel = localStatus?.resolvedChatModel || localStatus?.resolvedModel;
   const statusText = state.loading ? 'processing' : state.consolidating ? 'saving memory' : state.syncingMemory ? 'syncing memory' : modelSummary.statusText;
   els.statusValue.textContent = statusText;
-  els.statusValueTop.textContent = statusText === 'live' && activeModel ? activeModel : statusText;
-  els.statusValueTop.title = els.statusValueTop.textContent;
+  const engineSummary = enginePanel?.summary();
+  els.statusValueTop.textContent = engineSummary?.state === 'loading' ? `loading ${engineSummary.label}`
+    : modelSummary.ready && activeModel ? activeModel
+      : enginePanel?.canServe() ? 'resting' : statusText;
+  els.statusValueTop.title = els.statusValueTop.textContent === 'resting' ? 'Resting. Her model wakes up when you write to her.' : els.statusValueTop.textContent;
   els.shell.dataset.connection = modelSummary.checking ? 'checking' : modelSummary.ready ? 'ready' : 'offline';
   const stopTurn = document.getElementById('stopTurn');
   if (stopTurn) stopTurn.hidden = !state.loading;
@@ -960,6 +981,7 @@ function updateBackendStatusUi(status = null) {
   updateBackendStatusUiHelper({ els, state, status });
   if (els.brainModeShadowRow) {
     els.brainModeShadowRow.hidden = status?.shadowEnabled !== true;
+    els.brainModeShadowRow.closest('.mode-block').hidden = els.brainModeShadowRow.hidden;
   }
   updateModelConnectionNotice(status);
   updateTheme();
@@ -1058,15 +1080,15 @@ function renderAvatarMotionSettings() {
   }
   if (activeAllMoodIdlePack && isAllMoodIdleFeatureEnabled(window)) {
     els.avatarMotionNote.textContent = avatarMotionMode === 'subtle'
-      ? 'Subtle keeps the all-mood idle restrained and disables wandering glances.'
-      : 'Full enables the all-mood idle, mood-specific mouth controls, audio-aligned coarse visemes, and personality accents. Static fallback remains available.';
+      ? 'Subtle keeps her calmer: smaller movements, no wandering around.'
+      : 'Full lets her move, gesture, walk to her console and take coffee breaks.';
     return;
   }
   if (avatarMotionMode === 'subtle') {
-    els.avatarMotionNote.textContent = 'Subtle keeps calm breathing and blinks restrained; autonomous glances stay off.';
+    els.avatarMotionNote.textContent = 'Subtle keeps her calmer: smaller movements, no wandering around.';
     return;
   }
-  els.avatarMotionNote.textContent = 'Full uses the approved calm-only timing. Other moods remain their static approved composites.';
+  els.avatarMotionNote.textContent = 'Full lets her move, gesture, walk to her console and take coffee breaks.';
 }
 
 function setAvatarMotionMode(value) {
@@ -1111,7 +1133,7 @@ function loadState() {
 
 async function initializeSharedSessions() {
   renderSharedSessionControls();
-  if (!sharedSessionClient.isEnabled()) return null;
+  if (!sharedSessionClient.isEnabled()) { folderControl?.set(null); return null; }
   try {
     const result = await sharedSessionClient.bootstrap({
       sessionId: state.memory.sessionId,
@@ -1132,6 +1154,7 @@ async function initializeSharedSessions() {
     }));
     state.sharedSessionRevision = Number(result.session.revision);
     state.sharedSessionReady = true;
+    folderControl?.set(result.session.authority);
     state.turns = state.messages.filter((message) => message.role === 'assistant').length;
     state.presence = state.messages.length ? 'present' : 'idle';
     renderMessages();
@@ -1139,7 +1162,6 @@ async function initializeSharedSessions() {
     updateTheme();
     saveState();
     renderSharedSessionControls();
-    if (result.migrated) setComposerNotice('This chat now syncs through Penny. Your previous browser snapshot remains available during the migration window.', 'muted', 'shared-session');
     return result;
   } catch (error) {
     state.sharedSessionReady = false;
@@ -1158,9 +1180,9 @@ function renderSharedSessionControls() {
   if (els.sharedSessionStatus) {
     els.sharedSessionStatus.textContent = enabled
       ? (state.sharedSessionReady
-        ? `Shared chat active - revision ${state.sharedSessionRevision}. Transcript deletion does not delete remembered facts.`
-        : 'Shared chat is enabled and waiting for the session service.')
-      : 'Shared chat history is off for this browser. Add ?pennySharedSessions=1 to opt in during the migration window.';
+        ? `Chats are saved on this PC and shared with the terminal. Deleting a chat does not delete remembered facts.`
+        : 'Waiting for Penny’s chat history.')
+      : 'Chat history is off for this browser.';
   }
 }
 
@@ -1212,9 +1234,21 @@ function applyDebugSpriteOverrides() {
   } catch {}
 }
 
-function switchPanel(panel) {
+const VIEW_TITLES = { chat: 'Chat', chats: 'History', memory: 'Memory', settings: 'Settings' };
+
+function switchPanel(panel, { section = '' } = {}) {
   state.panel = panel;
-  for (const tab of els.tabs) tab.classList.toggle('active', tab.dataset.panel === panel);
+  for (const tab of els.tabs) {
+    const active = tab.dataset.panel === panel;
+    tab.classList.toggle('active', active);
+    if (active) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+  }
+  if (els.shell) els.shell.dataset.pennyView = panel;
+  if (els.viewTitle) els.viewTitle.textContent = VIEW_TITLES[panel] || 'Penny';
+  desktopStage?.showView(panel);
+  if (panel === 'chats') void chatHistory?.refresh();
+  if (section) settingsNav?.show(section);
+  enginePanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'models');
   for (const view of els.views) view.classList.toggle('active', view.dataset.view === panel);
   if (panel === 'memory') {
     loadMemoryInspector({ quiet: true });
@@ -1432,15 +1466,18 @@ function renderIntegrations(data = null) {
   els.integrationsPanel.className = `setup-card setup-${cliReady ? 'ready' : 'needs-setup'}`;
   if (els.integrationsStatus) {
     els.integrationsStatus.textContent = cliReady
-      ? 'The installed CLI is available to PennyOS.'
-      : 'The bundled CLI is not available in this runtime. Install the packaged PennyOS build to enable it.';
+      ? 'Type “penny” in a terminal to talk to her there.'
+      : 'The terminal command is not part of this copy of Penny. The installed app has it.';
   }
-  if (els.integrationsRuntime) els.integrationsRuntime.textContent = `${data?.runtime?.endpoint || 'unavailable'} · ${data?.runtime?.bind || 'unknown'}`;
+  if (els.integrationsRuntime) els.integrationsRuntime.textContent = `${data?.runtime?.endpoint || 'unavailable'}${data?.runtime?.bind === 'loopback-only' ? ', this PC only' : ', shared on your network'}`;
   if (els.integrationsVersions) els.integrationsVersions.textContent = `${data?.cli?.version || 'unavailable'} / v${data?.protocolVersion || 'unknown'}`;
   if (els.integrationsPath) els.integrationsPath.textContent = cliReady ? (onPath ? 'enabled · current user' : 'not enabled') : 'unavailable';
   if (els.integrationsAdapters) els.integrationsAdapters.textContent = enabledAdapters.length ? enabledAdapters.join(', ') : 'none available';
-  if (els.integrationsActivity) els.integrationsActivity.textContent = `${data?.activity?.visibleSessions || 0} visible / ${data?.activity?.activeClients || 0} clients`;
-  if (els.integrationsPosture) els.integrationsPosture.textContent = `${data?.runtime?.idlePolicy || 'unknown'} · ${data?.runtime?.bind || 'unknown'}`;
+  if (els.integrationsActivity) els.integrationsActivity.textContent = `${data?.activity?.visibleSessions || 0} chats, ${data?.activity?.activeClients || 0} connected`;
+  if (els.integrationsPosture) {
+    const idle = Number.parseInt(data?.runtime?.idlePolicy, 10);
+    els.integrationsPosture.textContent = Number.isFinite(idle) ? `she rests after ${Math.round(idle / 60)} minutes` : 'she stays on until you close her';
+  }
   if (els.applyIntegrationPath) {
     const action = integrationPathPlan?.action || '';
     els.applyIntegrationPath.disabled = !action;
@@ -1450,8 +1487,8 @@ function renderIntegrations(data = null) {
   if (els.integrationsDiff) {
     const operation = integrationPathPlan?.diff?.operation;
     els.integrationsDiff.textContent = operation
-      ? `Dry-run: ${operation.replaceAll('-', ' ')} for the current user. Unrelated PATH entries, Penny memory, and app data are preserved.`
-      : 'No PATH change is available from this runtime. Memory and app data remain untouched.';
+      ? `This would ${operation.replaceAll('-', ' ')} for your Windows account only. Nothing else is touched.`
+      : 'Nothing to change here.';
     els.integrationsDiff.dataset.tone = operation ? 'muted' : 'warn';
   }
 }
@@ -1529,6 +1566,7 @@ function setOpenAiCloudPanelVisible(visible = true) {
 
 function focusLocalModelSetup() {
   setOpenAiCloudPanelVisible(false);
+  settingsNav?.show('models');
   els.localModelSetupSection?.scrollIntoView?.({ block: 'start' });
   els.localModelSetupSection?.focus({ preventScroll: true });
 }
@@ -1653,7 +1691,7 @@ function renderWebSettings(status = null) {
   } else {
     els.webSettingsNote.textContent = answerMode === 'direct'
       ? 'Web access is on with fast deterministic result lists.'
-      : 'Web access is on. Penny will shape search results into a natural answer.';
+      : 'She can use the web.';
     els.webSettingsNote.dataset.tone = 'muted';
   }
 }
@@ -1762,8 +1800,19 @@ async function resetLocalProviderFromControls() {
 }
 
 async function refreshRuntimeVoiceStatus() {
-  await runtimeVoice.refreshStatus();
+  showVoiceStatus(await runtimeVoice.refreshStatus());
+}
+
+function showVoiceStatus(status) {
   runtimeVoice.setEnabled(state.memory.voiceOn === true);
+  voicePicker?.render(status);
+  renderRailVoice();
+}
+
+function renderRailVoice() {
+  if (!els.railVoice) return;
+  els.railVoice.setAttribute('aria-pressed', String(state.memory.voiceOn === true && !els.voiceToggle?.disabled));
+  els.railVoice.title = els.voiceToggle?.disabled ? 'Set up a voice' : (state.memory.voiceOn === true ? 'Stop reading replies aloud' : 'Read replies aloud');
 }
 
 async function loadAvailableModels(preloadedStatus = null) {
@@ -1860,6 +1909,7 @@ els.firstRunUseLocal?.addEventListener('click', () => {
   focusLocalModelSetup();
 });
 els.firstRunUseOpenAi?.addEventListener('click', () => {
+  settingsNav?.show('cloud');
   setOpenAiCloudPanelVisible(true);
   setProviderSetupNote('Paste an OpenAI Platform API key, confirm the warning, then save. Reopen PennyOS after it succeeds.', 'muted');
   els.openAiCloudPanel?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -1894,7 +1944,7 @@ async function consolidateMemory() {
   } finally { state.consolidating = false; updateTheme(); }
 }
 
-function serializeMessagesForApi(limit = 16) {
+function serializeMessagesForApi(limit = 200) {
   return state.messages
     .filter(msg => !msg.streaming)
     .slice(-limit)
@@ -1902,6 +1952,10 @@ function serializeMessagesForApi(limit = 16) {
       role: msg.role === 'assistant' ? 'assistant' : 'user',
       content: String(msg.content || ''),
     }));
+}
+
+function settleSteps(message) {
+  for (const step of message.steps || []) if (step.state === 'running') step.state = 'failed';
 }
 
 async function sendMessage() {
@@ -1913,7 +1967,7 @@ async function sendMessage() {
     return;
   }
   const connection = summarizeShellModelConnection(state.backendStatus);
-  if (!connection.ready && !connection.checking) {
+  if (!connection.ready && !connection.checking && !enginePanel?.canServe()) {
     await loadBackendStatus();
     if (!summarizeShellModelConnection(state.backendStatus).ready || els.composer.value.trim() !== userText) return;
   }
@@ -1928,9 +1982,6 @@ async function sendMessage() {
   }
   const imageData = pendingImages.map(image => image?.dataUrl).filter(Boolean);
   const fileData = pendingFile ? { ...pendingFile } : null;
-  const toolToggle = document.getElementById('useTools');
-  const useTools = toolToggle?.checked === true;
-  if (useTools) toolToggle.checked = false;
   const msgObj = { id: createMessageId('user'), role: 'user', content: userText };
   if (imageData.length) msgObj.images = imageData;
   if (fileData) msgObj.file = { name: fileData.name, size: fileData.size, lineCount: fileData.lineCount, type: fileData.type };
@@ -1941,8 +1992,7 @@ async function sendMessage() {
   els.composer.dispatchEvent(new Event('input', { bubbles: true }));
   attachmentUi.clearPendingAttachments(); state.loading = true; state.presence = 'thinking'; renderMessages({ forceStickToLatest: true }); updateTheme(); saveState();
   try {
-    const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true };
-    if (useTools) body.useTools = true;
+    const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true, capabilities: { shellApproval: true } };
     if (imageData.length) body.images = imageData;
     if (fileData) body.file = fileData;
     const sharedTurn = state.sharedSessionReady
@@ -1982,13 +2032,23 @@ async function sendMessage() {
           if (last?.role === 'assistant' && last?.streaming) {
             last.content = '';
             delete last.toolStatus;
+            // A restarted answer keeps the steps that led to it.
           }
           state.presence = 'thinking';
           updateStreamingAssistantBubble('');
           updateTheme();
           return;
         }
+        if (event === 'approval.shell') {
+          approvalDock?.ask(data);
+          return;
+        }
         if (event === 'status') {
+          const last = state.messages[state.messages.length - 1];
+          if (data?.stage === 'narration' && data.label && last?.streaming) {
+            (last.steps ||= []).push({ kind: 'note', text: String(data.label) });
+            renderMessages();
+          }
           state.presence = data?.label || state.presence;
           updateTheme();
           return;
@@ -2004,7 +2064,12 @@ async function sendMessage() {
           pennyPerformance.tool(requestId, data);
           const last = state.messages[state.messages.length - 1];
           if (last?.role === 'assistant' && last?.streaming) {
-            last.toolStatus = data?.label || `using ${data?.name || 'tool'}`;
+            const steps = (last.steps ||= []);
+            const key = data?.callId || `${data?.name}:${data?.label}`;
+            const known = steps.findLast?.((step) => step.key === key && step.state === 'running');
+            const text = data?.label || `using ${data?.name || 'a tool'}`;
+            if (known) Object.assign(known, { text, state: data?.ok === false ? 'failed' : 'done' });
+            else steps.push({ kind: 'tool', key, text, state: data?.state === 'running' ? 'running' : (data?.ok === false ? 'failed' : 'done') });
           }
           state.presence = data?.state === 'running' ? 'tooling' : state.presence;
           renderMessages();
@@ -2039,6 +2104,7 @@ async function sendMessage() {
       last.toolsUsed = Array.isArray(finalData.meta?.toolsUsed) ? finalData.meta.toolsUsed : [];
       delete last.toolStatus;
       delete last.streaming;
+      settleSteps(last);
     } else {
       state.messages.push({ id: createMessageId('assistant'), role: 'assistant', content: parsed.text, mood: parsed.mood, toolsUsed: Array.isArray(finalData.meta?.toolsUsed) ? finalData.meta.toolsUsed : [] });
     }
@@ -2047,7 +2113,7 @@ async function sendMessage() {
       decisionSource: inferExpressionSource(finalData.text || streamedText || '', finalData.meta?.mood || ''),
       decisionReason: `Reply mood resolved to ${parsed.mood} from Penny's latest response.`,
     });
-    desktopStage?.reply();
+    desktopStage?.reply(userText);
     const shouldSpeakAfterReply = state.memory.voiceOn === true && runtimeVoice.isEnabled();
     state.presence = 'present';
     state.turns = finalData.meta?.turns || state.turns + 1;
@@ -2058,7 +2124,7 @@ async function sendMessage() {
     }
     applyMemory(finalData.memory, { preserveVoiceOn: shouldSpeakAfterReply });
     if (finalData.meta?.responseLimit?.hit === true) {
-      setComposerNotice('Penny hit the model output limit. Turn off LM Studio thinking mode for normal chat, then retry or ask her to continue.', 'warn', 'response-limit');
+      setComposerNotice('Penny ran out of room for that answer. Ask her to continue.', 'warn', 'response-limit');
     } else if (els.composerNotice?.dataset.source === 'response-limit') {
       setComposerNotice('', 'muted', 'response-limit');
     }
@@ -2085,6 +2151,7 @@ async function sendMessage() {
     const last = state.messages[state.messages.length - 1];
     if (last?.role === 'assistant' && last.streaming) {
       last.content = failure;
+      settleSteps(last);
       delete last.toolStatus;
       delete last.streaming;
     } else {
@@ -2093,6 +2160,7 @@ async function sendMessage() {
     state.presence = 'error';
   } finally {
     if (!chatRequestGuard.finish(requestId)) return;
+    approvalDock?.clear();
     state.loading = false; renderMessages(); renderMemory(); updateTheme(); saveState(); els.composer.focus();
     loadBackendStatus();
   }
@@ -2366,6 +2434,8 @@ els.restoreBrowserSnapshot?.addEventListener('click', () => {
 });
 els.newChat?.addEventListener('click', async () => {
   cancelActiveChatRequest();
+  switchPanel('chat');
+  const folder = folderControl?.get()?.cwd || '';
   const freshSessionId = createSessionId();
   state.memory = { ...state.memory, sessionId: freshSessionId };
   state.messages = [];
@@ -2382,9 +2452,10 @@ els.newChat?.addEventListener('click', async () => {
   saveState();
   if (sharedSessionClient.isEnabled()) {
     try {
-      const session = await sharedSessionClient.createSession({ sessionId: freshSessionId, title: 'New chat' });
+      const session = await sharedSessionClient.createSession({ sessionId: freshSessionId, title: 'New chat', cwd: folder });
       state.sharedSessionRevision = Number(session?.revision);
       state.sharedSessionReady = !!session;
+      folderControl?.set(session?.authority);
       renderSharedSessionControls();
     } catch (error) {
       state.sharedSessionReady = false;
@@ -2393,6 +2464,7 @@ els.newChat?.addEventListener('click', async () => {
     }
   }
   await syncMemoryToDisk();
+  els.composer.focus();
 });
 els.clearMemory?.addEventListener('click', async () => {
   cancelActiveChatRequest();
@@ -2414,6 +2486,7 @@ els.clearMemory?.addEventListener('click', async () => {
       const session = await sharedSessionClient.createSession({ sessionId: freshSessionId, title: 'New chat' });
       state.sharedSessionRevision = Number(session?.revision);
       state.sharedSessionReady = !!session;
+      folderControl?.set(session?.authority);
       renderSharedSessionControls();
     } catch (error) {
       state.sharedSessionReady = false;
@@ -2425,7 +2498,56 @@ els.clearMemory?.addEventListener('click', async () => {
 });
 
 loadState();
+
+const chatHistory = createChatHistory({
+  apiFetch,
+  activeId: () => state.memory.sessionId,
+  onOpen: openSavedChat,
+  onDeleted: (id) => { if (id === state.memory.sessionId) els.newChat?.click(); },
+  onError: (error) => setComposerNotice(error?.message || 'Chat history could not be loaded.', 'warn', 'shared-session'),
+});
+const folderControl = createFolderControl({
+  apiFetch,
+  getSession: () => (state.sharedSessionReady ? { id: state.memory.sessionId, revision: state.sharedSessionRevision } : null),
+  setRevision(session) {
+    if (sharedSessionClient.acceptServerSession(session)) state.sharedSessionRevision = Number(session.revision);
+  },
+  recentFolders: () => chatHistory?.folders() || [],
+});
+const approvalDock = createApprovalDock({
+  apiFetch,
+  sessionId: () => state.memory.sessionId,
+  onAsk: () => { switchPanel('chat'); state.presence = 'waiting for you'; updateTheme(); },
+});
+const enginePanel = createEnginePanel({ apiFetch, onModelChanged: () => { void loadBackendStatus(); } });
+const settingsNav = createSettingsNav({
+  onSection: (key) => enginePanel?.setVisible(state.panel === 'settings' && key === 'models'),
+});
+const voicePicker = createVoicePicker({
+  apiFetch,
+  onStatus: (status) => showVoiceStatus(runtimeVoice.setStatus(status)),
+  preview: (voice) => runtimeVoice.testSpeak(`Hey. ${voice.label} here. This is what I would sound like.`),
+});
+
+async function openSavedChat(id) {
+  if (id === state.memory.sessionId) { switchPanel('chat'); return; }
+  cancelActiveChatRequest();
+  state.memory = { ...state.memory, sessionId: id };
+  state.messages = [];
+  switchPanel('chat');
+  await initializeSharedSessions();
+  renderMessages({ forceStickToLatest: true });
+}
+
+document.getElementById('modelChip')?.addEventListener('click', () => switchPanel('settings', { section: 'models' }));
+els.railVoice?.addEventListener('click', () => {
+  if (els.voiceToggle?.disabled) { switchPanel('settings', { section: 'voice' }); return; }
+  els.voiceToggle.click();
+  renderRailVoice();
+});
+
 void initializeSharedSessions();
+void chatHistory?.refresh();
 applyDebugSpriteOverrides();
 renderMessages();
 renderMemory();

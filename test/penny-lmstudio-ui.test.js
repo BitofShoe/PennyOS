@@ -86,8 +86,8 @@ test('summarizeShellModelConnection tells first-run users when no model is conne
 
   assert.equal(summary.ready, false);
   assert.equal(summary.statusText, 'no model');
-  assert.match(summary.noticeText, /Open Settings > Setup/i);
-  assert.match(summary.failurePrefix, /model is not connected yet/i);
+  assert.match(summary.noticeText, /Open Settings > Models and press Start/i);
+  assert.match(summary.failurePrefix, /No model is running yet/i);
 });
 
 test('summarizeShellModelConnection treats resolved local models as ready', async () => {

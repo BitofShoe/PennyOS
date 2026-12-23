@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=9';
+import * as T from './engine.mjs?v=19';
 
 function studioReflection(renderer) {
   const studio = new T.Scene();
@@ -56,39 +56,150 @@ export function lightPennyStage(scene, renderer) {
   return { reflection, coolBay };
 }
 
+// Her rear hair parts at the bottom centre, showing the headphones and jacket.
+// Loose hair trails her head: the renderer feeds these from a small spring.
+export const hairMotion = { pennyTip: { value: new T.Vector3() }, pennyCrown: { value: new T.Vector3() }, pennyTime: { value: 0 } };
+const HAIR_SWAY = `
+uniform vec3 pennyTip, pennyCrown;
+uniform float pennyTime;
+vec3 pennySway(vec3 p, float hair) {
+  float tip = hair * smoothstep(.735, .47, p.y) * smoothstep(.12, .02, p.z);
+  float crown = hair * smoothstep(.905, 1.0, p.y);
+  float side = hair * smoothstep(.13, .25, abs(p.x)) * smoothstep(.62, .75, p.y);
+  vec3 drift = vec3(sin(pennyTime * 1.25 + p.y * 9.0 + p.x * 6.0), .25 * sin(pennyTime * 1.7 + p.x * 13.0), cos(pennyTime * 1.05 + p.x * 11.0));
+  return tip * (pennyTip + drift * .0046) + crown * (pennyCrown + drift * vec3(.0046, .002, .0036)) + side * (pennyTip * .30 + drift * .0018);
+}`;
+
+const REAR_PART = `
+bool pennyParted(vec3 rest, float hair) {
+  float drop = smoothstep(.655, .500, rest.y);
+  float jag = .010 * sin(rest.y * 95.0 + sign(rest.x) * 1.3) * drop;
+  return hair > mix(.5, .02, step(.6, drop)) && rest.z < -.035 && abs(rest.x) < .046 * drop * drop + jag * .6 && drop > .02;
+}`;
+
+// Her drawn look: two soft tones of light, painted hair bands and a warm gradient,
+// with separate reads for cloth, leather, metal and skin.
 export function finishPennySurface(material, isCrown) {
   material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, hairMotion);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 _penny_finish;\nvarying vec3 pennyRest;\nvarying vec4 pennyFinish;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n pennyRest = position; pennyFinish = _penny_finish;');
+      .replace('#include <common>', `#include <common>\nattribute vec4 _penny_finish;\nvarying vec3 pennyRest;\nvarying vec4 pennyFinish;\n${HAIR_SWAY}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n pennyRest = position; pennyFinish = _penny_finish; transformed += pennySway(position, ' + (isCrown ? '1.0' : '_penny_finish.r') + ');');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 pennyRest;\nvarying vec4 pennyFinish;')
+      .replace('#include <common>', `#include <common>
+varying vec3 pennyRest;
+varying vec4 pennyFinish;
+float pennyHair, pennyTrim, pennyCloth, pennyLeather, pennySkin;
+${REAR_PART}
+float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + sin(a * 67.0 + .4) * .2; }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec3 paint = diffuseColor.rgb;
-        float hair = ${isCrown ? '1.0' : 'pennyFinish.r'};
-        float trim = pennyFinish.g * (1.0 - hair);
-        float cloth = pennyFinish.b * (1.0 - hair);
-        float leather = pennyFinish.a * (1.0 - hair);
-        float skin = (1.0 - max(hair, max(cloth, max(leather, trim)))) * smoothstep(.035, .13, paint.r - paint.g) * smoothstep(.078, .22, paint.g) * smoothstep(.033, .09, paint.b);
-        float iris = smoothstep(.68, .73, pennyRest.y) * (1.0 - smoothstep(.746, .787, pennyRest.y)) * smoothstep(.025, .125, paint.b - paint.g) * (1.0 - hair);
-        roughnessFactor = mix(.79, .93, cloth);
-        roughnessFactor = mix(roughnessFactor, .62, leather);
-        roughnessFactor = mix(roughnessFactor, .52, skin);
-        roughnessFactor = mix(roughnessFactor, .47, hair);
-        roughnessFactor = mix(roughnessFactor, .34, trim);
-        roughnessFactor = mix(roughnessFactor, .36, iris);
+        if (pennyParted(pennyRest, pennyFinish.r)) discard;
+        pennyHair = ${isCrown ? '1.0' : 'smoothstep(.35, .65, pennyFinish.r)'};
+        pennyTrim = pennyFinish.g * (1.0 - pennyHair);
+        pennyCloth = pennyFinish.b * (1.0 - pennyHair);
+        pennyLeather = pennyFinish.a * (1.0 - pennyHair);
+        pennySkin = (1.0 - max(pennyHair, max(pennyCloth, max(pennyLeather, pennyTrim)))) * smoothstep(.035, .13, paint.r - paint.g) * smoothstep(.078, .22, paint.g) * smoothstep(.033, .09, paint.b);
+        // Hair: orange roots into magenta tips, with the painted value kept.
+        float around = atan(pennyRest.x, pennyRest.z + .03);
+        float rear = smoothstep(.02, -.06, pennyRest.z);
+        float tips = smoothstep(mix(.670, .700, rear), mix(.520, .520, rear), pennyRest.y + strand(around) * .020);
+        float value = clamp(dot(paint, vec3(.52, .40, .08)) / mix(.42, .235, tips), .45, 1.35);
+        // The model's rear paint is blotchy, so the back is redrawn as long tapering locks.
+        float lock = fract(around * 3.6 + .16 * sin(pennyRest.y * 17.0 + around * 5.0));
+        float locks = 1.10 - .36 * smoothstep(.13, .0, min(lock, 1.0 - lock)) - .14 * smoothstep(.95, .2, lock);
+        value = mix(value, locks, rear);
+        vec3 roots = vec3(.94, .172, .026), ends = vec3(.355, .028, .205);
+        vec3 dyed = mix(roots, ends, tips) * value;
+        if (!gl_FrontFacing) diffuseColor.rgb = mix(vec3(.030, .022, .028), dyed * .55, pennyHair);
+        else diffuseColor.rgb = mix(diffuseColor.rgb, dyed, pennyHair * mix(.84, 1.0, rear));
+        roughnessFactor = mix(.79, .93, pennyCloth);
+        roughnessFactor = mix(roughnessFactor, .55, pennyLeather);
+        roughnessFactor = mix(roughnessFactor, .62, pennySkin);
+        roughnessFactor = mix(roughnessFactor, .58, pennyHair);
+        roughnessFactor = mix(roughnessFactor, .30, pennyTrim);
       `)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = max(metalnessFactor, trim * .63);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = max(metalnessFactor, pennyTrim * .72);')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          float whole = max(dot(diffuseColor.rgb, vec3(.333)), .012);
+          float lit = dot(reflectedLight.directDiffuse, vec3(.333)) / whole;
+          float tone = mix(.40, 1.0, smoothstep(.20, .36, lit)) + .20 * smoothstep(.78, 1.02, lit);
+          vec3 cool = mix(vec3(.80, .74, .98), vec3(1.0, .74, .70), pennySkin);
+          cool = mix(cool, vec3(1.0, .72, .74), pennyHair);
+          vec3 drawn = diffuseColor.rgb * tone * .78 * mix(cool, vec3(1.0), smoothstep(.40, 1.0, tone));
+          reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, drawn, .74);
+        }
+      `)
       .replace('#include <opaque_fragment>', `
         vec3 viewDirection = normalize(vViewPosition);
         float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
-        float lift = smoothstep(.63, .93, dot(normal, normalize(vec3(-.42,.61,.67))));
-        float rim = pow(1.0 - facing, 3.1) * smoothstep(-.21, .61, normal.x);
-        outgoingLight += hair * (lift * vec3(.107,.037,.018) + rim * vec3(.050,.074,.104));
-        outgoingLight += skin * (1.0 - lift) * vec3(.033,.008,.012);
+        float rim = pow(1.0 - facing, 3.0) * smoothstep(-.15, .65, normal.x + normal.y * .35);
+        // A drawn highlight ring that follows the head, broken up strand by strand.
+        float crownBand = pennyRest.y - .905 + .022 * strand(around * 1.3) + .020 * abs(sin(around * 9.0));
+        float ring = smoothstep(.017, .003, abs(crownBand)) * smoothstep(.15, .5, normal.y + .35) * mix(1.0, .45, rear);
+        float lowBand = pennyRest.y - .665 + .020 * strand(around * 1.7 + 2.0);
+        ring += .22 * (1.0 - rear) * smoothstep(.013, .004, abs(lowBand)) * smoothstep(.0, .4, normal.y + normal.x * .3 + .25);
+        outgoingLight += pennyHair * (ring * vec3(.30, .135, .050) + rim * vec3(.105, .110, .165));
+        outgoingLight += (1.0 - pennyHair) * rim * vec3(.040, .062, .095);
         #include <opaque_fragment>
       `);
   };
-  material.customProgramCacheKey = () => isCrown ? 'penny-stage-crown-v047' : 'penny-stage-body-v047';
+  material.customProgramCacheKey = () => isCrown ? 'penny-stage-crown-v049' : 'penny-stage-body-v049';
   material.needsUpdate = true;
+}
+
+const INK_VERTEX = `
+#include <common>
+#include <skinning_pars_vertex>
+attribute vec4 color;
+attribute vec4 _penny_finish;
+varying vec3 vRest;
+varying float vHair;
+varying vec2 vUv2;
+varying vec3 vTint;
+uniform float width;
+uniform float allHair;
+${HAIR_SWAY}
+void main() {
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  transformed += pennySway(position, max(_penny_finish.r, allHair));
+  #include <skinning_vertex>
+  vRest = position; vHair = max(_penny_finish.r, allHair); vUv2 = uv; vTint = color.rgb;
+  vec4 seen = modelViewMatrix * vec4(transformed, 1.0);
+  vec3 out3 = normalize(normalMatrix * objectNormal);
+  seen.xyz += out3 * width * clamp(-seen.z, .55, 2.6);
+  gl_Position = projectionMatrix * seen;
+}`;
+const INK_FRAGMENT = `
+${REAR_PART}
+varying vec3 vRest;
+varying float vHair;
+varying vec2 vUv2;
+varying vec3 vTint;
+uniform sampler2D map;
+void main() {
+  if (pennyParted(vRest, vHair)) discard;
+  vec3 paint = texture2D(map, vUv2).rgb;
+  vec3 ink = mix(vec3(dot(paint, vec3(.333))), paint, 1.35) * .17 + vec3(.010, .002, .010);
+  gl_FragColor = vec4(max(ink, 0.0), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// Coloured contour lines, the way her sprites are inked: a darker shade of
+// whatever they surround, never flat black.
+export function inkOutline(mesh, width = .00125) {
+  const line = mesh.clone();
+  line.material = new T.ShaderMaterial({ uniforms: { map: { value: mesh.material.map }, width: { value: width }, allHair: { value: /crown/i.test(mesh.name) ? 1 : 0 }, ...hairMotion },
+    vertexShader: INK_VERTEX, fragmentShader: INK_FRAGMENT, side: T.BackSide });
+  line.name = `${mesh.name} ink`;
+  line.castShadow = line.receiveShadow = false;
+  line.frustumCulled = false;
+  mesh.parent.add(line);
+  if (mesh.isSkinnedMesh) line.bind(mesh.skeleton, mesh.bindMatrix);
+  return line;
 }

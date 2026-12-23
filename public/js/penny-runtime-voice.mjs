@@ -53,7 +53,7 @@ function readSpeedFromEls(els = {}) {
 }
 
 function describeStatus(status = {}) {
-  if (status.provider === 'pocket') return status.ready ? 'Pocket TTS voice ready' : status.error;
+  if (status.provider === 'pocket') return status.ready ? 'Built-in voice ready' : status.error;
   if (status.ready) return 'Speaches voice ready';
   if (status.reachable) return status.error || 'Speaches is reachable, but the configured voice model is not ready';
   return status.error || 'Speaches is not reachable';
@@ -65,7 +65,7 @@ function describeSetupNote(status = {}, { speaking = false, statusMessage = '' }
   if (status.provider === 'pocket') {
     if (speaking) return 'Penny is generating speech locally.';
     if (statusMessage) return statusMessage;
-    return status.ready ? `Penny will speak completed replies with ${voice} through Pocket TTS.` : status.error;
+    return status.ready ? `Penny will read her replies aloud as ${voice.split('_').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ')}.` : status.error;
   }
   const model = text(cfg.model) || 'the configured model';
   const baseUrl = text(cfg.baseUrl) || 'the configured Speaches URL';
@@ -73,7 +73,7 @@ function describeSetupNote(status = {}, { speaking = false, statusMessage = '' }
   if (statusMessage) return statusMessage;
   if (status.ready) return `Speaches is connected. Penny will speak completed replies with ${voice} on ${model}.`;
   if (status.reachable) return `Speaches is reachable at ${baseUrl}, but ${model} is not ready. Check the model and voice, then refresh.`;
-  return `Speaches is not bundled with PennyOS. Start it locally, set this URL/model/voice, then refresh.`;
+  return `No speech server is answering. Start Speaches on this PC, set its address, model and voice, then refresh.`;
 }
 
 const SILENT_PLAYBACK_PRIME_DATA_URL = 'data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
@@ -380,6 +380,8 @@ export function createRuntimeVoiceController({
       config: nextStatus.config || status.config || {},
       availableModels: uniqueTexts(nextStatus.availableModels),
       availableVoices: uniqueTexts(nextStatus.availableVoices),
+      engines: Array.isArray(nextStatus.engines) ? nextStatus.engines : [],
+      voices: Array.isArray(nextStatus.voices) ? nextStatus.voices : [],
       error: text(nextStatus.error),
     };
     statusMessage = '';

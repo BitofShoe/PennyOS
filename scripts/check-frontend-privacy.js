@@ -7,6 +7,7 @@ const TEXT_EXTENSIONS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg'
 const EXTERNAL_URL_RE = /\bhttps?:\/\/([^'"\\)\s<>]+)/gi;
 const ALLOWED_EXTERNAL_URLS = new Set([
   'http://www.w3.org/2000/svg',
+  'http://www.w3.org/1999/xhtml',
 ]);
 
 function walk(dir, out = []) {

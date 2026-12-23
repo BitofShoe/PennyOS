@@ -270,11 +270,11 @@ test('renderMemoryList shows remembered facts, pending saves, and recall context
   assert.equal(viewModel.queue.length, 1);
   assert.equal(viewModel.memoryConnections.semanticState, 'fallback');
   assert.match(els.memoryList.innerHTML, /Remembered facts/i);
-  assert.match(els.memoryList.innerHTML, /Export remembered facts/i);
-  assert.match(els.memoryList.innerHTML, /Canonical explicit memory only/i);
+  assert.match(els.memoryList.innerHTML, /id="exportRememberedFacts"[^>]*>Export</i);
+  assert.match(els.memoryList.innerHTML, /What she knows for sure/i);
   assert.doesNotMatch(els.memoryList.innerHTML, /Export archive/i);
   assert.match(els.memoryList.innerHTML, /Thinking about saving/i);
-  assert.match(els.memoryList.innerHTML, /Why this came up/i);
+  assert.match(els.memoryList.innerHTML, /How she remembers/i);
   assert.match(els.memoryList.innerHTML, /Favorite tea is lapsang souchong/i);
   assert.match(els.memoryList.innerHTML, /Current project focus is Penny release polish/i);
   assert.match(els.memoryList.innerHTML, /keyword_fallback/i);

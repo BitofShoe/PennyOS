@@ -43,27 +43,19 @@ test('history capability classifier covers architecture and numeric-boundary par
 
 test('history budget snapshot derives current message-entry limits from runtime policy', () => {
   const snapshot = buildHistoryBudgetSnapshot();
-  assert.deepEqual(snapshot.map((item) => item.recentMessageEntries), [
-    LATENCY_BUDGETS[LATENCY_CLASSES.CASUAL_COMPANION].recentHistoryCount,
-    LATENCY_BUDGETS[LATENCY_CLASSES.MEMORY_HEAVY_RECALL].recentHistoryCount,
-    LATENCY_BUDGETS[LATENCY_CLASSES.TOOL_HEAVY].recentHistoryCount,
-    LATENCY_BUDGETS[LATENCY_CLASSES.IMAGE_HEAVY].recentHistoryCount,
-  ]);
-  assert.deepEqual(snapshot.map((item) => item.recentMessageEntries), [6, 10, 4, 4]);
+  // History is limited by the model's context window, not by a message count.
+  assert.deepEqual(snapshot.map((item) => item.contextMode), Array(4).fill('adaptive-live-window'));
+  assert.ok(snapshot.every((item) => item.recentMessageEntries === null));
 });
 
-test('history capability reply states variable message budgets and authority boundaries', () => {
+test('history capability reply describes the live context window and authority boundaries', () => {
   const reply = buildHistoryCapabilityReply();
   assert.match(reply, /do not have one fixed .*last N turns.* rule/i);
-  assert.match(reply, /message entries, not conversational turns/i);
-  assert.match(reply, /casual chat 6/i);
-  assert.match(reply, /memory-heavy recall 10/i);
-  assert.match(reply, /tool-heavy work 4/i);
-  assert.match(reply, /image-heavy work 4/i);
-  assert.match(reply, /canonical-memory question can suppress recent chat entirely/i);
+  assert.match(reply, /live context window/i);
+  assert.match(reply, /canonical-memory question can still suppress stale conversation/i);
   assert.match(reply, /Explicit remembered facts are a separate canonical layer/i);
   assert.match(reply, /archive\/session retrieval is advisory/i);
-  assert.match(reply, /current configuration—not a promise/i);
+  assert.match(reply, /not a promise/i);
   assert.doesNotMatch(reply, /\blast five turns\b/i);
 });
 

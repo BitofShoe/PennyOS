@@ -29,6 +29,7 @@ function buildApi({
   textExtensions = null,
   pendingWriteTtlMs,
   now,
+  getAuthority = null,
 } = {}) {
   const api = createProjectToolsApi({
     projectRoot,
@@ -48,6 +49,7 @@ function buildApi({
     directWorkspaceWritesEnabled,
     pendingWriteTtlMs,
     now,
+    getAuthority,
   });
   return {
     api,
@@ -469,4 +471,73 @@ test('project tools reject secret-bearing symlink targets and remove unsafe pers
   } finally {
     fs.rmSync(projectRoot, { recursive: true, force: true });
   }
+});
+
+test('looking for a name searches every subfolder, and wildcards match whole names', async () => {
+  const { api, projectRoot, cleanup } = buildApi();
+  try {
+    fs.mkdirSync(path.join(projectRoot, 'art', 'icons'), { recursive: true });
+    for (const name of ['art/icons/star.png', 'art/star.png.txt', 'notes.md']) fs.writeFileSync(path.join(projectRoot, name), 'x');
+    const found = await api.listProjectFilesTool({ path: '.', pattern: 'STAR' });
+    assert.deepEqual(found.items.sort(), ['art/icons/star.png', 'art/star.png.txt']);
+    const wildcard = await api.listProjectFilesTool({ path: '.', pattern: '*.png' });
+    assert.deepEqual(wildcard.items, ['art/icons/star.png']);
+    const nested = await api.listProjectFilesTool({ path: '.', pattern: '**/*.md' });
+    assert.deepEqual(nested.items, ['notes.md']);
+    const here = await api.listProjectFilesTool({ path: '.', pattern: 'star', recursive: false });
+    assert.deepEqual(here.items, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('an insert never glues two lines together', async () => {
+  const { api, projectRoot, cleanup } = buildApi({ directWorkspaceWritesEnabled: true });
+  const file = path.join(projectRoot, 'check.js');
+  const insert = (start, args) => { fs.writeFileSync(file, start); api.insertInProjectFileTool({ path: 'check.js', ...args }); return fs.readFileSync(file, 'utf8'); };
+  try {
+    assert.equal(insert('one();\ntwo();\nthree();', { position: 'after', anchor: 'two();', text: 'added(1, 2);' }), 'one();\ntwo();\nadded(1, 2);\nthree();');
+    assert.equal(insert('one();\ntwo();', { position: 'end', text: 'added(1, 2);' }), 'one();\ntwo();\nadded(1, 2);');
+    assert.equal(insert('one();\ntwo();', { position: 'before', anchor: 'two();', text: 'added(1, 2);' }), 'one();\nadded(1, 2);\ntwo();');
+    assert.equal(insert('one();\r\ntwo();\r\n', { position: 'after', anchor: 'one();', text: 'added(1, 2);\nmore(3);' }), 'one();\r\nadded(1, 2);\r\nmore(3);\r\ntwo();\r\n');
+    assert.equal(insert('one()\ntwo()', { position: 'after', anchor: 'one()', text: ';' }), 'one();\ntwo()', 'a small suffix still joins its line');
+    assert.equal(insert('call(a)', { position: 'after', anchor: 'call(a', text: ', b' }), 'call(a, b)');
+  } finally {
+    cleanup();
+  }
+});
+
+test('changed files are checked for whether they still parse', async () => {
+  const { checkFileSyntax } = require('../lib/penny-syntax-check');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-syntax-'));
+  const check = (name, text, options) => { const file = path.join(folder, name); fs.writeFileSync(file, text); return checkFileSyntax(file, options); };
+  try {
+    assert.equal((await check('a.json', '{"a": 1}')).ok, true);
+    assert.equal((await check('a.json', '{"a": 1,}')).ok, false);
+    assert.equal((await check('tsconfig.json', '{ // note\n}')).checked, false);
+    assert.equal((await check('a.txt', 'anything')).checked, false);
+    const fake = (stderr) => ({ runImpl: async () => ({ error: new Error('x'), stderr }) });
+    assert.equal((await check('a.py', 'x', fake('Python was not found; run without arguments to install'))).checked, false, 'no Python means no verdict');
+    assert.match((await check('a.py', 'x', fake('  File "a.py", line 3\nSyntaxError: invalid decimal literal'))).error, /line 3/);
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('"look, but not change" reads the chosen folder and nothing outside it', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-look-only-'));
+  const [program, chosen, other] = ['program', 'chosen', 'other'].map((name) => { const dir = path.join(base, name); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'a.txt'), `${name} text`); return dir; });
+  fs.writeFileSync(path.join(chosen, '.env'), 'KEY=1');
+  let accessMode = 'read-only';
+  const { api } = buildApi({ projectRoot: program, directWorkspaceWritesEnabled: true, getAuthority: () => ({ cwd: chosen, accessMode, workspaces: [] }) });
+  try {
+    for (accessMode of ['read-only', 'workspace']) {
+      const file = api.resolveProjectPath('a.txt');
+      api.assertReadableProjectFile(file);
+      assert.equal(api.readUtf8ProjectFile(file), 'chosen text');
+      assert.throws(() => api.resolveProjectPath(path.join(other, 'a.txt')), /must stay inside/);
+      assert.throws(() => api.resolveProjectPath('../other/a.txt'), /must stay inside/);
+      assert.throws(() => api.assertReadableProjectFile(path.join(chosen, '.env')), /secret-bearing/);
+    }
+    accessMode = 'read-only';
+    assert.throws(() => api.assertWritableProjectFile(path.join(chosen, 'a.txt')), /may look but not change/);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });

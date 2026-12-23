@@ -58,7 +58,7 @@ test('resolveLatencyBudget keeps casual turns voice-shaped and memory turns rich
   assert.equal(casual.allowSemanticQuery, false);
   assert.equal(casual.allowArchiveCompression, false);
   assert.equal(casual.includeExamples, true);
-  assert.equal(casual.recentHistoryCount, 6);
+  assert.equal(casual.recentHistoryCount, undefined, 'history is fitted to the context window instead');
 
   assert.equal(memory.latencyClass, LATENCY_CLASSES.MEMORY_HEAVY_RECALL);
   assert.equal(memory.policyMode, 'recall-heavy');
@@ -91,6 +91,7 @@ test('latency budgets keep generous output ceilings so thinking tokens do not st
 test('getLatencyBudget returns cloned mutable copies instead of shared config objects', () => {
   const first = getLatencyBudget(LATENCY_CLASSES.CASUAL_COMPANION);
   const second = getLatencyBudget(LATENCY_CLASSES.CASUAL_COMPANION);
-  first.recentHistoryCount = 99;
-  assert.equal(second.recentHistoryCount, 6);
+  const original = second.memoryPromptLimit;
+  first.memoryPromptLimit = 99;
+  assert.equal(second.memoryPromptLimit, original);
 });

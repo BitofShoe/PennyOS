@@ -5,23 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PennyOS Local Companion</title>
     <link rel="stylesheet" href="/styles.css?v=20260730c" />
-    <link rel="stylesheet" href="/penny-desktop.css?v=2" />
-    <link rel="stylesheet" href="/penny-stage.css?v=1" />
+    <link rel="stylesheet" href="/penny-desktop.css?v=3" />
+    <link rel="stylesheet" href="/penny-stage.css?v=2" />
+    <link rel="stylesheet" href="/penny-home.css?v=1" />
   </head>
   <body>
-    <div class="app-shell" id="shell" data-mood="calm">
+    <div class="app-shell" id="shell" data-mood="calm" data-penny-view="chat">
       <div class="stage-grid" aria-hidden="true"></div>
 
       <div class="layout">
+        <nav class="penny-rail" aria-label="Main">
+          <button id="newChat" class="rail-new" type="button" title="New chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New</span></button>
+          <div class="tabbar">
+            <button class="tab active" data-panel="chat" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="tab-label">Chat</span></button>
+            <button class="tab" data-panel="chats" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="tab-label">History</span></button>
+            <button class="tab" data-panel="memory" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-4 0-7 3-7 7 0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6 0-4-3-7-7-7zM10 20h4"/></svg><span class="tab-label">Memory</span><span id="workspaceWritesBadge" class="tab-badge" hidden></span></button>
+            <button class="tab" data-panel="settings" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="tab-label">Settings</span></button>
+          </div>
+          <div class="rail-foot">
+            <button id="railVoice" class="rail-btn" type="button" aria-pressed="false" title="Read replies aloud"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 4V6L8 10zM16 9c1 1 1 5 0 6M19 7c2 3 2 7 0 10"/></svg><span>Voice</span></button>
+            <button id="openPennyStage" class="rail-btn penny-stage-open" type="button" title="Open Penny’s room"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11zM9 20v-6h6v6"/></svg><span>Room</span></button>
+          </div>
+        </nav>
         <section id="pennyStage" class="penny-stage" aria-label="Penny’s 3D stage" hidden>
           <div id="pennyStageCanvas" class="penny-stage-canvas" role="img" aria-label="Penny in her room"></div>
           <div class="penny-stage-toolbar">
-            <h1>Penny<span>.</span></h1>
+            <p class="stage-name">Penny<span>.</span></p>
             <div class="penny-stage-actions">
                 <button id="pennyStageReplay" type="button" disabled>Replay expression</button>
               <button id="pennyStageCoffee" type="button" disabled>Coffee break</button>
               <button id="pennyStageChat" type="button" aria-controls="pennyConversation" aria-expanded="true">Hide chat</button>
-              <button id="pennyStageClose" type="button">Exit stage</button>
+              <button id="pennyStageClose" type="button">Portrait view</button>
             </div>
           </div>
           <p id="pennyStageStatus" class="penny-stage-status" role="status" hidden></p>
@@ -73,15 +87,12 @@
               <div class="mobile-mood-display" aria-hidden="true">
                 <div class="face mobile-mood-face" id="mobileCoreFace"></div>
               </div>
-
-              <div>
-                <h1 class="title">Live link</h1>
-              </div>
+              <h1 class="title" id="viewTitle">Chat</h1>
             </div>
 
             <div class="status-stack">
-              <div class="status-live" id="statusValueTop">checking model</div>
-              <button id="openPennyStage" class="secondary-btn tiny penny-stage-open" type="button">3D stage</button>
+              <button id="modelChip" class="chip" type="button" title="Models and memory"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg><span class="status-live" id="statusValueTop">checking model</span></button>
+              <button id="folderChip" class="chip" type="button" aria-expanded="false" aria-controls="folderPanel" title="Where Penny works, and what she may change"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg><span id="folderChipLabel">No folder</span></button>
               <div class="penny-stage-panel-controls">
                 <button id="pennyStageMove" type="button" aria-label="Move chat" title="Drag or use arrow keys to move chat">Move</button>
                 <button id="pennyStageGlass" type="button" aria-pressed="false">Transparent</button>
@@ -89,21 +100,32 @@
             </div>
           </div>
 
-          <div class="tabbar">
-            <button class="tab active" data-panel="chat" type="button">Chat</button>
-            <button class="tab" data-panel="memory" type="button">
-              <span class="tab-label">Memory</span>
-              <span id="workspaceWritesBadge" class="tab-badge" hidden></span>
-            </button>
-            <button class="tab" data-panel="settings" type="button">Settings</button>
-          </div>
+          <form id="folderPanel" class="folder-panel" hidden>
+            <label class="field"><span>Folder Penny works in for this chat</span>
+              <input id="folderPath" class="input-lite" type="text" spellcheck="false" placeholder="Pick one below, or paste a path" /></label>
+            <div id="folderBrowse" class="folder-browse" role="group" aria-label="Folders on this PC"></div>
+            <div class="field-pair">
+              <label class="field"><span>She may</span>
+                <select id="folderAccess" class="input-lite">
+                  <option value="full">Read and change files anywhere</option>
+                  <option value="workspace">Read and change this folder only</option>
+                  <option value="read-only">Look, but not change</option>
+                </select></label>
+              <label class="field"><span>Ask me before running</span>
+                <select id="folderApprovals" class="input-lite">
+                  <option value="dangerous">Risky commands</option>
+                  <option value="always">Every command</option>
+                  <option value="off">Nothing</option>
+                </select></label>
+            </div>
+            <div class="settings-action-row">
+              <button class="secondary-btn primary" type="submit">Use this folder</button>
+              <span class="card-note" id="folderNote" role="status"></span>
+            </div>
+          </form>
 
           <section class="view active" data-view="chat">
             <div class="chat-scroll" id="chatWrap">
-              <div class="hud-bracket tl"></div>
-              <div class="hud-bracket tr"></div>
-              <div class="hud-bracket bl"></div>
-              <div class="hud-bracket br"></div>
 
               <div class="intro" id="intro" hidden aria-hidden="true"></div>
 
@@ -123,36 +145,40 @@
               <button id="filePreviewRemove" class="file-preview-remove" type="button">&times;</button>
             </div>
 
+            <div id="approvalDock" class="approval-dock" role="alertdialog" aria-label="Penny is asking to run a command" hidden></div>
             <div id="composerNotice" class="composer-notice" role="status" hidden></div>
             <button id="openConnectionSettings" class="secondary-btn tiny connection-action" type="button" hidden>Open model settings</button>
-            <p id="attachmentHint" class="attachment-hint">Drop up to 4 images or one small text file. The folder button bundles up to 12 selected text/code files for this turn only; pasted paths are not uploads.</p>
 
             <div id="composerDropZone" class="composer-wrap">
               <div class="composer-frame">
-                <label class="composer-label" for="composer">Open channel</label>
+                <label class="composer-label" for="composer">Message Penny</label>
                 <textarea id="composer" class="composer" placeholder="Say something to Penny..." autocomplete="off" rows="2" spellcheck="true"></textarea>
               </div>
 
               <div class="composer-tools">
                 <input type="file" id="imageInput" accept="image/*" multiple hidden />
-                <button id="imageBtn" class="image-btn" type="button" title="Attach up to 4 images">&#128247;</button>
+                <button id="imageBtn" class="image-btn" type="button" title="Attach up to 4 images" aria-label="Attach images"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5"/><circle cx="15" cy="9" r="1.4"/></svg></button>
                 <input type="file" id="fileInput" accept=".txt,.md,.json,.js,.mjs,.cjs,.ts,.tsx,.jsx,.css,.html,.svg,.yml,.yaml,.log,.ps1,.sh,.example,text/*,application/json,application/javascript" hidden />
-                <button id="fileBtn" class="file-btn" type="button" title="Attach one text/code file">&#128206;</button>
+                <button id="fileBtn" class="file-btn" type="button" title="Attach one text or code file" aria-label="Attach a file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
                 <input type="file" id="folderInput" accept=".txt,.md,.json,.js,.mjs,.cjs,.ts,.tsx,.jsx,.css,.html,.svg,.yml,.yaml,.log,.ps1,.sh,.example,text/*,application/json,application/javascript" webkitdirectory directory multiple hidden />
-                <button id="folderBtn" class="folder-btn" type="button" title="Attach a selected text/code folder">&#128193;</button>
+                <button id="folderBtn" class="folder-btn" type="button" title="Attach up to 12 files from a folder for this message" aria-label="Attach files from a folder"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></button>
 
                 <div class="emoji-anchor">
-                  <button id="emojiBtn" class="emoji-btn" type="button" title="Emoji">&#9786;</button>
+                  <button id="emojiBtn" class="emoji-btn" type="button" title="Emoji" aria-label="Emoji"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 10v1M15 10v1M8.5 14c2 2.4 5 2.4 7 0"/></svg></button>
                   <div id="emojiPicker" class="emoji-picker" hidden>
                     <div class="emoji-grid" id="emojiGrid"></div>
                   </div>
                 </div>
-                <label class="turn-tools" title="Give Penny access to tools for this turn">
-                  <input id="useTools" type="checkbox" /> Use tools
-                </label>
                 <button id="stopTurn" class="secondary-btn tiny stop-turn" type="button" hidden>Stop</button>
                 <button id="send" class="send-btn" type="button">Send</button>
               </div>
+            </div>
+          </section>
+
+          <section class="view" data-view="chats">
+            <div class="panel-scroll">
+              <input id="chatFind" class="input-lite" type="search" placeholder="Find a chat" aria-label="Find a chat" autocomplete="off" />
+              <div id="chatList" class="chat-list" role="list"></div>
             </div>
           </section>
 
@@ -162,7 +188,7 @@
                 <div>
                   <div class="section-label">Memory</div>
                   <div class="memory-toolbar-note">
-                    Remembered facts, pending suggestions, and the trail behind recent replies live here. Detailed receipts stay tucked away.
+                    Everything Penny remembers about you, and what she would like to remember. It all stays on this PC.
                   </div>
                 </div>
 
@@ -182,7 +208,22 @@
           </section>
 
           <section class="view" data-view="settings">
-            <div class="panel-scroll settings-stack">
+            <div class="settings-shell">
+              <nav class="settings-nav" aria-label="Settings sections">
+                <input id="settingsFind" class="input-lite" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" />
+                <div class="settings-links" role="tablist" aria-orientation="vertical">
+                <button type="button" role="tab" class="settings-link" data-settings-link="models"><strong>Models</strong><small>What thinks, and where it runs</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="penny"><strong>Penny</strong><small>Name, motion, expression</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="voice"><strong>Voice</strong><small>How she sounds</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="web"><strong>Web access</strong><small>Search and reading pages</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="cloud"><strong>OpenAI cloud</strong><small>Paid fallback</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="tools"><strong>Terminal and tools</strong><small>CLI, other apps</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="privacy"><strong>Privacy and storage</strong><small>Chats, memory, access</small></button>
+                </div>
+                <div class="settings-results" id="settingsResults" hidden></div>
+              </nav>
+            <div class="panel-scroll settings-stack" id="settingsBody">
+              <div class="settings-group" data-settings-group="models" id="settings-models" aria-label="Models" role="tabpanel">
               <section class="settings-block" id="firstRunSetupSection">
                 <div class="section-label">Setup</div>
                 <div class="setup-card setup-needs-setup" id="firstRunSetupPanel">
@@ -202,12 +243,38 @@
                 </div>
               </section>
 
+              <section class="settings-block" id="engineSection">
+                <div class="section-label">On this PC</div>
+                <div class="settings-title">Models Penny can run herself.</div>
+                <div class="engine-now" id="engineNow" role="status">Looking for models…</div>
+                <div class="engine-list" id="engineList"></div>
+                <div class="engine-foot">
+                  <label class="check-row compact"><input id="engineAutoStart" type="checkbox" /><span>Start my last model when PennyOS opens</span></label>
+                  <label class="check-row compact"><input id="engineMemoryModel" type="checkbox" /><span>Also run the small memory-search model (uses the processor, not the graphics card)</span></label>
+                </div>
+                <details class="settings-details">
+                  <summary>Model folders and engine</summary>
+                  <div class="settings-details-body">
+                    <p class="setup-hint">New models show up on their own when they land in one of these folders.</p>
+                    <ul class="engine-folders" id="engineFolders"></ul>
+                    <div class="inline-form">
+                      <input id="engineAddFolder" class="input-lite" type="text" spellcheck="false" aria-label="Folder to add" placeholder="D:\\Models" />
+                      <button id="engineAddFolderBtn" class="secondary-btn" type="button">Add folder</button>
+                    </div>
+                    <label class="field"><span>llama.cpp engine</span>
+                      <select id="enginePath" class="input-lite"></select></label>
+                    <details class="settings-details"><summary>Engine log</summary><pre id="engineLog" class="engine-log"></pre></details>
+                  </div>
+                </details>
+                <p class="card-note" id="engineNote" role="status"></p>
+              </section>
+
               <section class="settings-block" id="localModelSetupSection" tabindex="-1">
-                <div class="section-label">Local model setup</div>
+                <div class="section-label">Other model servers</div>
                 <div class="setup-card setup-needs-setup" id="modelSetupPanel">
                   <div class="setup-head">
                     <div>
-                      <div class="settings-title">Choose your local models.</div>
+                      <div class="settings-title">Use LM Studio or another server.</div>
                       <p class="setup-status" id="modelSetupStatus">Checking local model server...</p>
                     </div>
                     <button id="refreshModelSetup" class="secondary-btn tiny" type="button">Refresh</button>
@@ -311,74 +378,16 @@
                   </div>
                 </details>
               </section>
-
+              </div>
+              <div class="settings-group" data-settings-group="penny" id="settings-penny" aria-label="Penny" role="tabpanel" hidden>
               <section class="settings-block">
                 <div class="section-label">Companion controls</div>
-                <div class="settings-title">Name, voice, and expression.</div>
+                <div class="settings-title">Name, motion, and expression.</div>
 
                 <label class="field">
                   <span>Your name</span>
                   <input id="nameInput" class="input-lite" placeholder="optional" />
                 </label>
-
-                <label class="check-row">
-                  <input id="voiceToggle" type="checkbox" disabled />
-                  <span>Read Penny’s replies aloud</span>
-                </label>
-
-                <div class="voice-quick">
-                  <span class="card-note" id="voiceStatus" role="status">Checking local voice…</span>
-                  <button id="voiceTest" class="secondary-btn tiny" type="button" disabled>Preview voice</button>
-                </div>
-
-                <details class="settings-details">
-                  <summary>Voice setup and controls</summary>
-                  <div class="settings-details-body">
-
-                <label class="field">
-                  <span>Speaches URL</span>
-                  <input id="voiceBaseUrl" class="input-lite" placeholder="127.0.0.1:8000" />
-                </label>
-
-                <label class="field">
-                  <span>Voice model</span>
-                  <input id="voiceModel" class="input-lite" placeholder="speaches-ai/Kokoro-82M-v1.0-ONNX" />
-                </label>
-
-                <label class="field">
-                  <span>Pick My Voice</span>
-                  <input id="voiceName" class="input-lite" placeholder="af_heart" list="voiceOptions" />
-                  <datalist id="voiceOptions"></datalist>
-                </label>
-
-                <div class="field-hint">Type to search, or use the picker arrow when your browser shows one.</div>
-
-                <label class="field">
-                  <span>Voice boost</span>
-                  <input id="voiceGain" class="input-lite" type="range" min="0.75" max="3" step="0.05" value="1.6" />
-                </label>
-
-                <label class="field">
-                  <span>Voice speed</span>
-                  <input id="voiceSpeed" class="input-lite" type="range" min="0.5" max="2" step="0.05" value="1" />
-                </label>
-
-                <div class="button-stack settings-action-grid">
-                  <button id="saveVoiceSetup" class="secondary-btn" type="button">Save voice</button>
-                  <button id="refreshVoiceStatus" class="secondary-btn" type="button">Refresh voice</button>
-                  <button id="voiceStop" class="secondary-btn" type="button" disabled>Stop</button>
-                  <button id="voiceReplay" class="secondary-btn" type="button" disabled>Replay</button>
-	                </div>
-
-                <div id="voiceSetupNote" class="card-note">
-                  Penny will update this after checking local Speaches voice status.
-                </div>
-
-                <a class="secondary-btn guide-link" href="/pennyos-help.html">
-                  Open setup guide
-                </a>
-                  </div>
-                </details>
 
                 <label class="field">
                   <span>Avatar motion</span>
@@ -408,10 +417,10 @@
                 </label>
 
                 <div class="card-note" id="expressionDecisionNote">
-                  Expressions auto-resolve from Penny's reply state unless you pin one here.
+                  Her face follows the conversation unless you pin a mood here.
                 </div>
 
-                <div class="mode-block">
+                <div class="mode-block" id="replyRouteBlock" hidden>
                   <div class="mode-title">Reply route</div>
 
                   <label id="brainModeShadowRow" class="check-row compact" hidden>
@@ -425,7 +434,88 @@
                   </label>
                 </div>
               </section>
+              </div>
+              <div class="settings-group" data-settings-group="voice" id="settings-voice" aria-label="Voice" role="tabpanel" hidden>
+              <section class="settings-block">
+                <div class="section-label">Voice</div>
+                <div class="settings-title">How Penny sounds.</div>
 
+                <label class="switch-row" for="voiceToggle">
+                  <span><strong>Read Penny’s replies aloud</strong><small id="voiceStatus" role="status">Checking local voice…</small></span>
+                  <input id="voiceToggle" type="checkbox" role="switch" disabled />
+                </label>
+
+                <div class="voice-engines" id="voiceEngines" role="group" aria-label="Voice engine" hidden></div>
+                <div class="voice-cards" id="voiceCards" role="radiogroup" aria-label="Voice" hidden></div>
+
+                <div class="field-pair">
+                  <label class="field"><span>Speed</span>
+                    <input id="voiceSpeed" class="input-lite" type="range" min="0.5" max="2" step="0.05" value="1" /></label>
+                  <label class="field"><span>Loudness</span>
+                    <input id="voiceGain" class="input-lite" type="range" min="0.75" max="3" step="0.05" value="1.6" /></label>
+                </div>
+                <div class="settings-action-row">
+                  <button id="voiceTest" class="secondary-btn" type="button" disabled>Preview voice</button>
+                  <button id="voiceReplay" class="secondary-btn" type="button" disabled>Replay last line</button>
+                  <button id="voiceStop" class="secondary-btn" type="button" disabled>Stop</button>
+                </div>
+
+                <details class="settings-details" id="voiceServerDetails">
+                  <summary>Use a separate speech server</summary>
+                  <div class="settings-details-body">
+                    <label class="field"><span>Speaches URL</span>
+                      <input id="voiceBaseUrl" class="input-lite" placeholder="127.0.0.1:8000" /></label>
+                    <label class="field"><span>Voice model</span>
+                      <input id="voiceModel" class="input-lite" placeholder="speaches-ai/Kokoro-82M-v1.0-ONNX" /></label>
+                    <label class="field"><span>Voice name</span>
+                      <input id="voiceName" class="input-lite" placeholder="af_heart" list="voiceOptions" />
+                      <datalist id="voiceOptions"></datalist></label>
+                    <div class="settings-action-row">
+                      <button id="saveVoiceSetup" class="secondary-btn" type="button">Save voice</button>
+                      <button id="refreshVoiceStatus" class="secondary-btn" type="button">Refresh voice</button>
+                      <a class="secondary-btn" href="/pennyos-help.html">Open setup guide</a>
+                    </div>
+                  </div>
+                </details>
+                <div id="voiceSetupNote" class="card-note">Checking which voices are on this PC.</div>
+              </section>
+              </div>
+              <div class="settings-group" data-settings-group="web" id="settings-web" aria-label="Web access" role="tabpanel" hidden>
+              <section class="settings-block">
+                <div class="section-label">Web access</div>
+                <div class="settings-title">Let Penny look things up.</div>
+                <p class="setup-hint">
+                  Your searches and the pages she opens go out over the internet. Everything else stays on this PC, and she cannot reach other devices on your network.
+                </p>
+
+                <div class="setup-card" id="webSettingsPanel">
+                  <label class="switch-row" for="webSearchToggle">
+                    <span>
+                      <strong>Search the web</strong>
+                      <small>She searches and reads pages when the answer depends on it.</small>
+                    </span>
+                    <input id="webSearchToggle" type="checkbox" role="switch" />
+                  </label>
+
+                  <label class="field" hidden>
+                    <span>Web answer style</span>
+                    <select id="webAnswerMode" class="input-lite">
+                      <option value="model">Penny-shaped answer</option>
+                      <option value="direct">Fast result list</option>
+                    </select>
+                  </label>
+                  <div class="field-hint" hidden>
+                    Penny-shaped answers let the model decide how to use search results. Fast result lists keep the older deterministic template.
+                  </div>
+
+                  <div class="settings-action-row">
+                    <button id="saveWebSettings" class="secondary-btn" type="button">Save web settings</button>
+                    <span id="webSettingsNote" class="card-note">Checking web access...</span>
+                  </div>
+                </div>
+              </section>
+              </div>
+              <div class="settings-group" data-settings-group="cloud" id="settings-cloud" aria-label="OpenAI cloud" role="tabpanel" hidden>
               <section class="settings-block">
                 <div class="section-label">Model connection</div>
                 <div class="setup-card setup-ready" id="providerSetupPanel">
@@ -489,41 +579,8 @@
                   </div>
                 </div>
               </section>
-
-              <section class="settings-block">
-                <div class="section-label">Web access</div>
-                <div class="settings-title">Choose when Penny can leave the room.</div>
-                <p class="setup-hint">
-                  Web access is opt-in. Public searches and pages may leave this computer; local, private, and metadata-style addresses stay blocked.
-                </p>
-
-                <div class="setup-card" id="webSettingsPanel">
-                  <label class="switch-row" for="webSearchToggle">
-                    <span>
-                      <strong>Allow public web search</strong>
-                      <small>Lets Penny search and read public pages when a request needs current information.</small>
-                    </span>
-                    <input id="webSearchToggle" type="checkbox" role="switch" />
-                  </label>
-
-                  <label class="field">
-                    <span>Web answer style</span>
-                    <select id="webAnswerMode" class="input-lite">
-                      <option value="model">Penny-shaped answer</option>
-                      <option value="direct">Fast result list</option>
-                    </select>
-                  </label>
-                  <div class="field-hint">
-                    Penny-shaped answers let the model decide how to use search results. Fast result lists keep the older deterministic template.
-                  </div>
-
-                  <div class="settings-action-row">
-                    <button id="saveWebSettings" class="secondary-btn" type="button">Save web settings</button>
-                    <span id="webSettingsNote" class="card-note">Checking web access...</span>
-                  </div>
-                </div>
-              </section>
-
+              </div>
+              <div class="settings-group" data-settings-group="tools" id="settings-tools" aria-label="Terminal and tools" role="tabpanel" hidden>
               <section class="settings-block" id="integrationsSettingsSection">
                 <div class="section-label">CLI and integrations</div>
                 <div class="setup-card setup-needs-setup" id="integrationsPanel">
@@ -540,12 +597,12 @@
                     <div class="diag-row"><span>CLI / protocol</span><strong id="integrationsVersions">checking</strong></div>
                     <div class="diag-row"><span>CLI on PATH</span><strong id="integrationsPath">checking</strong></div>
                     <div class="diag-row"><span>Adapters</span><strong id="integrationsAdapters">checking</strong></div>
-                    <div class="diag-row"><span>Sessions / clients</span><strong id="integrationsActivity">checking</strong></div>
-                    <div class="diag-row"><span>Idle / network</span><strong id="integrationsPosture">checking</strong></div>
+                    <div class="diag-row"><span>Chats and connected apps</span><strong id="integrationsActivity">checking</strong></div>
+                    <div class="diag-row"><span>When nothing is open</span><strong id="integrationsPosture">checking</strong></div>
                   </div>
 
                   <div class="card-note" id="integrationsDiff">
-                    Penny shows the exact current-user PATH effect before applying it. No memory or app data is removed.
+                    You will see exactly what changes before it happens.
                   </div>
 
                   <div class="button-stack settings-action-grid">
@@ -555,53 +612,55 @@
                     <a class="secondary-btn" href="/pennyos-help.html#uninstall">Uninstall and data guide</a>
                   </div>
                   <div class="field-hint">
-                    Disabling terminal access or uninstalling PennyOS preserves local memory by default. Purging data is a separate explicit action.
+                    Turning this off, or uninstalling PennyOS, leaves your chats and memory alone.
                   </div>
                 </div>
               </section>
-
+              </div>
+              <div class="settings-group" data-settings-group="privacy" id="settings-privacy" aria-label="Privacy and storage" role="tabpanel" hidden>
               <section class="settings-block">
                 <div class="storage-block">
-                  <div class="section-label">API access</div>
+                  <div class="section-label">Other devices</div>
                   <label class="field">
                     <span>Access token</span>
-                    <input id="apiTokenInput" class="input-lite" type="password" autocomplete="off" placeholder="required for LAN sharing" />
+                    <input id="apiTokenInput" class="input-lite" type="password" autocomplete="off" placeholder="Only needed when Penny is shared on your network" />
                   </label>
                   <div class="button-stack settings-action-grid">
                     <button id="saveApiToken" class="secondary-btn" type="button">Save token</button>
                     <button id="clearApiToken" class="secondary-btn danger" type="button">Clear token</button>
                   </div>
                   <div class="card-note" id="apiTokenStatus">
-                    Local browsers receive a loopback session cookie automatically.
+                    This PC connects by itself. No token needed.
                   </div>
                 </div>
 
                 <div class="storage-block">
                   <div class="section-label">Storage</div>
                   <p class="storage-note">
-                    Browser cache is just the local shell. Durable memory, archives, logs, and config stay on disk until you clear those scopes or delete app data.
+                    Everything is saved on this PC. Durable memory, archives, logs, and config stay on disk until you delete them.
                   </p>
 
                   <p class="storage-note">
-                    Chat history and remembered facts are separate. Shared history keeps up to 100 chats and 200 visible messages per chat; raw attachments are never retained. Deleting this transcript leaves remembered facts and the advisory archive alone.
+                    Chats and remembered facts are separate: deleting a chat does not make her forget you. She keeps your last 100 chats, up to 200 messages each. Pictures and files you attach are not kept.
                   </p>
 
                   <div class="button-stack settings-action-grid">
-                    <button id="newChat" class="secondary-btn" type="button">New chat</button>
-                    <button id="exportTranscript" class="secondary-btn" type="button" disabled>Export this chat</button>
-                    <button id="deleteTranscript" class="secondary-btn danger" type="button" disabled>Delete this transcript only</button>
-                    <button id="restoreBrowserSnapshot" class="secondary-btn" type="button" hidden>Restore pre-migration browser chat</button>
-                    <button id="clearMemory" class="secondary-btn danger" type="button">Reset local shell</button>
+                                        <button id="exportTranscript" class="secondary-btn" type="button" disabled>Export this chat</button>
+                    <button id="deleteTranscript" class="secondary-btn danger" type="button" disabled>Delete this chat</button>
+                    <button id="restoreBrowserSnapshot" class="secondary-btn" type="button" hidden>Restore older chat</button>
+                    <button id="clearMemory" class="secondary-btn danger" type="button">Reset this window</button>
                   </div>
                   <div class="card-note" id="sharedSessionStatus">Shared chat history is off for this browser.</div>
                 </div>
               </section>
+              </div>
+            </div>
             </div>
           </section>
         </main>
       </div>
     </div>
 
-  <script type="module" src="/app.js?v=20261202c"></script>
+  <script type="module" src="/app.js?v=20261223a"></script>
 </body>
 </html>

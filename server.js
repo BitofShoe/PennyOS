@@ -149,6 +149,15 @@ const {
 const {
   createLmStudioToolLoopApi,
 } = require('./lib/penny-tool-loop');
+const { createAgentLoopApi } = require('./lib/penny-agent-loop');
+const { buildAgentSystemPrompt } = require('./lib/penny-agent-prompt');
+const { createEndpointSwitch } = require('./lib/penny-endpoint-switch');
+const { createFolderRoutes } = require('./lib/penny-folder-routes');
+const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
+const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
+const { createLocalEngineApi, thinkingBudgetFor } = require('./lib/penny-local-engine');
+const { createEngineController, createLocalEngineRoutes } = require('./lib/penny-local-engine-routes');
+const { createModelMetadataFetch, withServedContext } = require('./lib/penny-model-metadata-fetch');
 const {
   createLmStudioTransportApi,
 } = require('./lib/penny-lmstudio-transports');
@@ -289,6 +298,10 @@ const GATEWAY_BASE = `http://127.0.0.1:${GATEWAY_PORT}`;
 const GATEWAY_TOKEN = process.env.PENNY_GATEWAY_TOKEN || '';
 const LMSTUDIO_BASE = (process.env.PENNY_LMSTUDIO_BASE || 'http://127.0.0.1:1234/v1').replace(/\/$/, '');
 const LMSTUDIO_EMBED_BASE = (process.env.PENNY_LMSTUDIO_EMBED_BASE || LMSTUDIO_BASE).replace(/\/$/, '');
+/** 'agent' is one streaming loop where the model picks its own tools. 'legacy' keeps the older router and tool lanes. */
+const PENNY_HARNESS = String(process.env.PENNY_HARNESS || 'agent').trim().toLowerCase() === 'legacy' ? 'legacy' : 'agent';
+const PENNY_AGENT_MAX_STEPS = Math.max(1, Number(process.env.PENNY_AGENT_MAX_STEPS || 60) || 60);
+const PENNY_AGENT_MAX_OUTPUT_TOKENS = Math.max(512, Number(process.env.PENNY_AGENT_MAX_OUTPUT_TOKENS || 16384) || 16384);
 function deriveLmStudioNativeBase(base) {
   const trimmed = String(base || '').replace(/\/$/, '');
   if (/\/api\/v1$/i.test(trimmed)) return trimmed;
@@ -440,9 +453,11 @@ function persistRuntimeVoiceConfig(config = {}) {
     : {};
   const nextRuntimeVoice = config.provider === 'pocket' ? {
     ...runtimeVoice,
+    ...(config.engine ? { engine: config.engine } : {}),
     pocket: { voice: config.voice, speed: config.speed },
   } : {
     ...runtimeVoice,
+    ...(config.engine ? { engine: config.engine } : {}),
     provider: 'speaches',
     baseUrl: String(config.baseUrl || runtimeVoice.baseUrl || '').trim(),
     model: String(config.model || runtimeVoice.model || '').trim(),
@@ -572,6 +587,11 @@ function getProviderStatusForRoute() {
     restartRequired: false,
     pending: pendingProviderConfig,
   };
+}
+
+// Saving the web setting takes effect on the next message, not the next launch.
+function webSearchIsOn() {
+  return pendingWebConfig ? pendingWebConfig.enabled === true : WEB_SEARCH_ENABLED;
 }
 
 function getWebSettingsForRoute() {
@@ -808,11 +828,11 @@ const TOOL_CHAT_HISTORY_LIMIT = Number(process.env.PENNY_TOOL_CHAT_HISTORY_LIMIT
 const TOOL_DIRECT_HISTORY_LIMIT = Number(process.env.PENNY_TOOL_DIRECT_HISTORY_LIMIT || 4);
 const TOOL_ATTACHMENT_MAX_CHARS = Number(process.env.PENNY_TOOL_ATTACHMENT_MAX_CHARS || 6000);
 const TOOL_ATTACHMENT_MAX_LINES = Number(process.env.PENNY_TOOL_ATTACHMENT_MAX_LINES || 180);
-const TOOL_FILE_READ_MAX_LINES = Number(process.env.PENNY_TOOL_FILE_READ_MAX_LINES || 180);
-const TOOL_FILE_LIST_MAX_ITEMS = Number(process.env.PENNY_TOOL_FILE_LIST_MAX_ITEMS || 60);
-const TOOL_SEARCH_MAX_HITS = Number(process.env.PENNY_TOOL_SEARCH_MAX_HITS || 24);
+const TOOL_FILE_READ_MAX_LINES = Number(process.env.PENNY_TOOL_FILE_READ_MAX_LINES || 800);
+const TOOL_FILE_LIST_MAX_ITEMS = Number(process.env.PENNY_TOOL_FILE_LIST_MAX_ITEMS || 300);
+const TOOL_SEARCH_MAX_HITS = Number(process.env.PENNY_TOOL_SEARCH_MAX_HITS || 80);
 const TOOL_LOG_TAIL_LINES = Number(process.env.PENNY_TOOL_LOG_TAIL_LINES || 80);
-const TOOL_MAX_RESULT_CHARS = Number(process.env.PENNY_TOOL_MAX_RESULT_CHARS || 12000);
+const TOOL_MAX_RESULT_CHARS = Number(process.env.PENNY_TOOL_MAX_RESULT_CHARS || 40000);
 const PENNY_LAN_SHARE = isEnabledEnv(process.env.PENNY_LAN_SHARE);
 const PENNY_WEB_ALLOW_PRIVATE_NET = isEnabledEnv(process.env.PENNY_WEB_ALLOW_PRIVATE_NET);
 const PENNY_ENABLE_DIRECT_WORKSPACE_WRITES = isEnabledEnv(process.env.PENNY_ENABLE_DIRECT_WORKSPACE_WRITES);
@@ -825,7 +845,7 @@ const WEB_ANSWER_MODE = normalizeWebAnswerMode(process.env.PENNY_WEB_ANSWER_MODE
 const WEB_SEARCH_TIMEOUT_MS = Number(process.env.PENNY_WEB_SEARCH_TIMEOUT_MS || 15000);
 const WEB_SEARCH_MAX_RESULTS = Number(process.env.PENNY_WEB_SEARCH_MAX_RESULTS || 6);
 const WEB_SEARCH_URL_TEMPLATE = process.env.PENNY_WEB_SEARCH_URL_TEMPLATE || 'https://lite.duckduckgo.com/lite/?q={query}';
-const WEB_FETCH_MAX_CHARS = Number(process.env.PENNY_WEB_FETCH_MAX_CHARS || 12000);
+const WEB_FETCH_MAX_CHARS = Number(process.env.PENNY_WEB_FETCH_MAX_CHARS || 20000);
 const WEB_FETCH_MAX_BYTES = Number(process.env.PENNY_WEB_FETCH_MAX_BYTES || 900 * 1024);
 const WEB_USER_AGENT = process.env.PENNY_WEB_USER_AGENT || 'Penny/0.1 (+local tool search)';
 const STREAM_KEEPALIVE_MS = Number(process.env.PENNY_STREAM_KEEPALIVE_MS || 15000);
@@ -920,22 +940,29 @@ const apiSecurity = createPennyApiSecurity({
   clientCredentialStore: pennyClientCredentialStore,
 });
 const safeReadBody = (req, options = {}) => serverHttpApi.safeReadBody(req, { maxBytes: MAX_REQUEST_BODY_BYTES, ...options });
-const postJsonLongRunning = serverHttpApi.postJsonLongRunning;
-const postJsonSse = serverHttpApi.postJsonSse;
+// Model traffic goes through this switch so a model started from inside Penny
+// (or another local server) takes over without a restart.
+const endpointSwitch = createEndpointSwitch({
+  chatBase: LMSTUDIO_BASE,
+  nativeBase: LMSTUDIO_NATIVE_BASE,
+  embedBase: LMSTUDIO_EMBED_BASE,
+});
+const modelFetch = endpointSwitch.wrap((url, options) => fetch(url, options));
+const postJsonLongRunning = endpointSwitch.wrap(serverHttpApi.postJsonLongRunning);
+const postJsonSse = endpointSwitch.wrap(serverHttpApi.postJsonSse);
 const beginEventStream = serverHttpApi.beginEventStream;
 const sendEventStream = serverHttpApi.sendEventStream;
 const startEventStreamKeepAlive = (res, options = {}) => serverHttpApi.startEventStreamKeepAlive(res, { intervalMs: STREAM_KEEPALIVE_MS, ...options });
 const serveFile = (res, filePath, options = {}) => serverHttpApi.serveFile(res, filePath, options);
+const servedContextFetch = withServedContext(modelFetch);
 const pennyContextWindow = createContextWindowProvider({
-  fetchImpl: require('./lib/penny-model-metadata-fetch').createModelMetadataFetch({
-    nativeBase: LOCAL_LLM_BACKEND === 'lm_studio' ? LMSTUDIO_NATIVE_BASE : '',
-    apiKey: LMSTUDIO_API_KEY,
-  }),
   base: LMSTUDIO_BASE,
   modelId: LMSTUDIO_MODEL,
-  fetchImpl: require('./lib/penny-model-metadata-fetch').createModelMetadataFetch({
+  resolveModelId: () => endpointSwitch.active()?.modelId || getRuntimePreferredChatModelApi() || LMSTUDIO_MODEL,
+  fetchImpl: createModelMetadataFetch({
     nativeBase: LOCAL_LLM_BACKEND === 'lm_studio' ? LMSTUDIO_NATIVE_BASE : '',
     apiKey: LMSTUDIO_API_KEY,
+    fetchImpl: (url, init) => (endpointSwitch.active() ? servedContextFetch(url, init) : modelFetch(url, init)),
   }),
 });
 setAdaptiveBudgetDelegate({
@@ -1454,7 +1481,7 @@ function execFileText(file, args = [], options = {}) {
   });
 }
 const lmStudioStatusApi = createLmStudioStatusApi({
-  fetch,
+  fetch: modelFetch,
   fs,
   execFileText,
   URL,
@@ -1514,7 +1541,7 @@ function setRuntimeModelFallbackDisabledPersisted(disabled = false) {
 const memoryArchiveApi = createMemoryArchiveApi({
   fs,
   path,
-  fetch,
+  fetch: modelFetch,
   ARCHIVE_FILE: MEMORY_ARCHIVE_FILE,
   EMBEDDINGS_FILE: MEMORY_EMBEDDINGS_FILE,
   LMSTUDIO_BASE,
@@ -1600,6 +1627,7 @@ const {
 } = memoryBooksApi;
 const {
   setActiveSessionAuthority,
+  runWithAuthority,
   getActiveSessionAuthority,
   clearActiveSessionAuthority,
 } = require('./lib/penny-authority-context');
@@ -1638,6 +1666,7 @@ const {
   writeProjectFileTool,
   replaceInProjectFileTool,
   insertInProjectFileTool,
+  checkFileSyntaxTool,
   listPendingWorkspaceWritesTool,
   approvePendingWorkspaceWriteTool,
   denyPendingWorkspaceWriteTool,
@@ -1652,6 +1681,7 @@ const webUrlSafetyApi = createWebUrlSafetyApi({
 });
 const webToolsApi = createWebToolsApi({
   WEB_SEARCH_ENABLED,
+  isWebSearchEnabled: webSearchIsOn,
   WEB_SEARCH_TIMEOUT_MS,
   WEB_SEARCH_MAX_RESULTS,
   WEB_SEARCH_URL_TEMPLATE,
@@ -1789,13 +1819,21 @@ const resolveConfiguredDirectToolIntent = (text = '') => chooseConfiguredDirectI
   WEB_ANSWER_MODE,
 );
 const {
-  selectLocalLane,
+  selectLocalLane: selectLegacyLane,
 } = createLocalLaneApi({
   shouldOfferLocalTools,
   shouldForceLocalToolLoop,
   resolveDirectToolIntent: resolveConfiguredDirectToolIntent,
   resolveAttachedFileIntent,
 });
+// The agent loop does not need a lane: the model sees every tool and chooses.
+function selectLocalLane(options = {}) {
+  if (PENNY_HARNESS === 'legacy') return selectLegacyLane(options);
+  return {
+    localLane: 'chat', directIntent: null, forceToolLoop: false, needsTools: false,
+    reason: 'agent-loop', reasonCode: options.image ? 'image_chat' : 'companion_chat',
+  };
+}
 const {
   executeDirectToolSequence,
   executeDirectWebInspectIntent,
@@ -1981,7 +2019,8 @@ function parseToolArguments(rawArgs) {
 function clearLmStudioThread(memories) {
   if (memories && typeof memories === 'object') memories.lmStudioThread = null;
 }
-function sanitizeChatMessages(messages = [], limit = 16) {
+// The token budget decides how much history fits; this is only a safety cap.
+function sanitizeChatMessages(messages = [], limit = 200) {
   return (Array.isArray(messages) ? messages : [])
     .slice(-limit)
     .map((msg) => {
@@ -3568,6 +3607,44 @@ const {
   shouldFallbackToManualToolLoop: shouldFallbackToManualToolLoopApi,
   runLmStudioManualToolLoop: runLmStudioManualToolLoopApiRunner,
 } = lmStudioToolLoopApi;
+// Until the user picks a folder, loose files Penny makes belong with their
+// documents, never among her own program files.
+const PENNY_FILES_FOLDER = process.env.PENNY_FILES_FOLDER || path.join(os.homedir(), 'Documents', 'Penny');
+const AGENT_FOLDER_TOOLS = new Set(['list_project_files', 'search_project_text', 'write_project_file', 'run_shell']);
+const agentLoopApi = createAgentLoopApi({
+  withLmStudioLaneModel: withAgentModel,
+  postJsonSse,
+  executePennyTool: (name, ...rest) => {
+    if (AGENT_FOLDER_TOOLS.has(name) && getActiveSessionAuthority()?.ownFolder) fs.mkdirSync(PENNY_FILES_FOLDER, { recursive: true });
+    return executePennyTool(name, ...rest);
+  },
+  checkFileSyntax: checkFileSyntaxTool,
+  getToolCapabilityDescriptor,
+  parseToolArguments,
+  buildAgentSystemPrompt: buildAgentSystemPromptText,
+  buildUserContent: buildAgentUserContent,
+  getToolDefinitions: () => buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }),
+  getThinkingBudget: ({ usedTools }) => {
+    if (endpointSwitch.active()?.source !== 'engine') return null;
+    const mode = engineController.engine.getRunning().settings?.thinking || 'auto';
+    return thinkingBudgetFor(mode, usedTools);
+  },
+  getContextWindow: async (model) => (await pennyContextWindow.resolve({ modelId: model })).windowTokens,
+  clearLmStudioThread,
+  bindAbortSignal,
+  stripThinkSpans: stripThinkSpansApi,
+  reportReasoning: reportLmStudioReasoning,
+  baseUrl: LMSTUDIO_BASE,
+  apiKey: LMSTUDIO_API_KEY,
+  backend: LOCAL_LLM_BACKEND,
+  timeoutMs: LMSTUDIO_TIMEOUT_MS,
+  temperature: LMSTUDIO_CHAT_TEMPERATURE,
+  topP: LMSTUDIO_CHAT_TOP_P,
+  topK: LMSTUDIO_CHAT_TOP_K,
+  toolTemperature: LMSTUDIO_TOOL_TEMPERATURE,
+  maxOutputTokens: PENNY_AGENT_MAX_OUTPUT_TOKENS,
+  maxSteps: PENNY_AGENT_MAX_STEPS,
+});
 const lmStudioTransportApi = createLmStudioTransportApi({
   withLmStudioLaneModel: withLmStudioLaneModelApi,
   getLmStudioConnectionStatus: getLmStudioConnectionStatusApi,
@@ -3619,11 +3696,16 @@ const createLaneRuntime = createLaneRuntimeApi;
 const sidecarWorkflowApi = createSidecarWorkflowApi
   ? createSidecarWorkflowApi()
   : { runSidecarWorkflow: null };
+const pocketVoiceEngine = createPocketVoiceEngine({
+  binary: process.env.PENNY_POCKET_TTS_BINARY || '',
+  searchPaths: [path.join(__dirname, 'voice')],
+});
+process.once('exit', () => pocketVoiceEngine.stop());
 const runtimeVoiceApi = createRuntimeVoiceApi({
   fetchImpl: fetch,
   config: RUNTIME_VOICE_PREFERENCES,
   onConfigChange: persistRuntimeVoiceConfig,
-  pocketBinary: process.env.PENNY_POCKET_TTS_BINARY,
+  pocketEngine: pocketVoiceEngine,
   pocketVoice: process.env.PENNY_POCKET_TTS_VOICE,
 });
 
@@ -3670,7 +3752,103 @@ async function repairVoiceCadenceAfterDraft({
   });
 }
 
-async function runLmStudioLocalSmart({ userText, messages, memories, image, file, abortSignal, onToolEvent, laneSelection = null, latencyBudget = null }) {
+// Which model answers. When Penny's own engine (or a server the user picked) is
+// active there is exactly one answer, so skip the discovery and fallback rules.
+function withAgentModel(lane, run, runtime = null) {
+  const active = endpointSwitch.active();
+  if (!active?.modelId) return withLmStudioLaneModelApi(lane, run, runtime);
+  if (runtime && typeof runtime === 'object') {
+    Object.assign(runtime, { localLane: lane, requestedModel: active.modelId, resolvedModel: active.modelId, laneFallback: false });
+  }
+  return run(active.modelId, null, { localLane: lane, requestedModel: active.modelId, resolvedModel: active.modelId, laneFallback: false });
+}
+
+function buildAgentUserContent({ userText = '', image = null, file = null, messages = [] } = {}) {
+  const text = appendAttachmentContext(userText, file, { maxChars: 60000 });
+  const voiceGuard = buildConversationVoiceGuard({ messages, userText });
+  const guarded = voiceGuard ? `${text}\n\n${voiceGuard}` : text;
+  const imageUrls = normalizeImageDataUrls(image);
+  if (!imageUrls.length) return guarded;
+  return [
+    ...imageUrls.map((imageUrl) => ({ type: 'image_url', image_url: { url: imageUrl } })),
+    { type: 'text', text: guarded },
+  ];
+}
+
+function buildAgentSystemPromptText({ memories, userText = '', latencyBudget = null, readOnly = false, hasTools = true } = {}) {
+  const budget = latencyBudget && typeof latencyBudget === 'object' ? latencyBudget : resolveLatencyBudget({ userText, lane: 'chat' });
+  const context = buildPennyPromptContextBlocks({
+    memories,
+    userText,
+    lane: 'chat',
+    mode: 'local',
+    includeChatDirectives: true,
+    includeExamples: budget.includeExamples === true,
+    memoryLimit: budget.memoryPromptLimit || MEMORY_PROMPT_LIMIT,
+    fallbackMemory: '',
+  });
+  const authority = getActiveSessionAuthority() || {};
+  const access = readOnly || authority.accessMode === 'read-only'
+    ? 'read-only: you may look at anything but change nothing'
+    : (authority.accessMode === 'workspace' ? 'your own folder and folders the user added' : 'anywhere on this PC the user points you');
+  return buildAgentSystemPrompt({
+    voice: context.stack,
+    epistemic: buildEpistemicPromptBlock(memories?.epistemicCaution),
+    checkpoint: buildConversationCheckpointBlock(memories),
+    userName: memories?.userName || '',
+    memoryBlock: context.memoryBlock,
+    wordingRecall: isWordingRecallQuestion(userText),
+    canonicalFirst: shouldPrioritizeCanonicalMemoryOverHistory(memories, userText, budget.memoryPromptLimit || MEMORY_PROMPT_LIMIT),
+    hasTools,
+    webSearch: webSearchIsOn(),
+    shell: SHELL_TOOLS_ENABLED,
+    workingFolder: authority.cwd || __dirname,
+    workingFolderIsHome: !authority.cwd || authority.ownFolder === true,
+    access,
+    moodInstructions: buildMoodTagInstructions({ opening: 'End your final reply' }),
+  });
+}
+
+async function runAgentLocalTurn({ userText, sessionId = '', messages, memories, image, file, abortSignal, onEvent = null, laneSelection = null, latencyBudget = null }) {
+  const laneRuntime = createLaneRuntime('chat');
+  laneRuntime.performance = { latencyClass: latencyBudget?.latencyClass || 'casual-companion' };
+  const memoryLimit = latencyBudget?.memoryPromptLimit || MEMORY_PROMPT_LIMIT;
+  laneRuntime.canonicalFactsPresent = selectMemoriesForPrompt(memories, userText, memoryLimit).length > 0;
+  laneRuntime.canonicalOverrideActive = shouldConstrainConversationHistoryForAuthority({ userText, memories, memoryLimit });
+  laneRuntime.modelUsed = true;
+  await engineController.ensureReady({
+    signal: abortSignal,
+    onStatus: (label) => onEvent?.({ type: 'status', stage: 'model-loading', label }),
+  });
+  const authority = getActiveSessionAuthority();
+  const inOwnFolder = authority && !authority.cwd && authority.accessMode === 'full'
+    ? (run) => runWithAuthority({ ...authority, cwd: PENNY_FILES_FOLDER, ownFolder: true }, run)
+    : (run) => run();
+  const result = await inOwnFolder(() => agentLoopApi.runAgentTurn({
+    userText, sessionId, messages, memories, image, file, abortSignal, laneRuntime, latencyBudget, onEvent,
+    allowTools: laneSelection?.reason !== 'stateless-read-only-consult',
+  }));
+  const usedTools = result.toolRecords.length > 0;
+  return {
+    ...result,
+    epistemics: usedTools ? buildPostToolEpistemicCaution({
+      previous: memories?.epistemicCaution,
+      enabled: PENNY_ENABLE_EPISTEMIC_CAUTION,
+      userText,
+      selectedLane: 'tool',
+      retrieval: memories?.archiveContext || null,
+      archiveContext: memories?.archiveContext,
+      toolRecords: result.toolRecords,
+    }) : normalizeEpistemicCaution(memories?.epistemicCaution),
+    synthesis: normalizeArchiveSynthesis(memories?.archiveSynthesis),
+    ...laneRuntime,
+    localLane: usedTools ? 'tool' : 'chat',
+    executionPath: usedTools ? 'llm-tool-loop' : 'llm-chat',
+  };
+}
+
+async function runLmStudioLocalSmart({ userText, sessionId = '', messages, memories, image, file, abortSignal, onToolEvent, laneSelection = null, latencyBudget = null }) {
+  if (PENNY_HARNESS === 'agent') return runAgentLocalTurn({ userText, sessionId, messages, memories, image, file, abortSignal, onEvent: onToolEvent, laneSelection, latencyBudget });
   const toolUserText = buildToolUserText(userText, file);
   const resolvedLaneSelection = laneSelection || selectLocalLane({ userText, image, file });
   const budget = latencyBudget && typeof latencyBudget === 'object'
@@ -3869,7 +4047,8 @@ async function runLmStudioLocalSmart({ userText, messages, memories, image, file
   };
 }
 
-async function streamLmStudioLocalSmart({ userText, messages, memories, image, file, onEvent, abortSignal, laneSelection = null, latencyBudget = null }) {
+async function streamLmStudioLocalSmart({ userText, sessionId = '', messages, memories, image, file, onEvent, abortSignal, laneSelection = null, latencyBudget = null }) {
+  if (PENNY_HARNESS === 'agent') return runAgentLocalTurn({ userText, sessionId, messages, memories, image, file, abortSignal, onEvent, laneSelection, latencyBudget });
   const toolUserText = buildToolUserText(userText, file);
   const resolvedLaneSelection = laneSelection || selectLocalLane({ userText, image, file });
   const budget = latencyBudget && typeof latencyBudget === 'object'
@@ -4013,7 +4192,47 @@ async function streamLmStudioLocalSmart({ userText, messages, memories, image, f
   };
 }
 
+const LOCAL_ENGINE_FILE = process.env.PENNY_LOCAL_ENGINE_FILE
+  ? path.resolve(__dirname, process.env.PENNY_LOCAL_ENGINE_FILE)
+  : path.join(DATA_DIR, 'penny-local-engine.json');
+const ENGINE_CONNECTION_FILE = path.join(path.dirname(LOCAL_ENGINE_FILE), 'penny-local-connection.json');
+const engineController = createEngineController({
+  createEngine: (hooks) => createLocalEngineApi({ configFile: LOCAL_ENGINE_FILE, port: Number(process.env.PENNY_LOCAL_ENGINE_PORT || 0) || undefined, ...hooks }),
+  endpointSwitch,
+  configuredEmbedModel: PENNY_LMSTUDIO_EMBED_MODEL,
+  warmUp: async (service) => {
+    const startedAt = Date.now();
+    await agentLoopApi.warmUp({ model: service.modelId, signal: AbortSignal.timeout(120000) });
+    console.log(`[penny:engine] prompt ready (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
+  },
+  resetModelCache: () => resetLmStudioStatusCacheApi(),
+  setEmbedModel: (id) => setConfiguredEmbedModelApi(id || PENNY_LMSTUDIO_EMBED_MODEL),
+  probeConfigured: async (role = 'chat') => {
+    try {
+      const response = await fetch(`${role === 'embed' ? LMSTUDIO_EMBED_BASE : LMSTUDIO_BASE}/models`, {
+        headers: { Authorization: `Bearer ${LMSTUDIO_API_KEY}` },
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!response.ok) return false;
+      const ids = ((await response.json())?.data || []).map((item) => String(item?.id || ''));
+      return ids.some((id) => isEmbeddingOnlyModelId(id) === (role === 'embed'));
+    } catch {
+      return false;
+    }
+  },
+  readChoice: () => { try { return JSON.parse(fs.readFileSync(ENGINE_CONNECTION_FILE, 'utf8')); } catch { return null; } },
+  saveChoice: (choice) => {
+    try {
+      if (choice) fs.writeFileSync(ENGINE_CONNECTION_FILE, `${JSON.stringify(choice, null, 2)}\n`);
+      else fs.rmSync(ENGINE_CONNECTION_FILE, { force: true });
+    } catch (error) { console.log(`[penny:engine] could not save the server choice: ${error.message}`); }
+  },
+});
+const handleFolderRoute = createFolderRoutes({ sendJson });
+const handleLocalEngineRoute = createLocalEngineRoutes({ engine: engineController.engine, controller: engineController, sendJson, safeReadBody });
+
 const routeHandlers = createPennyRouteHandlers({
+  streamImageTurns: PENNY_HARNESS === 'agent',
   sendJson,
   safeReadBody,
   buildCombinedMemoryInspector: async (sessionId = 'default', explicitMemory = {}) => {
@@ -4164,6 +4383,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (await openAiFacade.handleRoute({ req, res, url })) return;
   if (apiSecurity.handleApiSecurity({ req, res, url })) return;
+  if (await handleLocalEngineRoute({ req, res, url })) return;
+  if (await handleFolderRoute({ req, res, url })) return;
   if (await routeHandlers.handleApiRoute({ req, res, url })) return;
 
   const targetPath = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -4235,14 +4456,29 @@ function startServer(options = {}) {
 }
 
 if (require.main === module) {
-  server.once('close', () => runtimeLifecycle.cleanup());
-  const shutdown = () => server.close(() => {
+  // Resting closes the server. The model and voice programs would otherwise keep
+  // this process, and the memory they hold, around for good.
+  server.once('close', () => {
     runtimeLifecycle.cleanup();
-    process.exit(0);
+    engineController.engine.killNow();
+    pocketVoiceEngine.stop();
+    setTimeout(() => process.exit(0), 1500).unref();
   });
+  // The model server is a child of this process and must never outlive it.
+  process.once('exit', () => engineController.engine.killNow());
+  const shutdown = () => {
+    engineController.engine.killNow();
+    server.close(() => {
+      runtimeLifecycle.cleanup();
+      process.exit(0);
+    });
+  };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
   startServer();
+  if (process.env.PENNY_LOCAL_ENGINE_AUTOSTART !== '0') {
+    engineController.boot().catch((error) => console.log(`[penny:engine] start-up skipped: ${error.message}`));
+  }
 }
 
 module.exports = {

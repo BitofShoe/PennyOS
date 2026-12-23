@@ -1,1 +1,1 @@
-import './js/penny-app.js?v=20261202c';
+import './js/penny-app.js?v=20261223a';

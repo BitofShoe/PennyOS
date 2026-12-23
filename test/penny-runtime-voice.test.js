@@ -321,18 +321,48 @@ test('runtime voice route returns binary audio and does not call review sidecars
   assert.deepEqual([...res.body], [82, 73, 70, 70]);
 });
 
-test('Pocket TTS exposes the selected voices locally and refuses a missing executable', async () => {
-  const fetchImpl = () => assert.fail('Pocket TTS must not contact Speaches');
-  const voice = createRuntimeVoiceApi({ fetchImpl, pocketBinary: __filename, pocketVoice: 'vera' });
+test('the built-in voice is used when installed, and never needs the speech server', async () => {
+  const fetchImpl = () => assert.fail('the built-in voice must not contact Speaches');
+  const spoken = [];
+  const wav = Buffer.alloc(60);
+  const engine = (ready) => ({
+    voices: [{ id: 'eve' }, { id: 'azelma' }], stop() {}, getStatus: () => ({ ready, error: ready ? '' : 'missing' }),
+    speak: async (request) => { spoken.push(request.voice); return wav; },
+  });
+  const saved = [];
+  const voice = createRuntimeVoiceApi({ fetchImpl, pocketEngine: engine(true), onConfigChange: (config) => saved.push(config) });
   const status = await voice.getStatus();
   assert.equal(status.provider, 'pocket');
-  assert.deepEqual(status.availableVoices, ['alba', 'anna', 'vera']);
-  assert.equal(status.config.voice, 'vera');
+  assert.equal(status.config.voice, 'eve');
   await assert.rejects(voice.setConfig({ voice: 'https://example.com/sample.wav' }), { code: 'invalid_voice' });
-  assert.equal((await voice.setConfig({ voice: 'anna', speed: 1.1 })).config.voice, 'anna');
-  const missing = createRuntimeVoiceApi({ fetchImpl, pocketBinary: `${__filename}.missing` });
-  assert.equal((await missing.getStatus()).ready, false);
-  await assert.rejects(missing.synthesizeSpeech({ text: 'Preview' }), { code: 'pocket_unavailable' });
+  assert.equal((await voice.setConfig({ voice: 'azelma', speed: 1.1 })).config.voice, 'azelma');
+  assert.equal(saved.at(-1).engine, 'pocket');
+  assert.equal((await voice.synthesizeSpeech({ text: 'Preview' })).provider, 'pocket');
+  assert.deepEqual(spoken, ['azelma']);
+
+  const missing = createRuntimeVoiceApi({ fetchImpl: async () => { throw new Error('refused'); }, pocketEngine: engine(false) });
+  assert.equal((await missing.getStatus()).provider, 'speaches');
+  await assert.rejects(missing.setConfig({ engine: 'pocket' }), { code: 'pocket_unavailable' });
+});
+
+test('switching between the built-in voice and a speech server is remembered', async () => {
+  const pocketEngine = { voices: [{ id: 'eve' }], stop() {}, getStatus: () => ({ ready: true }), speak: async () => Buffer.alloc(60) };
+  const voice = createRuntimeVoiceApi({ fetchImpl: async () => ({ ok: true, json: async () => ({ data: [] }) }), pocketEngine });
+  assert.equal((await voice.setConfig({ engine: 'speaches' })).config.engine, 'speaches');
+  assert.equal((await voice.getStatus()).provider, 'speaches');
+  assert.equal((await voice.setConfig({ engine: 'pocket' })).config.voice, 'eve');
+  const kept = createRuntimeVoiceApi({ fetchImpl: async () => ({ ok: true, json: async () => ({ data: [] }) }), pocketEngine, config: { engine: 'speaches' } });
+  assert.equal((await kept.getStatus()).provider, 'speaches');
+});
+
+test('streamed WAV headers are repaired so players and lip sync can read them', () => {
+  const { repairWavSizes } = require('../lib/penny-pocket-voice');
+  const wav = Buffer.alloc(144);
+  wav.write('RIFF', 0); wav.writeUInt32LE(0xffffffff, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.write('data', 36); wav.writeUInt32LE(0xffffffff, 40);
+  const fixed = repairWavSizes(wav);
+  assert.equal(fixed.readUInt32LE(4), 136);
+  assert.equal(fixed.readUInt32LE(40), 100);
+  assert.equal(repairWavSizes(Buffer.from('not sound')), null);
 });
 
 test('runtime voice routes expose status and config without the review sidecar gate', async () => {
@@ -428,4 +458,22 @@ test('runtime voice diagnostics retain only the local WebView2 playback receipt'
   assert.equal(receipt.avatar.nativeMouthSource, 'native');
   assert.deepEqual(receipt.avatar.controller.eventTypes, ['generation-start', 'native-active']);
   assert.equal(JSON.stringify(receipt).includes('Penny'), false);
+});
+
+test('built-in voices are brought to one loudness without clipping', () => {
+  const { evenLoudness } = require('../lib/penny-pocket-voice');
+  const make = (amplitude) => {
+    const count = 24000;
+    const wav = Buffer.alloc(44 + count * 2);
+    wav.write('RIFF', 0); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(24000, 24); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(count * 2, 40);
+    for (let i = 0; i < count; i += 1) wav.writeInt16LE(Math.round(Math.sin(i * 0.05) * amplitude * (i < 12000 ? 32767 : 0)), 44 + i * 2);
+    return wav;
+  };
+  const level = (wav) => { let sum = 0; let peak = 0; for (let i = 44; i < 44 + 24000; i += 2) { const x = wav.readInt16LE(i) / 32768; sum += x * x; peak = Math.max(peak, Math.abs(x)); } return { rms: Math.sqrt(sum / 12000), peak }; };
+  const quiet = level(evenLoudness(make(0.03)));
+  const loud = level(evenLoudness(make(0.9)));
+  assert.ok(Math.abs(quiet.rms - loud.rms) < 0.004, `${quiet.rms} vs ${loud.rms}`);
+  assert.ok(level(evenLoudness(make(0.9), { target: 0.9 })).peak <= 0.95);
+  assert.equal(level(evenLoudness(make(0))).peak, 0);
 });

@@ -219,7 +219,8 @@ export function buildTranscriptMessageViewModels(messages = [], {
       content,
       images,
       file,
-      toolMeta: message?.toolStatus || (toolLabels.length ? `checked ${toolLabels.join(' • ')}` : ''),
+      steps: Array.isArray(message?.steps) ? message.steps : [],
+      toolMeta: message?.steps?.length ? '' : message?.toolStatus || (toolLabels.length ? `checked ${toolLabels.join(' • ')}` : ''),
       loading: false,
       decorKey,
       decorSeed: stableDecorSeed(decorKey),
@@ -242,6 +243,29 @@ export function buildTranscriptMessageViewModels(messages = [], {
   }
 
   return rows;
+}
+
+// What Penny did on the way to this answer: open while she works, folded after.
+function renderSteps(documentRef, row) {
+  const details = documentRef.createElement('details');
+  details.className = 'msg-steps';
+  details.open = row.streaming;
+  const tools = row.steps.filter((step) => step.kind === 'tool');
+  const failed = tools.filter((step) => step.state === 'failed').length;
+  const summary = documentRef.createElement('summary');
+  const running = tools.find((step) => step.state === 'running');
+  summary.textContent = row.streaming
+    ? (running ? running.text : 'Working')
+    : `${tools.length} ${tools.length === 1 ? 'step' : 'steps'}${failed ? `, ${failed} did not work` : ''}`;
+  const list = documentRef.createElement('ol');
+  for (const step of row.steps) {
+    const line = documentRef.createElement('li');
+    line.dataset.state = step.kind === 'note' ? 'note' : step.state;
+    line.textContent = step.text;
+    list.appendChild(line);
+  }
+  details.append(summary, list);
+  return details;
 }
 
 export function captureTranscriptScrollState(scrollHost, {
@@ -350,6 +374,8 @@ export function renderTranscriptMessages({
       `;
       item.appendChild(fileWrap);
     }
+
+    if (row.steps?.length) item.appendChild(renderSteps(chatEl.ownerDocument, row));
 
     const bubble = chatEl.ownerDocument.createElement('div');
     bubble.className = `bubble ${row.role}${row.streaming ? ' streaming' : ''}${row.loading ? ' loading-bubble' : ''}`;

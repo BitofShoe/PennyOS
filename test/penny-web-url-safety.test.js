@@ -193,3 +193,14 @@ test('streaming web fetches enforce the byte cap while reading', async () => {
   });
   await assert.rejects(() => api.fetchTextWithLimit('https://example.com/', { maxBytes: 3 }), /web fetch cap of 3b/);
 });
+
+test('a page over the cap can still be read up to the cap when the caller asks for it', async () => {
+  const api = createWebUrlSafetyApi({
+    lookup: publicLookup,
+    fetchImpl: async () => new Response('abcdef'),
+    formatBytes: (bytes) => `${bytes}b`,
+  });
+  const page = await api.fetchTextWithLimit('https://example.com/', { maxBytes: 3, keepPartial: true });
+  assert.equal(page.text, 'abc');
+  assert.equal(page.bytes, 3);
+});

@@ -23,6 +23,17 @@ test.after(() => {
   fs.rmSync(HOST_LMSTUDIO_TEST_DIR, { recursive: true, force: true });
 });
 
+// The keyword-routed lanes stay available behind PENNY_HARNESS=legacy. These
+// tests cover them; everything else runs on the default agent loop.
+function useLegacyHarness(t) {
+  const original = process.env.PENNY_HARNESS;
+  process.env.PENNY_HARNESS = 'legacy';
+  t.after(() => {
+    if (original == null) delete process.env.PENNY_HARNESS;
+    else process.env.PENNY_HARNESS = original;
+  });
+}
+
 function requestJson(url, options = {}) {
   return new Promise((resolve, reject) => {
     const body = typeof options.body === 'string' ? options.body : '';
@@ -313,7 +324,8 @@ function buildProvenanceEntries(count = 0, {
   }));
 }
 
-test('GET /api/penny/status returns a health payload on an ephemeral port', async () => {
+test('GET /api/penny/status returns a health payload on an ephemeral port', async (t) => {
+  useLegacyHarness(t);
   const originalEnv = {
     PORT: process.env.PORT,
     PENNY_MEMORY_FILE: process.env.PENNY_MEMORY_FILE,
@@ -831,7 +843,8 @@ test('public chat route integration: request to mocked model to rendered reply t
   }
 });
 
-test('server loads runtime settings from PENNY_ENV_FILE before constants are read', async () => {
+test('server loads runtime settings from PENNY_ENV_FILE before constants are read', async (t) => {
+  useLegacyHarness(t);
   const envKeys = [
     'PORT',
     'HOST',
@@ -1183,7 +1196,8 @@ test('shadow chat route uses the same runtime artifact contract on fallback repl
   }
 });
 
-test('direct write route survives semantic-render gating on side-effecting turns', async () => {
+test('direct write route survives semantic-render gating on side-effecting turns', async (t) => {
+  useLegacyHarness(t);
   const originalEnv = {
     PORT: process.env.PORT,
     PENNY_MEMORY_FILE: process.env.PENNY_MEMORY_FILE,
@@ -1272,7 +1286,8 @@ test('direct write route survives semantic-render gating on side-effecting turns
   }
 });
 
-test('public chat route persists tool-loop and semantic_render receipt items into lastRoute and inspector without widening PromptTruth', async () => {
+test('public chat route persists tool-loop and semantic_render receipt items into lastRoute and inspector without widening PromptTruth', async (t) => {
+  useLegacyHarness(t);
   const originalEnv = {
     PORT: process.env.PORT,
     PENNY_MEMORY_FILE: process.env.PENNY_MEMORY_FILE,
@@ -1801,7 +1816,8 @@ test('seeded persisted lastRoute toolEvidenceReceipt survives disk readback into
   }
 });
 
-test('direct web inspect fallback stays deterministic on the public chat route', async () => {
+test('direct web inspect fallback stays deterministic on the public chat route', async (t) => {
+  useLegacyHarness(t);
   const originalEnv = {
     PORT: process.env.PORT,
     PENNY_MEMORY_FILE: process.env.PENNY_MEMORY_FILE,
@@ -1921,7 +1937,8 @@ test('direct web inspect fallback stays deterministic on the public chat route',
   }
 });
 
-test('direct web answer mode keeps natural top-stories asks deterministic on the public chat route', async () => {
+test('direct web answer mode keeps natural top-stories asks deterministic on the public chat route', async (t) => {
+  useLegacyHarness(t);
   const originalEnv = {
     PORT: process.env.PORT,
     PENNY_MEMORY_FILE: process.env.PENNY_MEMORY_FILE,
@@ -2078,11 +2095,11 @@ test('memory inspector tracks archived turns and review approval promotes a pend
     });
 
     const address = started.address();
-    const sendShadowTurn = async (content) => requestJson(`http://127.0.0.1:${address.port}/api/penny/chat/shadow`, {
+    const sendShadowTurn = async (content, sessionId = 'archive-route-test') => requestJson(`http://127.0.0.1:${address.port}/api/penny/chat/shadow`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        sessionId: 'archive-route-test',
+        sessionId,
         messages: [{ role: 'user', content }],
         memories: { brainMode: 'shadow' },
       }),
@@ -2091,6 +2108,9 @@ test('memory inspector tracks archived turns and review approval promotes a pend
     await sendShadowTurn('Midnight rain always calms me down.');
     await sendShadowTurn('I keep thinking about midnight rain and city lights.');
     await sendShadowTurn('Midnight rain makes the whole night feel softer.');
+    // A theme has to come back in a second chat before it is worth remembering.
+    await sendShadowTurn('Midnight rain always calms me down after work.', 'archive-route-test-2');
+    await sendShadowTurn('I was thinking about midnight rain again.', 'archive-route-test-2');
     let inspector = null;
     const inspectorDeadline = Date.now() + 2000;
     while (Date.now() < inspectorDeadline) {

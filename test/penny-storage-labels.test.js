@@ -14,7 +14,7 @@ test('storage reset copy does not promise a full durable memory wipe', () => {
   const app = readText('public/js/penny-app.js');
 
   assert.doesNotMatch(html, /Wipe memory/i);
-  assert.match(html, /Reset local shell/i);
+  assert.match(html, /Reset this window/i);
   assert.match(html, /Durable memory, archives, logs, and config stay on disk/i);
   assert.match(app, /Resetting the local shell/i);
 });

@@ -212,7 +212,7 @@ test('resolveDirectToolIntent routes recent-history architecture questions to th
   assert.equal(intent.kind, 'deterministic_reply');
   assert.equal(intent.name, 'answer_history_capability');
   assert.equal(intent.reasonCode, DIRECT_INTENT_REASON_CODES.HISTORY_CAPABILITY);
-  assert.match(intent.text, /message entries, not conversational turns/i);
+  assert.match(intent.text, /live context window/i);
   assert.doesNotMatch(intent.text, /\blast five turns\b/i);
 });
 

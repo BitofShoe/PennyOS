@@ -182,7 +182,6 @@ export function summarizeShellModelConnection(status = null) {
   }
 
   const lmStudio = status?.lmStudio || status || {};
-  const localRuntimeLabel = localRuntimeLabelFromStatus(status, lmStudio);
   const reachable = lmStudio.reachable === true;
   const resolvedChatModel = String(lmStudio.resolvedChatModel || lmStudio.resolvedModel || '').trim();
   const chatReady = reachable && !!resolvedChatModel;
@@ -196,15 +195,12 @@ export function summarizeShellModelConnection(status = null) {
     };
   }
 
-  const detail = reachable
-    ? `${localRuntimeLabel} is reachable, but no conversation model is loaded or selected.`
-    : `${localRuntimeLabel} is not connected yet.`;
   return {
     ready: false,
     checking: false,
     statusText: 'no model',
-    noticeText: `${detail} Open Settings > Setup to choose a local model or connect the OpenAI API.`,
-    failurePrefix: `Penny's model is not connected yet. Open Settings > Setup to choose a local model or connect the OpenAI API.`,
+    noticeText: 'Penny needs a model to think with. Open Settings > Models and press Start on one.',
+    failurePrefix: 'No model is running yet. Open Settings > Models and press Start on one.',
   };
 }
 

@@ -62,7 +62,7 @@ test('memory tab has a visible pending-edit badge target and plain intro copy', 
   assert.match(html, /id="workspaceWritesBadge"/);
   assert.doesNotMatch(memoryView, /memory connections/i);
   assert.doesNotMatch(memoryView, /PromptTruth/i);
-  assert.match(memoryView, /trail behind recent replies/i);
+  assert.match(memoryView, /what she would like to remember/i);
 });
 
 test('settings expose secret-free CLI posture, dry-run PATH repair, and data-preserving disable copy', () => {
@@ -77,11 +77,11 @@ test('settings expose secret-free CLI posture, dry-run PATH repair, and data-pre
   const section = html.slice(start, end);
   assert.match(section, /CLI \/ protocol/i);
   assert.match(section, /CLI on PATH/i);
-  assert.match(section, /Sessions \/ clients/i);
-  assert.match(section, /Idle \/ network/i);
+  assert.match(section, /Chats and connected apps/i);
+  assert.match(section, /When nothing is open/i);
   assert.match(section, /Uninstall and data guide/i);
-  assert.match(section, /preserves local memory by default/i);
-  assert.match(script, /Dry-run:/);
+  assert.match(section, /leaves your chats and memory alone/i);
+  assert.match(script, /This would \$\{operation/);
   assert.match(script, /confirmationToken/);
   assert.match(script, /penny mcp-config cursor/);
   assert.doesNotMatch(section, /Access token|Bearer|penny_client_/i);

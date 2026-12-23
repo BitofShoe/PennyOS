@@ -215,7 +215,7 @@ test('later turns do not replay a prior image payload when the new turn is text-
   assert.doesNotMatch(String(statefulInput), /older-image/);
 });
 
-test('LM Studio prompt builders respect latency-budget history and memory limits without flattening recall turns', () => {
+test('LM Studio prompt builders keep the whole recent history and respect memory limits', () => {
   const modulePath = require.resolve('../server.js');
   delete require.cache[modulePath];
   const {
@@ -279,7 +279,7 @@ test('LM Studio prompt builders respect latency-budget history and memory limits
 
   assert.ok(casualPrompt.includes('m4-user'));
   assert.ok(casualPrompt.includes('m4-assistant'));
-  assert.ok(!casualPrompt.includes('m1-user'));
+  assert.ok(casualPrompt.includes('m1-user'), 'short histories are kept whole; only the context window trims them');
   assert.ok(!casualPrompt.includes('Memory line 4'));
   assert.ok(casualPrompt.includes('Memory line 1'));
 
@@ -290,7 +290,6 @@ test('LM Studio prompt builders respect latency-budget history and memory limits
 
   const toolSerialized = JSON.stringify(toolMessages);
   assert.ok(toolSerialized.includes('m4-user'));
-  assert.ok(!toolSerialized.includes('m1-user'));
   assert.ok(!toolSerialized.includes('Quick voice examples:'));
 });
 

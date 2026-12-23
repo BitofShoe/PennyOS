@@ -66,18 +66,18 @@ test('probeContextWindow returns provider window from a live probe', async () =>
   assert.ok(result.probedAtIso);
 });
 
-test('probeContextWindow degrades to a conservative fallback when provider errors', async () => {
+test('probeContextWindow admits it does not know the window when the provider errors', async () => {
   const fetchImpl = async () => { throw new Error('connection refused'); };
   const result = await probeContextWindow({ base: 'http://127.0.0.1:18080', fetchImpl });
-  assert.equal(result.windowTokens, DEFAULT_WINDOW_TOKENS);
+  assert.equal(result.windowTokens, null);
   assert.equal(result.modelId, '');
   assert.equal(result.source, 'provider-unavailable');
 });
 
 test('probeContextWindow with no base short-circuits', async () => {
   const result = await probeContextWindow({ base: '' });
-  assert.equal(result.source, 'fallback-no-base');
-  assert.equal(result.windowTokens, DEFAULT_WINDOW_TOKENS);
+  assert.equal(result.source, 'base-missing');
+  assert.equal(result.windowTokens, null);
 });
 
 test('provider resolves the adaptive budget from the served window', async () => {
@@ -159,7 +159,7 @@ test('provider exposes a synchronous currentBudget for hot paths', async () => {
     fetchImpl: async () => jsonResponse({ data: [{ object: 'model', id: 'm', meta: { n_ctx: 2048 } }] }),
     computeBudget: (w) => w * 0.5,
   });
-  assert.equal(provider.currentBudget(), Math.floor(DEFAULT_WINDOW_TOKENS * 0.8), 'default before first probe');
+  assert.equal(provider.currentBudget(), null, 'unknown before the first probe');
   await provider.resolve();
   assert.equal(provider.currentBudget(), 1024, 'adaptive after probe');
   const snap = provider.snapshot();

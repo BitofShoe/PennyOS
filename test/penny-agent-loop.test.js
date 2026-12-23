@@ -1,0 +1,266 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  announcesUnfinishedWork, claimsWorkWithoutTools, createAgentLoopApi, extractTextToolCalls,
+  fitMessages, normalizeArguments, renderToolResult, resolveToolName,
+} = require('../lib/penny-agent-loop');
+const { buildAgentToolDefinitions } = require('../lib/penny-agent-tools');
+const { buildAgentSystemPrompt } = require('../lib/penny-agent-prompt');
+
+const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
+const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
+
+// A scripted model: each entry is what it "says" on one step.
+function harness(script, { execute, definitions, getThinkingBudget, checkFileSyntax, window = 32768 } = {}) {
+  const requests = [];
+  const ran = [];
+  const events = [];
+  const queue = [...script];
+  const api = createAgentLoopApi({
+    withLmStudioLaneModel: (_lane, run) => run('test-model'),
+    async postJsonSse(_url, { body, onEvent }) {
+      requests.push(JSON.parse(body));
+      const step = queue.shift();
+      assert.ok(step, 'the loop asked for more steps than the script has');
+      if (step.error) throw step.error;
+      if (step.reasoning) onEvent({ data: { choices: [{ delta: { reasoning_content: step.reasoning } }] } });
+      for (const piece of String(step.content || '').match(/[\s\S]{1,7}/g) || []) onEvent({ data: { choices: [{ delta: { content: piece } }] } });
+      (step.calls || []).forEach((item, index) => {
+        const raw = typeof item.args === 'string' ? item.args : JSON.stringify(item.args);
+        onEvent({ data: { choices: [{ delta: { tool_calls: [{ index, id: `c${requests.length}_${index}`, function: { name: item.name, arguments: raw.slice(0, 5) } }] } }] } });
+        onEvent({ data: { choices: [{ delta: { tool_calls: [{ index, function: { arguments: raw.slice(5) } }] } }] } });
+      });
+      onEvent({ data: { choices: [{ delta: {}, finish_reason: step.finish || 'stop' }] } });
+    },
+    async executePennyTool(name, args) {
+      ran.push({ name, args });
+      return execute ? execute(name, args, ran.length) : { ok: true, label: `${name} ok`, data: { query: args.query, results: [{ title: 'T', url: 'https://e.test', snippet: 'S' }] } };
+    },
+    checkFileSyntax,
+    parseToolArguments(raw) {
+      try { return { ok: true, value: JSON.parse(raw || '{}') }; } catch { return { ok: false, error: 'Arguments were not valid JSON.' }; }
+    },
+    buildAgentSystemPrompt: (options) => buildAgentSystemPrompt({ ...options, voice: 'VOICE' }),
+    buildUserContent: ({ userText }) => userText,
+    getToolDefinitions: () => definitions || buildAgentToolDefinitions(),
+    getContextWindow: async () => window,
+    bindAbortSignal: (controller, signal) => signal?.addEventListener('abort', () => controller.abort()),
+    getThinkingBudget,
+    log: () => {},
+  });
+  const turn = (userText, options = {}) => api.runAgentTurn({ userText, onEvent: (event) => events.push(event), ...options });
+  return { turn, requests, ran, events, left: queue };
+}
+
+test('every request offers the same tools, whatever the user typed', async () => {
+  const wordings = ['search the web for blender 5', 'search for "blender 5" news', 'find the readme', 'hey', 'look up a file format'];
+  const names = [];
+  for (const words of wordings) {
+    const h = harness([say('ok')]);
+    await h.turn(words);
+    names.push(h.requests[0].tools.map((tool) => tool.function.name).join());
+    assert.equal(h.requests[0].messages.at(-1).content, words);
+    assert.equal(h.ran.length, 0, 'nothing may run before the model asks for it');
+  }
+  assert.equal(new Set(names).size, 1);
+  assert.match(names[0], /search_web/);
+});
+
+test('a tool result goes back to the model as readable text and the answer streams', async () => {
+  const h = harness([call('search_web', { query: 'blender 5' }), say('blender 5 is out.')]);
+  const result = await h.turn('search the web for blender 5');
+  assert.deepEqual(h.ran, [{ name: 'search_web', args: { query: 'blender 5' } }]);
+  const toolMessage = h.requests[1].messages.at(-1);
+  assert.equal(toolMessage.role, 'tool');
+  assert.match(toolMessage.content, /^1\. T\n {3}https:\/\/e\.test/);
+  assert.equal(result.text, 'blender 5 is out.');
+  assert.equal(h.events.filter((event) => event.type === 'message.delta').at(-1).text, 'blender 5 is out.');
+});
+
+test('a failing or throwing tool is reported to the model, not to the user as a crash', async () => {
+  const h = harness([call('read_web_page', { url: 'x' }), call('search_web', { query: 'x' }), say('found it elsewhere')], {
+    execute: (name) => { if (name === 'read_web_page') throw new Error('HTTP 403'); return { ok: true, data: { results: [] } }; },
+  });
+  const result = await h.turn('read x');
+  assert.match(h.requests[1].messages.at(-1).content, /Failed: HTTP 403/);
+  assert.equal(result.text, 'found it elsewhere');
+});
+
+test('interim narration is withdrawn from the reply when a tool call follows it', async () => {
+  const h = harness([call('search_web', { query: 'x' }, { content: 'let me look.' }), say('done looking')]);
+  const result = await h.turn('look up x');
+  assert.equal(result.text, 'done looking');
+  const types = h.events.map((event) => event.type);
+  assert.ok(types.indexOf('stream.reset') > types.indexOf('message.delta'));
+  assert.ok(h.events.some((event) => event.stage === 'narration' && event.label === 'let me look.'));
+});
+
+test('foreign tool and argument names are understood', async () => {
+  const h = harness([call('edit_file', { file_path: 'a.txt', old_string: 'x', new_string: 'y' }), say('changed')], { execute: () => ({ ok: true, data: { path: 'a.txt', action: 'updated' } }) });
+  await h.turn('edit a.txt');
+  assert.deepEqual(h.ran[0], { name: 'replace_in_project_file', args: { path: 'a.txt', find: 'x', replace: 'y' } });
+  assert.equal(resolveToolName('functions.bash', ['run_shell']), 'run_shell');
+  assert.deepEqual(normalizeArguments({ file: 'a', path: 'b' }, { path: {} }), { file: 'a', path: 'b' });
+});
+
+test('tool calls that leak into the text still run, ordinary sentences do not', () => {
+  const tools = ['search_web', 'read_project_file'];
+  assert.equal(extractTextToolCalls('<tool_call>{"name":"search_web","arguments":{"query":"x"}}</tool_call>', tools).length, 1);
+  const xml = extractTextToolCalls('<function=read_project_file>\n<parameter=path>\na.js\n</parameter>\n</function>', tools);
+  assert.deepEqual(JSON.parse(xml[0].function.arguments), { path: 'a.js' });
+  assert.equal(extractTextToolCalls('{"name":"search_web","arguments":{"query":"x"}}', tools).length, 1);
+  assert.equal(extractTextToolCalls('you could call search_web({"query":"x"}) for that', tools).length, 0);
+  assert.equal(extractTextToolCalls('{"name":"Bob","arguments":{}}', tools).length, 0);
+});
+
+test('unknown tools and broken arguments come back as fixable errors', async () => {
+  const h = harness([call('teleport', {}), call('search_web', '{"query": oops'), call('search_web', { query: 'x' }), say('ok')]);
+  await h.turn('go');
+  assert.match(h.requests[1].messages.at(-1).content, /no tool called "teleport"/);
+  assert.match(h.requests[2].messages.at(-1).content, /valid JSON/);
+  assert.equal(h.ran.length, 1);
+  for (const message of h.requests[3].messages.filter((item) => item.tool_calls)) JSON.parse(message.tool_calls[0].function.arguments);
+});
+
+test('a call repeated without change is stopped, and the turn still ends with an answer', async () => {
+  const h = harness([...Array.from({ length: 7 }, () => call('search_web', { query: 'same' })), say('i am stuck on that one')]);
+  const result = await h.turn('go');
+  assert.equal(h.ran.length, 3);
+  assert.equal(h.requests.at(-1).tools, undefined);
+  assert.equal(result.text, 'i am stuck on that one');
+});
+
+test('looking at the same unchanged thing twice is answered at once, but a change makes it fair again', async () => {
+  const read = call('read_project_file', { path: 'a.py' });
+  const h = harness([read, read, call('replace_in_project_file', { path: 'a.py', search: 'a', replace: 'b' }), read, say('done')]);
+  const result = await h.turn('fix a.py');
+  assert.deepEqual(h.ran.map((item) => item.name), ['read_project_file', 'replace_in_project_file', 'read_project_file']);
+  assert.match(h.requests[2].messages.at(-1).content, /already and nothing has changed/);
+  assert.equal(result.text, 'done');
+});
+
+test('a blank reply gets one more chance', async () => {
+  const h = harness([say(''), say('here i am')]);
+  assert.equal((await h.turn('hey')).text, 'here i am');
+});
+
+test('announcing work without doing it, or claiming work that never ran, is sent back once', async () => {
+  const announced = harness([say('hold on, let me look that up.'), call('search_web', { query: 'x' }), say('it is 4.')]);
+  assert.equal((await announced.turn('how many?')).text, 'it is 4.');
+  const claimed = harness([say('i created the file notes.md for you.'), call('write_project_file', { path: 'notes.md', content: 'x' }), say('made it.')], { execute: () => ({ ok: true, data: { path: 'notes.md' } }) });
+  assert.equal((await claimed.turn('make notes.md')).text, 'made it.');
+  assert.equal(claimed.ran.length, 1);
+  for (const chat of ['want me to look it up?', "i'll be here.", 'let me know how it goes.', "i'm going to miss you."]) assert.equal(announcesUnfinishedWork(chat), false, chat);
+  for (const chat of ['i just fixed my hair.', 'i ran into the kitchen.']) assert.equal(claimsWorkWithoutTools(chat), false, chat);
+});
+
+test('a tool call cut off by the length limit never runs half-finished', async () => {
+  const h = harness([{ calls: [{ name: 'write_project_file', args: '{"path":"a","content":"hal' }], finish: 'length' }, call('write_project_file', { path: 'a', content: 'whole' }), say('saved')], { execute: () => ({ ok: true, data: { path: 'a' } }) });
+  await h.turn('write a');
+  assert.deepEqual(h.ran.map((item) => item.args.content), ['whole']);
+});
+
+test('JavaScript edits are syntax-checked and a failure is handed straight back', async () => {
+  const h = harness([call('write_project_file', { path: 'a.js', content: '(' }), say('done'), say('done!'), say('hm, still broken')], {
+    execute: (name) => (name === 'run_node_check' ? { ok: false, data: { stderr: 'SyntaxError: nope' } } : { ok: true, data: { path: 'a.js' } }),
+  });
+  const result = await h.turn('write a.js');
+  assert.match(h.requests[1].messages.at(-1).content, /Syntax check FAILED[\s\S]*SyntaxError: nope/);
+  assert.deepEqual(result.toolsUsed.map((item) => item.ok), [true, false]);
+});
+
+test('a read-only request removes the tools that change things', async () => {
+  const h = harness([call('run_shell', { command: 'del x' }), say('fine')]);
+  await h.turn("what's in here? read only please");
+  assert.equal(h.ran.length, 0);
+  assert.ok(!h.requests[0].tools.some((tool) => /write|replace|insert|run_shell/.test(tool.function.name)));
+});
+
+test('later turns remember what was done, matched to the right reply', async () => {
+  const h = harness([call('search_web', { query: 'cats' }), say('two cats.'), say('the second one')]);
+  await h.turn('find cats', { sessionId: 's' });
+  await h.turn('which?', { sessionId: 's', messages: [{ role: 'user', content: 'find cats' }, { role: 'assistant', content: 'two cats.' }, { role: 'user', content: 'which?' }] });
+  assert.deepEqual(h.requests.at(-1).messages.map((message) => message.role), ['system', 'user', 'assistant', 'tool', 'assistant', 'user']);
+});
+
+test('fitting drops old turns whole and never strands a tool result', () => {
+  const messages = [{ role: 'system', content: 's' }];
+  for (let index = 0; index < 12; index += 1) {
+    messages.push({ role: 'user', content: `q${index}` }, { role: 'assistant', content: '', tool_calls: [{ id: `c${index}`, function: { name: 't', arguments: '{}' } }] }, { role: 'tool', tool_call_id: `c${index}`, content: 'x'.repeat(4000) }, { role: 'assistant', content: 'y'.repeat(900) });
+  }
+  const start = messages.length;
+  messages.push({ role: 'user', content: 'now' });
+  const { messages: fitted, trimmed } = fitMessages(messages, 1600, { currentTurnStart: start });
+  assert.equal(trimmed, true);
+  assert.equal(fitted[0].role, 'system');
+  assert.equal(fitted.at(-1).content, 'now');
+  assert.equal(fitted[1].role, 'user');
+  const ids = new Set(fitted.flatMap((message) => (message.tool_calls || []).map((item) => item.id)));
+  for (const message of fitted.filter((item) => item.role === 'tool')) assert.ok(ids.has(message.tool_call_id));
+  assert.throws(() => fitMessages([{ role: 'system', content: 'x'.repeat(90000) }, { role: 'user', content: 'q' }], 500), (error) => error.code === 'context_budget_exhausted');
+});
+
+test('a context overflow from the server is retried smaller', async () => {
+  const overflow = Object.assign(new Error('too long'), { code: 'context_budget_exhausted' });
+  const h = harness([{ error: overflow }, say('ok')]);
+  assert.equal((await h.turn('hi')).text, 'ok');
+});
+
+test('conversation skips thinking; working through results gets some', async () => {
+  const h = harness([call('search_web', { query: 'x' }), say('ok')], { getThinkingBudget: ({ usedTools }) => (usedTools ? 1200 : 0) });
+  await h.turn('x');
+  assert.deepEqual(h.requests.map((request) => request.thinking_budget_tokens), [0, 1200]);
+  const plain = harness([say('ok')]);
+  await plain.turn('x');
+  assert.equal('thinking_budget_tokens' in plain.requests[0], false);
+});
+
+test('stopping a turn ends it as an abort', async () => {
+  const controller = new AbortController();
+  const h = harness([call('search_web', { query: 'x' })], { execute: () => { controller.abort(); return { ok: true, data: {} }; } });
+  await assert.rejects(h.turn('x', { abortSignal: controller.signal }), (error) => error.name === 'AbortError');
+});
+
+test('shell output, denials and pending changes read clearly', () => {
+  assert.match(renderToolResult('run_shell', { ok: false, data: { exitCode: 1, stdout: 'a', stderr: 'b' } }), /exit code 1\nstdout:\na\nstderr:\nb/);
+  assert.match(renderToolResult('run_shell', { ok: false, data: { denied: true, exitCode: null, stderr: ' ' } }), /did not approve/);
+  assert.match(renderToolResult('write_project_file', { ok: true, data: { path: 'a', pendingApproval: true } }), /NOT on disk/);
+});
+
+test('the prompt keeps its fixed part first so the engine can reuse it', () => {
+  const base = { voice: 'V', access: 'a', workingFolder: 'w', moodInstructions: 'M' };
+  const first = buildAgentSystemPrompt({ ...base, memoryBlock: 'likes tea', now: new Date(2026, 0, 1, 9) });
+  const second = buildAgentSystemPrompt({ ...base, memoryBlock: 'likes coffee', now: new Date(2026, 5, 1, 20) });
+  let same = 0;
+  while (first[same] === second[same]) same += 1;
+  assert.ok(same / first.length > 0.75, `only ${same} of ${first.length} characters are shared`);
+  assert.match(buildAgentSystemPrompt({ ...base, webSearch: false }), /Web search is switched off/);
+  assert.ok(!buildAgentToolDefinitions({ webSearch: false }).some((tool) => tool.function.name === 'search_web'));
+});
+
+const saved = (name, args) => (name === 'run_shell' ? { ok: true, label: 'ran', data: { exitCode: 0, stdout: 'all good' } } : { ok: true, label: 'saved', data: { action: 'updated', path: args.path } });
+const notes = (h) => h.requests.at(-1).messages.filter((m) => /automatic note/.test(m.content || '')).map((m) => m.content);
+
+test('a file that no longer parses must be fixed before the turn can end', async () => {
+  let checks = 0;
+  const h = harness([
+    call('write_project_file', { path: 'a.py', content: 'x' }), say('all done!'),
+    call('write_project_file', { path: 'a.py', content: 'y' }), call('run_shell', { command: 'python a.py' }), say('fixed and it runs.'),
+  ], { execute: saved, checkFileSyntax: async () => ({ checked: true, ok: ++checks > 1, error: 'SyntaxError: line 3' }) });
+  const result = await h.turn('change a.py');
+  assert.match(h.requests[1].messages.at(-1).content, /Syntax check FAILED[\s\S]*line 3/);
+  assert.match(h.requests[2].messages.at(-1).content, /a\.py does not parse/);
+  assert.equal(result.text, 'fixed and it runs.');
+});
+
+test('changed code is tried once before she calls it done; notes and prose are not', async () => {
+  const h = harness([call('write_project_file', { path: 'a.py', content: 'x' }), say('done'), call('run_shell', { command: 'python a.py' }), say('done, it passes.')], { execute: saved });
+  assert.equal((await h.turn('change a.py')).text, 'done, it passes.');
+  assert.match(notes(h).join(), /have not run anything since/);
+  const stubborn = harness([call('write_project_file', { path: 'a.py', content: 'x' }), say('done'), say('done, but not run: there is nothing here to run it with.')], { execute: saved });
+  assert.match((await stubborn.turn('change a.py')).text, /not run/);
+  const prose = harness([call('write_project_file', { path: 'notes.md', content: 'x' }), say('saved it')], { execute: saved });
+  assert.equal((await prose.turn('save notes')).text, 'saved it');
+});

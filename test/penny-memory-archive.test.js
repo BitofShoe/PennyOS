@@ -572,6 +572,14 @@ test('archiveCompletedTurn preserves raw episodes, summaries, patterns, and prom
       assistantText: 'That is definitely a recurring thread for you.',
     });
 
+    // One long chat cannot promote itself; the theme has to return in another.
+    assert.equal(api.readArchiveStore().global.promotionQueue.length, 0);
+    await api.archiveCompletedTurn({
+      sessionId: 'another-day',
+      userText: 'Midnight rain again tonight.',
+      assistantText: 'Back to that one.',
+    });
+
     const archive = api.readArchiveStore();
     assert.equal(archive.sessions.demo.episodes.length, 3);
     assert.match(archive.sessions.demo.summaries[0].text, /recent session threads/i);
@@ -3101,7 +3109,7 @@ test('reviewPromotion approves candidate text and purgeMemory clears session arc
 
   try {
     await api.archiveCompletedTurn({
-      sessionId: 'demo',
+      sessionId: 'earlier',
       userText: 'Midnight rain helps me breathe.',
       assistantText: 'That image matters to you.',
     });

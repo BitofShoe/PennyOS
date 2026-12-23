@@ -27,7 +27,8 @@ export function isSharedSessionFeatureEnabled({ locationRef = globalThis.locatio
     try { storageRef?.setItem?.(SHARED_SESSION_FLAG_KEY, '1'); } catch {}
     return true;
   }
-  try { return storageRef?.getItem?.(SHARED_SESSION_FLAG_KEY) === '1'; } catch { return false; }
+  // On unless this browser opted out, so chats are listed and shared with the CLI.
+  try { return storageRef?.getItem?.(SHARED_SESSION_FLAG_KEY) !== '0'; } catch { return true; }
 }
 
 export function createSharedSessionClient({
@@ -112,12 +113,12 @@ export function createSharedSessionClient({
     return { enabled: true, session, migrated, sourceRetained: true, reversible: true };
   }
 
-  async function createSession({ sessionId, title = 'New chat' } = {}) {
+  async function createSession({ sessionId, title = 'New chat', cwd = '' } = {}) {
     if (!enabled) return null;
     const data = await readJsonResponse(await apiFetch('/api/penny/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, title, source: 'browser' }),
+      body: JSON.stringify({ sessionId, title, source: 'browser', ...(cwd ? { cwd } : {}) }),
     }));
     active = { id: data.session.id, revision: data.session.revision };
     return data.session;

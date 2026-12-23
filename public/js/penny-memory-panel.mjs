@@ -347,44 +347,45 @@ function renderMemorySurfaceSection(title = '', bodyHtml = '', note = '', escape
 function renderRememberedFacts(items = [], escapeHtmlFn = escapeHtml) {
   const exportAction = `
     <div class="list-item memory-item">
-      <div class="memory-copy">Remembered facts<small>Canonical explicit memory only</small></div>
+      <div class="memory-copy">What she knows for sure<small>Things you told her, or approved below. Used in every chat.</small></div>
       <div class="memory-toolbar-actions">
-        <button id="exportRememberedFacts" class="secondary-btn tiny" type="button">Export remembered facts</button>
+        <button id="exportRememberedFacts" class="secondary-btn tiny" type="button">Export</button>
       </div>
     </div>
   `;
   if (!items.length) {
-    return `${exportAction}<div class="list-item"><div class="memory-copy">Nothing stored yet. Penny will start picking things up as you talk.</div></div>`;
+    return `${exportAction}<div class="list-item"><div class="memory-copy">Nothing yet. Penny picks things up as you talk.</div></div>`;
   }
   return `${exportAction}${items.map((item) => `<div class="list-item memory-item"><div class="memory-copy">${escapeHtmlFn(item.text)}<small>${escapeHtmlFn(item.kind)}</small></div><button class="memory-remove" data-kind="memory" data-index="${item.index}" type="button">Forget</button></div>`).join('')}`;
 }
 
 function renderMemoryConnections(connections = {}, escapeHtmlFn = escapeHtml) {
-  const semanticState = String(connections.semanticState || 'unknown');
-  const renderedClaims = Array.isArray(connections.renderedClaims) ? connections.renderedClaims : [];
-  const claimRows = renderedClaims.length
-    ? renderedClaims.map((claim) => `
-      <div class="list-item memory-item">
-        <div class="memory-copy">
-          ${escapeHtmlFn(claim.domain || claim.channel || 'memory connection')}
-          <small>${escapeHtmlFn([
-            claim.sourceAuthority ? `authority ${claim.sourceAuthority}` : '',
-            claim.supportState ? `support ${claim.supportState}` : '',
-            claim.temporalScope ? `scope ${claim.temporalScope}` : '',
-            claim.channel ? `from ${claim.channel}` : '',
-          ].filter(Boolean).join(' | '))}</small>
-        </div>
-      </div>
-    `).join('')
-    : '<div class="list-item"><div class="memory-copy">No rendered memory-claim labels for the latest reply yet.</div></div>';
+  const state = String(connections.semanticState || 'unknown');
+  const meaning = {
+    active: ['Finds related memories by meaning', 'She can connect “my dog” with a name you mentioned last month.'],
+    fallback: ['Finds memories by matching words', 'Turn on the small memory-search model in Settings under Models to search by meaning.'],
+  }[state] || ['Memory search has not run yet', 'Say something and it will.'];
+  const claims = Array.isArray(connections.renderedClaims) ? connections.renderedClaims : [];
+  const claimRows = claims.map((claim) => `
+      <div class="memory-copy">
+        ${escapeHtmlFn(claim.domain || claim.channel || 'memory')}
+        <small>${escapeHtmlFn([
+          claim.sourceAuthority ? `authority ${claim.sourceAuthority}` : '',
+          claim.supportState ? `support ${claim.supportState}` : '',
+          claim.temporalScope ? `scope ${claim.temporalScope}` : '',
+          claim.channel ? `from ${claim.channel}` : '',
+        ].filter(Boolean).join(' | '))}</small>
+      </div>`).join('');
   return `
     <div class="list-item">
-      <div class="memory-copy">
-        Semantic memory: <strong>${escapeHtmlFn(semanticState)}</strong>
-        <small>${escapeHtmlFn(connections.detail || 'No memory connection data yet.')}</small>
-      </div>
+      <div class="memory-copy">${escapeHtmlFn(meaning[0])}<small>${escapeHtmlFn(meaning[1])}</small></div>
     </div>
-    ${claimRows}
+    <div class="list-item">
+      <div class="memory-copy">${claims.length ? `Her last reply used ${claims.length === 1 ? 'one memory' : `${claims.length} memories`}` : 'Her last reply did not lean on a saved memory'}</div>
+    </div>
+    <details class="memory-technical"><summary>Technical details</summary>
+      <div class="memory-copy"><small>${escapeHtmlFn(`search: ${state} | ${connections.detail || 'no data yet'}`)}</small></div>${claimRows}
+    </details>
   `;
 }
 
@@ -394,8 +395,8 @@ export function renderMemoryList({ els = {}, memory = {}, inspector = null, esca
     els.memoryList.className = 'list-block memory-surface';
     els.memoryList.innerHTML = [
       renderMemorySurfaceSection('Remembered facts', renderRememberedFacts(viewModel.memories, escapeHtmlFn), '', escapeHtmlFn),
-      renderMemorySurfaceSection('Thinking about saving', renderQueue(viewModel.queue, escapeHtmlFn), 'Reviewable suggestions wait here until you approve or reject them.', escapeHtmlFn),
-      renderMemorySurfaceSection('Why this came up', renderMemoryConnections(viewModel.memoryConnections, escapeHtmlFn), 'Plain labels from the latest memory and recall path; detailed receipts stay tucked away.', escapeHtmlFn),
+      renderMemorySurfaceSection('Thinking about saving', renderQueue(viewModel.queue, escapeHtmlFn), 'Things she noticed but is not sure about. Nothing is saved until you say so.', escapeHtmlFn),
+      renderMemorySurfaceSection('How she remembers', renderMemoryConnections(viewModel.memoryConnections, escapeHtmlFn), '', escapeHtmlFn),
     ].join('');
   }
   if (els.clearAllMemories) els.clearAllMemories.textContent = 'Forget remembered facts';
@@ -416,20 +417,27 @@ function renderItems(items = [], emptyText = 'None right now.', escapeHtmlFn = e
   `).join('');
 }
 
+// Where a suggestion came from, for anyone who hovers to check.
+function queueSource(item = {}) {
+  const packet = item.promotionPacket;
+  return [
+    item.sourceLabel || item.sourceType || 'review-candidate',
+    `confidence ${Math.round((item.confidence || 0) * 100)}%`,
+    packet ? `thread ${packet.sourceThreadId || 'unknown'} · turns ${(packet.sourceTurnIds || []).length} · ${packet.temporalScope?.label || 'temporal scope pending'}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 function renderQueue(queue = [], escapeHtmlFn = escapeHtml) {
-  if (!queue.length) return `<div class="list-item"><div class="memory-copy">Promotion queue is empty.</div></div>`;
+  if (!queue.length) return `<div class="list-item"><div class="memory-copy">Nothing waiting for you.</div></div>`;
   return queue.map((item) => `
     <div class="list-item memory-item">
       <div class="memory-copy">
-        ${escapeHtmlFn(item.text || '')}
-        <small>${escapeHtmlFn(item.sourceLabel || item.sourceType || 'review-candidate')} &middot; evidence ${escapeHtmlFn(String(item.evidenceCount || 0))} &middot; confidence ${escapeHtmlFn(String(Math.round((item.confidence || 0) * 100)))}%${item.evidenceSnippet ? ` &middot; ${escapeHtmlFn(item.evidenceSnippet)}` : ''}</small>
-        ${item.promotionPacket
-          ? `<small>${escapeHtmlFn(`thread ${item.promotionPacket.sourceThreadId || 'unknown'} · turns ${(item.promotionPacket.sourceTurnIds || []).length} · ${item.promotionPacket.temporalScope?.label || 'temporal scope pending'}`)}</small>`
-          : ''}
+        ${escapeHtmlFn(String(item.text || '').replace(/^They keep returning to (.+?)\.?$/, 'You often bring up “$1”'))}
+        <small title="${escapeHtmlFn(queueSource(item))}">${escapeHtmlFn(Number(item.evidenceCount) > 1 ? `Came up ${item.evidenceCount} times` : 'Came up once')}${item.evidenceSnippet && item.evidenceSnippet !== item.text ? ` &middot; “${escapeHtmlFn(item.evidenceSnippet)}”` : ''}</small>
       </div>
       <div class="memory-toolbar-actions">
-        <button class="secondary-btn tiny" type="button" data-review-action="approve" data-review-id="${escapeHtmlFn(item.id || '')}">Approve</button>
-        <button class="secondary-btn tiny danger" type="button" data-review-action="reject" data-review-id="${escapeHtmlFn(item.id || '')}">Reject</button>
+        <button class="secondary-btn tiny" type="button" data-review-action="approve" data-review-id="${escapeHtmlFn(item.id || '')}">Remember</button>
+        <button class="secondary-btn tiny danger" type="button" data-review-action="reject" data-review-id="${escapeHtmlFn(item.id || '')}">Dismiss</button>
       </div>
     </div>
   `).join('');
