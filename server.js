@@ -116,7 +116,7 @@ const {
   createToolRegistry,
 } = require('./lib/penny-tool-registry');
 const {
-  createShellToolsApi,
+  createShellToolsApi, killRunningCommands,
 } = require('./lib/penny-shell-tools');
 const {
   createShellApprovalBridge,
@@ -3695,6 +3695,11 @@ const memoryTools = createMemoryTools({
 // Only with the model Penny runs herself, and only while it is up: a quiet moment is no
 // reason to load a model or to send anything to a paid service.
 const ownModelIsUp = () => endpointSwitch.active()?.source === 'engine' && engineController.engine.getRunning()?.state === 'ready';
+// Her own quiet questions count as work, so the model is not reloaded under them.
+async function askQuietly(request) {
+  const over = engineController.beginQuietWork();
+  try { return await agentLoopApi.askOnce(request); } finally { over(); }
+}
 const PENNY_IN_SHORT = 'Penny is vivid, sharp, warm and playful: bratty-sweet, claws out, warmth underneath, a little wicked. Never generic, never corporate, never gushing.';
 let userTurns = 0;
 const plans = createPlans({
@@ -3705,13 +3710,13 @@ const plans = createPlans({
 });
 const skills = createSkills({
   folder: path.join(DATA_DIR, 'penny-skills'),
-  ask: (request) => agentLoopApi.askOnce(request),
+  ask: (request) => askQuietly(request),
   enabled: () => plans.preferences().learnSkills,
   log: (line) => console.log(line),
 });
 const gifts = createGifts({
   folder: path.join(DATA_DIR, 'penny-gifts'),
-  ask: (request) => agentLoopApi.askOnce(request),
+  ask: (request) => askQuietly(request),
   knownAbout() {
     const { memory } = getStoredMemory('default');
     return { name: memory.userName, facts: (memory.memories || []).map((item) => item.text), said: latestStatementsApi(12) };
@@ -3722,7 +3727,7 @@ const gifts = createGifts({
   voice: PENNY_IN_SHORT,
   log: (line) => console.log(line),
 });
-const lookAhead = createLookingAhead({ ask: (request) => agentLoopApi.askOnce(request), plans, voice: PENNY_IN_SHORT });
+const lookAhead = createLookingAhead({ ask: (request) => askQuietly(request), plans, voice: PENNY_IN_SHORT });
 let saidAhead = '';
 
 // What a job may use while nobody is there to be asked: look things up, read, and write in
@@ -3755,7 +3760,7 @@ const memoryReview = createMemoryReview({
     saidAhead = '';
     await skills.learn(signal);
   },
-  ask: (request) => agentLoopApi.askOnce(request),
+  ask: (request) => askQuietly(request),
   remember: (args, context) => memoryTools.run('remember', args, context),
   readFacts: (sessionId) => getStoredMemory(sessionId).memory,
   canRun: ownModelIsUp,
@@ -4659,6 +4664,7 @@ if (require.main === module) {
   });
   // The model server is a child of this process and must never outlive it.
   process.once('exit', () => engineController.engine.killNow());
+  process.once('exit', killRunningCommands);
   const shutdown = () => {
     engineController.engine.killNow();
     server.close(() => {
@@ -4672,7 +4678,7 @@ if (require.main === module) {
   plans.start();
   gifts.start();
   if (process.env.PENNY_LOCAL_ENGINE_AUTOSTART !== '0') {
-    setInterval(() => engineController.restIfQuiet().catch(() => {}), 30_000).unref();
+    setInterval(() => engineController.restIfQuiet().then((rested) => rested || engineController.refitIfQuiet()).catch(() => {}), 30_000).unref();
     engineController.boot().catch((error) => console.log(`[penny:engine] start-up skipped: ${error.message}`));
   }
 }

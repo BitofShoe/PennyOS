@@ -129,6 +129,7 @@ test('settings turn into engine arguments', () => {
   assert.doesNotMatch(sized(15.7, 0), /--no-mmproj-offload/, 'unknown card: leave the engine to it');
   assert.match(args({ gpuLayers: 20, cpuMoeLayers: 12, contextSize: 65536 }), /--ctx-size 65536 .*--n-gpu-layers 20 --n-cpu-moe 12/);
   assert.doesNotMatch(args({ gpuLayers: 20 }), /--fit-target/);
+  assert.match(buildEngineArguments({ model, settings: normalizeSettings(), port: 9, hiddenMiB: 700 }).join(' '), /--fit-target 2500/, 'room other programs use is left alone');
   assert.match(args({ speculation: 'built-in', draftTokens: 2 }), /--spec-type draft-mtp --spec-draft-n-max 2/);
   assert.match(args({ speculation: 'companion' }), /--spec-type draft-dflash --spec-draft-model d\.gguf/);
   assert.match(args({ speculation: 'repeat' }), /--spec-type ngram-mod/);
@@ -189,6 +190,46 @@ test('a turn with no model explains itself, and wakes the last one when there is
   assert.equal(controller.describe().source, 'engine');
   hooks.onStopped('chat', { error: 'x' });
   assert.equal(controller.describe().source, 'configured');
+});
+
+test('the model is loaded again when a game takes its graphics memory, and when that is over', async () => {
+  let clock = 1_000_000;
+  let used = 14_500;
+  let hooks;
+  let running = { state: 'stopped' };
+  const starts = [];
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const ready = async (partlyOnCard, usedNow) => {
+    used = usedNow;
+    running = { state: 'ready', modelId: 'gemma', modelLabel: 'gemma', readyAt: clock, settings: { gpuLayers: 'auto' }, partlyOnCard };
+    hooks.onReady('chat', { ...running, baseUrl: 'http://127.0.0.1:1/v1' });
+    await settle();
+  };
+  const controller = createEngineController({
+    now: () => clock, log: () => {}, endpointSwitch: createEndpointSwitch(),
+    createEngine: (given) => { hooks = given; return {
+      getRunning: () => running, getGpu: async () => ({ totalMiB: 16_303, usedMiB: used }), readConfig: () => ({}),
+      start: async (id) => { starts.push(id); await ready(starts.length === 1, 14_500); return running; },
+    }; },
+  });
+  const look = () => { clock += 30_000; return controller.refitIfQuiet(); };
+  await ready(false, 14_500);
+  assert.deepEqual([await look(), await look()], [false, false], 'nothing changed');
+  used = 15_800;
+  const over = controller.beginTurn();
+  assert.deepEqual([await look(), await look()], [false, false], 'never under an answer');
+  over();
+  await controller.ensureReady();
+  assert.equal(starts.length, 1, 'before the next message, so it does not take minutes');
+  used = 15_800;
+  await controller.ensureReady();
+  assert.equal(starts.length, 1, 'not over and over');
+  clock += 4 * 60_000;
+  used = 9_000;
+  assert.deepEqual([await look(), await look(), starts.length], [false, true, 2], 'the game is closed');
+  clock += 4 * 60_000;
+  used = 9_000;
+  assert.deepEqual([await look(), await look()], [false, false], 'everything is on the card already');
 });
 
 test('the model rests only when asked to, only when quiet, and never mid-answer', async () => {

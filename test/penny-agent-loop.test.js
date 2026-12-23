@@ -20,11 +20,19 @@ function harness(script, { execute, definitions, getThinkingFields, getThinkingC
   const queue = [...script];
   const api = createAgentLoopApi({
     withLmStudioLaneModel: (_lane, run) => run('test-model'),
-    async postJsonSse(_url, { body, onEvent }) {
+    async postJsonSse(_url, { body, onEvent, signal }) {
       requests.push(JSON.parse(body));
       const step = queue.shift();
       assert.ok(step, 'the loop asked for more steps than the script has');
       if (step.error) throw step.error;
+      // A model that never stops: the app has to end it, as a dropped connection.
+      if (step.endless) {
+        for (let i = 0; i < 4000; i += 1) {
+          if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+          onEvent({ data: { choices: [{ delta: step.endless(i) }] } });
+        }
+        throw new Error('nobody ended it');
+      }
       if (step.reasoning) onEvent({ data: { choices: [{ delta: { reasoning_content: step.reasoning } }] } });
       for (const piece of String(step.content || '').match(/[\s\S]{1,7}/g) || []) onEvent({ data: { choices: [{ delta: { content: piece } }] } });
       (step.calls || []).forEach((item, index) => {
@@ -68,6 +76,31 @@ test('every request offers the same tools, whatever the user typed', async () =>
   }
   assert.equal(new Set(names).size, 1);
   assert.match(names[0], /search_web/);
+});
+
+test('a step that does not end itself is ended, and what was said counts', async () => {
+  const onAndOn = harness([{ endless: (i) => (i ? { reasoning_content: 'and another thing to weigh up. ' } : { content: 'Hello you.' }) }]);
+  assert.equal((await onAndOn.turn('hi')).text, 'Hello you.');
+  const parrot = harness([{ endless: (i) => ({ content: i ? 'I really mean it, honestly. ' : 'Sure. ' }) }]);
+  const { text } = await parrot.turn('sure?');
+  assert.ok(text.startsWith('Sure. I really mean it') && text.length < 100, text);
+  const stuck = harness([{ endless: (i) => (i ? { tool_calls: [{ index: 0, function: { arguments: 'news and more news, ' } }] } : { tool_calls: [{ index: 0, id: 'c', function: { name: 'search_web', arguments: '{"query":"' } }] }) }, say('Let me try that differently.')]);
+  assert.equal((await stuck.turn('any news?')).text, 'Let me try that differently.');
+  assert.equal(stuck.ran.length, 0, 'half a call is not run');
+  const ponder = { endless: (i) => ({ reasoning_content: `hmm ${i}, maybe not. ` }) };
+  const brooding = harness([ponder, ponder, ponder, ponder, say('Right, here it is.')], { getThinkingCutoff: () => 100 });
+  assert.equal((await brooding.turn('well?')).text, 'Right, here it is.');
+});
+
+test('being asked to keep a how-to without saving it gets a second look', async () => {
+  const saved = [];
+  const ownTools = [{ names: new Set(['save_skill']), run: async (_name, args) => { saved.push(args.name); return { ok: true, label: 'saved', data: { modelText: 'Saved.' } }; } }];
+  const h = harness([say('Locked in.'), call('save_skill', { name: 'Changelog', when: 'Asked for one.', steps: 'Date first, then one sentence.' }), say('Now it is saved.')], { ownTools });
+  assert.equal((await h.turn('Remember how to do this: changelog entries start with the date')).text, 'Now it is saved.');
+  assert.deepEqual(saved, ['Changelog']);
+  const other = harness([say('Of course.')], { ownTools });
+  await other.turn('Do you remember how to ride a bike?');
+  assert.equal(other.left.length, 0);
 });
 
 test('a promise for later without a reminder gets a second look, small talk about later does not', async () => {

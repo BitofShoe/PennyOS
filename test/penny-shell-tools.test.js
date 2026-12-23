@@ -59,7 +59,7 @@ test('classifier hard-blocks destructive families', () => {
 
 test('classifier hard-blocks protected-location access', () => {
   for (const command of [
-    'type C:\\Users\\malac\\AppData\\Local\\.hermes\\config.yaml',
+    'type C:\\Users\\someone\\AppData\\Local\\.hermes\\config.yaml',
     'cat ~/.ssh/id_ed25519',
     'ls ~/.aws',
     'cat ~/.hermes/config.yaml',
@@ -278,6 +278,18 @@ test('timeout kills the process tree', async () => {
   assert.equal(result.ok, false);
   assert.match(result.stderr, /timed out|process tree killed/i);
   assert.ok(elapsed < 30_000, `kill took ${elapsed}ms`);
+});
+
+test('Stop ends the command that is running, not only the answer', async () => {
+  const { turnSignal } = require('../lib/penny-shell-tools');
+  const api = createShellToolsApi({ workspaceRoot: workspace(), requestApproval: async () => ({ outcome: 'once' }) });
+  const stop = new AbortController();
+  const started = Date.now();
+  setTimeout(() => stop.abort(), 500);
+  const result = await turnSignal.run(stop.signal, () => api.runShellTool({ command: process.platform === 'win32' ? 'ping -n 40 127.0.0.1 >nul' : 'sleep 40' }));
+  assert.equal(result.ok, false);
+  assert.match(result.stderr, /stopped by the user/);
+  assert.ok(Date.now() - started < 15_000);
 });
 
 // ── bridge: park → resolve once/session/deny, no-context deny, cancel ──────

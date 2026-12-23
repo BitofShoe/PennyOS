@@ -60,8 +60,8 @@ Date: 2026-08-28. Branch: `codex/pennyos-shell-tool-v1` (worktree `pennyos-shell
 
 ## Live deployment + proof (2026-08-28/29 mission close-out)
 
-- Rollback bundle (pre-mission installed tree, SHA1 manifest): `C:/Users/malac/.pennyos/rollback/2026-08-28-adaptive-compaction/`.
-- Surgical deploy to `C:/Users/malac/.pennyos/PennyOS/penny-runtime/` (8 files) + `penny.exe` release swap
+- Rollback bundle (pre-mission installed tree, SHA1 manifest): `%USERPROFILE%/.pennyos/rollback/2026-08-28-adaptive-compaction/`.
+- Surgical deploy to `%USERPROFILE%/.pennyos/PennyOS/penny-runtime/` (8 files) + `penny.exe` release swap
   (after killing the stale 2026-08-27 ACP session `penny.exe acp` PID 33748 + `penny-node.exe` PID 49440).
 - Runtime cycled via `penny-runtime-host.js stop` → `ensure` (new bootId `boot_5e02a9de…`, PID 11868, port 4317).
 - Live proof against the RUNNING runtime, model backend intentionally down (no Llama Control GUI load):

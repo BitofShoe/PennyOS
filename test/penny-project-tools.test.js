@@ -81,7 +81,23 @@ test('listProjectFilesTool ignores generated folders and respects maxDepth', asy
   }
 });
 
-test('searchProjectTextTool skips ignored folders and oversized files', () => {
+test('a wrong path is answered with what is really there', async () => {
+  const { api, projectRoot, cleanup } = buildApi();
+  try {
+    fs.mkdirSync(path.join(projectRoot, 'notes'), { recursive: true });
+    fs.writeFileSync(path.join(projectRoot, 'todo.md'), 'milk\n');
+    await assert.rejects(api.listProjectFilesTool({ path: 'docs/notes' }), /working in has "notes\/": use that/);
+    fs.mkdirSync(path.join(projectRoot, 'src'));
+    const elsewhere = await api.searchProjectTextTool({ query: 'milk', path: 'src' });
+    assert.deepEqual(elsewhere.hits.map((hit) => hit.path), ['todo.md'], 'the working folder is looked through as well');
+    assert.ok(elsewhere.alsoSearched);
+    await assert.rejects(api.searchProjectTextTool({ query: 'x', path: 'letters' }), /has: .*notes\/.*todo\.md/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('searchProjectTextTool skips ignored folders and oversized files', async () => {
   const { api, projectRoot, cleanup } = buildApi();
   try {
     fs.mkdirSync(path.join(projectRoot, 'src'), { recursive: true });
@@ -90,7 +106,7 @@ test('searchProjectTextTool skips ignored folders and oversized files', () => {
     fs.writeFileSync(path.join(projectRoot, 'output', 'generated.js'), 'const sentinel = "research-ledger";\n');
     fs.writeFileSync(path.join(projectRoot, 'src', 'huge.txt'), 'research-ledger\n'.repeat(25000));
 
-    const searched = api.searchProjectTextTool({ query: 'research-ledger', path: '.', limit: 16 });
+    const searched = await api.searchProjectTextTool({ query: 'research-ledger', path: '.', limit: 16 });
     assert.deepEqual(searched.hits.map((item) => item.path), ['src/app.js']);
   } finally {
     cleanup();
@@ -356,7 +372,7 @@ test('project read tools refuse secret-bearing files but allow env example', asy
     await assert.rejects(() => api.readProjectFileAroundMatchTool({ path: '.env', query: 'PENNY_API_TOKEN' }), /secret-bearing|not readable/i);
     const example = await api.readProjectFileTool({ path: '.env.example' });
     assert.match(example.excerpt, /PENNY_API_TOKEN=/);
-    const searched = api.searchProjectTextTool({ query: 'PENNY_API_TOKEN', path: '.', limit: 10 });
+    const searched = await api.searchProjectTextTool({ query: 'PENNY_API_TOKEN', path: '.', limit: 10 });
     assert.equal(searched.hits.some((hit) => hit.path === '.env'), false);
     assert.equal(searched.hits.some((hit) => hit.path === '.env.example'), true);
   } finally {
