@@ -4,10 +4,12 @@ const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], Arrow
 function storedPreferences() {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return { active: value?.active ?? true, glass: value?.glass === true,
+    // 3D unless the flat portrait was picked in settings. Older copies also saved a
+    // plain Esc press as that choice, so what they stored under another name is ignored.
+    return { flat: value?.flat === true, glass: value?.glass === true,
       x: Number.isFinite(value?.x) ? value.x : 1, y: Number.isFinite(value?.y) ? value.y : 0 };
   } catch {
-    return { active: true, glass: false, x: 1, y: 0 };
+    return { flat: false, glass: false, x: 1, y: 0 };
   }
 }
 
@@ -18,7 +20,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
   const host = el('pennyStageCanvas');
   const chat = el('pennyConversation');
   const open = el('openPennyStage');
-  const close = el('pennyStageClose');
+  const look = el('pennyLook');
   const chatToggle = el('pennyStageChat');
   const coffee = el('pennyStageCoffee');
   const replay = el('pennyStageReplay');
@@ -84,24 +86,19 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     status.textContent = message;
   }
 
-  function closeStage() {
+  function showPortrait() {
     active = false;
-    preferences.active = false;
-    save();
     renderer?.pause();
     stage.hidden = true;
     delete shell.dataset.pennyStage;
-    open.focus({ preventScroll: true });
   }
 
   async function openStage(focus = true) {
     active = true;
-    preferences.active = true;
-    save();
     stage.hidden = false;
     shell.dataset.pennyStage = 'open';
     updateLayout();
-    if (focus) close.focus({ preventScroll: true });
+    if (focus) chatToggle.focus({ preventScroll: true });
     try {
       if (!renderer) {
         say('Opening Penny’s room…');
@@ -124,7 +121,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
       if (!active) return;
       console.warn('Penny’s 3D stage could not open.', error);
       stage.dataset.ready = 'failed';
-      say('The 3D room couldn’t open. Portrait view still works.');
+      showPortrait(); // for now only: the choice stays 3D
     }
   }
 
@@ -135,8 +132,15 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     updateLayout();
   }
 
-  open.addEventListener('click', () => { void openStage(); });
-  close.addEventListener('click', closeStage);
+  function choose(flat, focus = false) {
+    preferences.flat = flat;
+    save();
+    if (look) look.value = flat ? 'portrait' : 'room';
+    if (flat) showPortrait(); else void openStage(focus);
+  }
+
+  open.addEventListener('click', () => choose(false, true));
+  look?.addEventListener('change', () => choose(look.value === 'portrait'));
   coffee.addEventListener('click', () => renderer?.coffee());
   replay?.addEventListener('click', () => renderer?.replayMood(shell.dataset.mood || 'calm'));
   chatToggle.addEventListener('click', () => { showChat = !showChat; updateLayout(); });
@@ -160,9 +164,6 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     drag.y = event.clientY;
   });
   move.addEventListener('lostpointercapture', () => { drag = null; save(); });
-  documentRef.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && active && !chat.contains(documentRef.activeElement)) closeStage();
-  });
   chat.addEventListener('input', event => { if (active && event.target.matches('textarea')) renderer?.listen(); });
   window.addEventListener('resize', updateLayout);
   chat.addEventListener('transitionend', event => { if (event.target === chat) updateLayout(); });
@@ -174,7 +175,8 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     if (event.detail?.visible) { updateLayout(); renderer.resume(); } else renderer.pause();
   });
 
-  if (preferences.active) void openStage(false);
+  if (look) look.value = preferences.flat ? 'portrait' : 'room';
+  if (!preferences.flat) void openStage(false);
   return {
     showView(next) {
       view = next;

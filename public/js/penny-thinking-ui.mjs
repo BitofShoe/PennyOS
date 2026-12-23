@@ -4,24 +4,40 @@ const LEVEL_KEY = 'penny:thinking-level';
 const SHOW_KEY = 'penny:show-thinking';
 
 export const THINKING_CHOICES = Object.freeze([
-  ['auto', 'Auto', 'Answers small talk right away. Thinks when she works with files or the web.'],
-  ['quick', 'Quick', 'Never stops to think. Fastest, best for chatting.'],
-  ['medium', 'Medium', 'Thinks before every answer.'],
-  ['deep', 'Deep', 'Thinks as long as she wants. Slowest, best for hard problems.'],
+  ['auto', 'Auto', 'Chats right away, thinks when she works.'],
+  ['off', 'Off', 'Never stops to think. Fastest.'],
+  ['low', 'Low', 'A short think before each answer.'],
+  ['medium', 'Medium', 'Takes a moment first.'],
+  ['high', 'High', 'Thinks hard. Noticeably slower.'],
+  ['xhigh', 'Extra high', 'For hard problems. Can take minutes.'],
+  ['max', 'Max', 'As long as the model wants.'],
 ]);
+const OLD_CHOICES = { quick: 'off', deep: 'high' };
+const nameOf = (level) => ({ none: 'Off', minimal: 'Minimal' }[level] || THINKING_CHOICES.find(([id]) => id === level)?.[1] || '');
 
 export function createThinkingPreference(storage = globalThis.localStorage) {
   const read = (key) => { try { return storage?.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { storage?.setItem(key, value); } catch { /* private window */ } };
   return {
-    level: () => (THINKING_CHOICES.some(([id]) => id === read(LEVEL_KEY)) ? read(LEVEL_KEY) : 'auto'),
+    level: () => {
+      const saved = OLD_CHOICES[read(LEVEL_KEY)] || read(LEVEL_KEY);
+      return THINKING_CHOICES.some(([id]) => id === saved) ? saved : 'auto';
+    },
     setLevel: (level) => { if (THINKING_CHOICES.some(([id]) => id === level)) write(LEVEL_KEY, level); },
     shown: () => read(SHOW_KEY) === '1',
     setShown: (on) => write(SHOW_KEY, on ? '1' : '0'),
   };
 }
 
-export function createThinkingControl({ preference, modelThinks = () => null, onChange = () => {} }) {
+// What a choice becomes when the model does not have it: '' when it does, or when nobody
+// knows. Off on a model that always thinks a little is said as it is.
+export function levelInstead(level, uses = {}) {
+  const used = uses?.[level] || '';
+  if (!used || level === 'auto' || used === level || (level === 'off' && used === 'none')) return '';
+  return level === 'off' ? 'This model always thinks a little.' : `Not on this model. Uses ${nameOf(used)}.`;
+}
+
+export function createThinkingControl({ preference, modelThinks = () => null, levelUses = () => null, onChange = () => {} }) {
   const button = document.getElementById('thinkingBtn');
   const menu = document.getElementById('thinkingMenu');
   const label = document.getElementById('thinkingLabel');
@@ -40,6 +56,7 @@ export function createThinkingControl({ preference, modelThinks = () => null, on
     const copy = document.createElement('small');
     copy.textContent = hint;
     option.append(title, copy);
+    option.hint = hint;
     option.addEventListener('click', () => { preference.setLevel(id); toggle(false); button.focus(); render(); onChange(); });
     return option;
   });
@@ -48,7 +65,12 @@ export function createThinkingControl({ preference, modelThinks = () => null, on
   function render() {
     const level = preference.level();
     label.textContent = THINKING_CHOICES.find(([id]) => id === level)[1];
-    for (const option of options) option.setAttribute('aria-checked', String(option.dataset.level === level));
+    for (const option of options) {
+      const instead = levelInstead(option.dataset.level, levelUses());
+      option.setAttribute('aria-checked', String(option.dataset.level === level));
+      option.lastElementChild.textContent = instead || option.hint;
+      option.classList.toggle('instead', Boolean(instead));
+    }
     for (const box of boxes) box.checked = preference.shown();
     note.hidden = modelThinks() !== false;
   }

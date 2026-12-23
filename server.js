@@ -3625,14 +3625,14 @@ const agentLoopApi = createAgentLoopApi({
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
   getToolDefinitions: () => buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }),
-  getThinkingFields: ({ level, working }) => {
+  getThinkingFields: ({ level, working, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
-    return thinkingRequestFields({ level: level || running.settings?.thinking || 'auto', working, ownEngine, supportedLevels: running.thinkingLevels || [] });
+    return thinkingRequestFields({ level: level || running.settings?.thinking || 'auto', working, brief, ownEngine, supportedLevels: supportedLevels || running.thinkingLevels || [] });
   },
-  getThinkingCutoff: ({ level, working }) => {
+  getThinkingCutoff: ({ level, working, brief }) => {
     const running = endpointSwitch.active()?.source === 'engine' ? engineController.engine.getRunning() : null;
-    return thinkingCutoff({ level: level || running?.settings?.thinking || 'auto', working, ownEngine: Boolean(running) });
+    return thinkingCutoff({ level: level || running?.settings?.thinking || 'auto', working, brief, ownEngine: Boolean(running) });
   },
   getContextWindow: async (model) => (await pennyContextWindow.resolve({ modelId: model })).windowTokens,
   clearLmStudioThread,

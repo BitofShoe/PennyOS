@@ -144,7 +144,7 @@ test('companion files match their own model only', () => {
 });
 
 test('thinking modes and failure messages are plain', () => {
-  assert.deepEqual(['off', 'short', 'full', 'deep', 'nonsense'].map((thinking) => normalizeSettings({ thinking }).thinking), ['quick', 'medium', 'deep', 'deep', 'auto']);
+  assert.deepEqual(['off', 'short', 'full', 'deep', 'nonsense'].map((thinking) => normalizeSettings({ thinking }).thinking), ['off', 'medium', 'high', 'high', 'auto']);
   const start = (thinkingLevels, thinking) => buildEngineArguments({ model: { path: 'm.gguf', id: 'm', thinkingLevels }, settings: normalizeSettings({ thinking }), port: 9 }).join(' ');
   assert.match(start(['low', 'medium', 'high'], 'auto'), /--reasoning-effort low/, 'never left at the model\'s own highest level');
   assert.match(start(['low', 'medium', 'high'], 'full'), /--reasoning-effort high/);

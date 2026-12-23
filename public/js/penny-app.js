@@ -2584,6 +2584,7 @@ const enginePanel = createEnginePanel({ apiFetch, onModelChanged: () => { void l
 const thinkingControl = createThinkingControl({
   preference: thinkingPreference,
   modelThinks: () => enginePanel?.summary()?.thinks ?? null,
+  levelUses: () => enginePanel?.summary()?.thinkingUses ?? null,
   onChange: () => renderMessages(),
 });
 const settingsNav = createSettingsNav({

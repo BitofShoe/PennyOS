@@ -285,6 +285,7 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
     // Penny can wake the last model by herself, so sending is fine even when nothing is loaded.
     canServe: () => Boolean(status && (status.connection.source !== 'configured' || ['ready', 'loading'].includes(status.running.state)
       || (status.lastModelId && status.models.some((model) => model.id === status.lastModelId && model.openable)))),
-    summary: () => status && { state: status.running.state, label: status.running.modelLabel, connection: status.connection, thinks: status.running.state === 'ready' ? status.running.thinks : null },
+    summary: () => status && { state: status.running.state, label: status.running.modelLabel, connection: status.connection, thinks: status.running.state === 'ready' ? status.running.thinks : null,
+      thinkingUses: status.running.state === 'ready' && status.connection.source === 'engine' ? status.running.thinkingUses : null },
   };
 }

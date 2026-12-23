@@ -35,7 +35,6 @@
                 <button id="pennyStageReplay" type="button" disabled>Replay expression</button>
               <button id="pennyStageCoffee" type="button" disabled>Coffee break</button>
               <button id="pennyStageChat" type="button" aria-controls="pennyConversation" aria-expanded="true">Hide chat</button>
-              <button id="pennyStageClose" type="button">Portrait view</button>
             </div>
           </div>
           <p id="pennyStageStatus" class="penny-stage-status" role="status" hidden></p>
@@ -403,6 +402,14 @@
                 <label class="field">
                   <span>Your name</span>
                   <input id="nameInput" class="input-lite" placeholder="optional" />
+                </label>
+
+                <label class="field">
+                  <span>How she looks</span>
+                  <select id="pennyLook" class="input-lite">
+                    <option value="room" selected>In her 3D room</option>
+                    <option value="portrait">Flat portrait</option>
+                  </select>
                 </label>
 
                 <label class="field">

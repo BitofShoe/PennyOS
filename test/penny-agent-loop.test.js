@@ -251,6 +251,15 @@ test('a server that refuses thinking levels still gets to answer', async () => {
   assert.deepEqual(h.requests.map((request) => 'reasoning_effort' in request), [true, false]);
 });
 
+test('a refused level is swapped for the nearest one, and only asked once', async () => {
+  const { thinkingRequestFields } = require('../lib/penny-thinking');
+  const refused = Object.assign(new Error('no'), { upstreamStatus: 400, thinkingLevels: ['low', 'high'] });
+  const h = harness([{ error: refused }, say('ok'), say('ok again')], { getThinkingFields: thinkingRequestFields });
+  assert.equal((await h.turn('hi', { thinkingLevel: 'medium' })).text, 'ok');
+  await h.turn('hi', { thinkingLevel: 'max' });
+  assert.deepEqual(h.requests.map((request) => request.reasoning_effort), ['medium', 'low', 'high']);
+});
+
 test('stopping a turn ends it as an abort', async () => {
   const controller = new AbortController();
   const h = harness([call('search_web', { query: 'x' })], { execute: () => { controller.abort(); return { ok: true, data: {} }; } });
