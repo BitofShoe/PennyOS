@@ -152,6 +152,12 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
           draft.speculation === 'companion' && choice({ label: 'Helper model', value: draft.draftModel, onChange: (value) => set('draftModel', value),
             options: [['', 'Best match'], ...model.companions.map((item) => [item.id, `${item.label} (${gb(item.bytes / 1048576)})`])] }),
           ['built-in', 'companion'].includes(draft.speculation) && range({ label: 'Words to draft', min: 1, max: 8, value: draft.draftTokens, format: String, onInput: (value) => set('draftTokens', value) }),
+          choice({ label: 'How freely she picks her words', value: draft.sampling, onChange: (value) => set('sampling', value, { again: true }),
+            options: [['auto', `What its maker recommends (temperature ${model.recommended.temperature}, top K ${model.recommended.top_k}, top P ${model.recommended.top_p})`], ['own', 'Choose it myself']],
+            hint: 'Some makers recommend other numbers while a model is thinking; those are used by themselves.' }),
+          draft.sampling === 'own' && range({ label: 'Temperature', hint: 'Low is steady and predictable, high is lively and surprising.', min: 0, max: 2, step: 0.05, value: draft.temperature, format: (value) => value.toFixed(2), onInput: (value) => set('temperature', value) }),
+          draft.sampling === 'own' && range({ label: 'Top K', hint: 'How many words she may choose from each time. 0 means all of them.', min: 0, max: 200, value: draft.topK, format: String, onInput: (value) => set('topK', value) }),
+          draft.sampling === 'own' && range({ label: 'Top P', hint: 'Leaves out unlikely words. Lower is stricter.', min: 0.05, max: 1, step: 0.05, value: draft.topP, format: (value) => value.toFixed(2), onInput: (value) => set('topP', value) }),
           choice({ label: 'Context memory quality', value: draft.cacheType, onChange: (value) => set('cacheType', value),
             options: [['f16', 'Full (most memory)'], ['q8_0', 'High (recommended)'], ['q4_0', 'Compact (least memory)']] }),
           model.hasVision && node('label', { class: 'check-row compact' }, (() => {

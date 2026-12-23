@@ -151,7 +151,7 @@ const {
   createLmStudioToolLoopApi,
 } = require('./lib/penny-tool-loop');
 const { createAgentLoopApi } = require('./lib/penny-agent-loop');
-const { buildAgentPrompt } = require('./lib/penny-agent-prompt');
+const { buildAgentPrompt, namesIn } = require('./lib/penny-agent-prompt');
 const { createEndpointSwitch } = require('./lib/penny-endpoint-switch');
 const { createFolderRoutes } = require('./lib/penny-folder-routes');
 const { createHearing, createHearingRoutes } = require('./lib/penny-hearing');
@@ -168,6 +168,7 @@ const { createMemoryTools } = require('./lib/penny-memory-tools');
 const { FACT_LIMIT, createSharedFacts } = require('./lib/penny-shared-facts');
 const { createLocalEngineApi } = require('./lib/penny-local-engine');
 const { thinkingCutoff, thinkingRequestFields } = require('./lib/penny-thinking');
+const { samplingForTurn } = require('./lib/penny-sampling');
 const { createEngineController, createLocalEngineRoutes } = require('./lib/penny-local-engine-routes');
 const { createModelMetadataFetch, withServedContext } = require('./lib/penny-model-metadata-fetch');
 const {
@@ -3790,6 +3791,13 @@ const agentLoopApi = createAgentLoopApi({
     const running = endpointSwitch.active()?.source === 'engine' ? engineController.engine.getRunning() : null;
     return thinkingCutoff({ level: level || running?.settings?.thinking || 'auto', working, brief, ownEngine: Boolean(running) });
   },
+  getSampling: ({ level, working }) => {
+    if (endpointSwitch.active()?.source !== 'engine') return null;
+    const running = engineController.engine.getRunning();
+    // The saved choice counts at once, without loading the model again.
+    const settings = { ...running.settings, ...engineController.engine.readConfig().models?.[running.modelId] };
+    return samplingForTurn({ name: running.modelId, inFile: running.inFile, settings, level: level || settings.thinking || 'auto', working });
+  },
   getContextWindow: async (model) => (await pennyContextWindow.resolve({ modelId: model })).windowTokens,
   clearLmStudioThread,
   bindAbortSignal,
@@ -3972,6 +3980,7 @@ function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, r
     webSearch: webSearchIsOn(),
     shell: SHELL_TOOLS_ENABLED,
     workingFolder: authority.cwd || __dirname,
+    inFolder: authority.cwd ? namesIn(authority.cwd) : '',
     workingFolderIsHome: !authority.cwd || authority.ownFolder === true,
     access,
     moodInstructions: buildMoodTagInstructions({ opening: 'End your final reply' }),

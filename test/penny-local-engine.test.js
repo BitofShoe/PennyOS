@@ -198,6 +198,7 @@ test('the model is loaded again when a game takes its graphics memory, and when 
   let hooks;
   let running = { state: 'stopped' };
   const starts = [];
+  const room = [];
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const ready = async (partlyOnCard, usedNow) => {
     used = usedNow;
@@ -209,7 +210,7 @@ test('the model is loaded again when a game takes its graphics memory, and when 
     now: () => clock, log: () => {}, endpointSwitch: createEndpointSwitch(),
     createEngine: (given) => { hooks = given; return {
       getRunning: () => running, getGpu: async () => ({ totalMiB: 16_303, usedMiB: used }), readConfig: () => ({}),
-      start: async (id) => { starts.push(id); await ready(starts.length === 1, 14_500); return running; },
+      start: async (id, _settings, options) => { starts.push(id); room.push(options.makeRoom); await ready(starts.length === 1, 14_500); return running; },
     }; },
   });
   const look = () => { clock += 30_000; return controller.refitIfQuiet(); };
@@ -227,6 +228,7 @@ test('the model is loaded again when a game takes its graphics memory, and when 
   clock += 4 * 60_000;
   used = 9_000;
   assert.deepEqual([await look(), await look(), starts.length], [false, true, 2], 'the game is closed');
+  assert.deepEqual(room, [true, false], 'smaller while squeezed, full size again afterwards');
   clock += 4 * 60_000;
   used = 9_000;
   assert.deepEqual([await look(), await look()], [false, false], 'everything is on the card already');

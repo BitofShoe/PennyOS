@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  announcesUnfinishedWork, claimsWorkWithoutTools, createAgentLoopApi, extractTextToolCalls,
+  announcesUnfinishedWork, claimsUnsavedChange, claimsWorkWithoutTools, isPlanningNotes, createAgentLoopApi, extractTextToolCalls,
   fitMessages, normalizeArguments, renderToolResult, resolveToolName,
 } = require('../lib/penny-agent-loop');
 const { buildAgentToolDefinitions } = require('../lib/penny-agent-tools');
@@ -13,7 +13,7 @@ const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
 const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
 
 // A scripted model: each entry is what it "says" on one step.
-function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, checkFileSyntax, ownTools, window = 32768 } = {}) {
+function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, window = 32768 } = {}) {
   const requests = [];
   const ran = [];
   const events = [];
@@ -58,6 +58,7 @@ function harness(script, { execute, definitions, getThinkingFields, getThinkingC
     bindAbortSignal: (controller, signal) => signal?.addEventListener('abort', () => controller.abort()),
     getThinkingFields,
     getThinkingCutoff,
+    getSampling,
     log: () => {},
   });
   const turn = (userText, options = {}) => api.runAgentTurn({ userText, onEvent: (event) => events.push(event), ...options });
@@ -201,6 +202,27 @@ test('announcing work without doing it, or claiming work that never ran, is sent
   for (const chat of ['want me to look it up?', "i'll be here.", 'let me know how it goes.', "i'm going to miss you."]) assert.equal(announcesUnfinishedWork(chat), false, chat);
   for (const claim of ["consider it gone. i'm scrubbing it right now.", 'Consider it done!']) assert.equal(claimsWorkWithoutTools(claim), true, claim);
   for (const chat of ['i just fixed my hair.', 'consider it a gift.', "i'm removing my jacket.", 'i ran into the kitchen.']) assert.equal(claimsWorkWithoutTools(chat), false, chat);
+});
+
+test('a fix that is only in the answer, and planning notes, are sent back once', async () => {
+  const result = { execute: () => ({ ok: true, data: { path: 'a.txt', text: 'x' } }) };
+  const unsaved = harness([call('read_project_file', { path: 'a.txt' }), say("I've fixed it for you. Here: `y`"), call('write_project_file', { path: 'a.txt', content: 'y' }), say('now it is in the file.')], result);
+  assert.equal((await unsaved.turn('a.txt is broken, fix it')).text, 'now it is in the file.');
+  const saved = harness([call('read_project_file', { path: 'a.txt' }), call('write_project_file', { path: 'a.txt', content: 'y' }), say('I fixed it.')], result);
+  assert.equal((await saved.turn('a.txt is broken, fix it')).text, 'I fixed it.');
+  const read = [{ name: 'read_project_file', result: { ok: true } }];
+  assert.equal(claimsUnsavedChange('did you fix a.txt?', 'I fixed it yesterday.', read), false);
+  assert.equal(claimsUnsavedChange('what does a.txt do?', 'I fixed it for you.', read), false);
+  assert.equal(claimsUnsavedChange('fix a.txt', 'I fixed it.', []), false, 'nothing was read: the other check looks at that');
+  const planned = harness([say('Drafting the response:\n- State the numbers clearly first.\nWait, let me double check the math.'), say('you spent a lot.')]);
+  assert.equal((await planned.turn('how much?')).text, 'you spent a lot.');
+  for (const fine of ['Wait, let me check. Yes, four.', 'The user is always right, they say.', 'Drafting the response to your landlord took a minute, here it is.']) assert.equal(isPlanningNotes(fine), false, fine);
+});
+
+test('a model of her own gets its own numbers, other servers the usual ones', async () => {
+  const own = harness([say('hi')], { getSampling: ({ working }) => ({ temperature: working ? 1 : 0.7, top_k: 20, min_p: 0 }) });
+  await own.turn('hey');
+  assert.deepEqual([own.requests[0].temperature, own.requests[0].top_k, own.requests[0].min_p], [0.7, 20, 0]);
 });
 
 test('a model that cannot pick up from cut thinking is asked again without a limit', async () => {
