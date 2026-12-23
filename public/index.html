@@ -549,6 +549,17 @@
                     <button id="saveWebSettings" class="secondary-btn" type="button">Save web settings</button>
                     <span id="webSettingsNote" class="card-note">Checking web access...</span>
                   </div>
+
+                  <label class="field" for="tavilyKey">
+                    <span>Better search with Tavily</span>
+                    <input id="tavilyKey" class="input-lite" type="password" autocomplete="off" spellcheck="false" placeholder="tvly-..." />
+                  </label>
+                  <p class="card-note">Without a key she searches through DuckDuckGo, which turns programs away when they ask often. Make a free account at tavily.com and paste its key here. Your searches then go to Tavily.</p>
+                  <div class="settings-action-row">
+                    <button id="saveTavilyKey" class="secondary-btn" type="button">Test and save key</button>
+                    <button id="removeTavilyKey" class="secondary-btn" type="button" hidden>Remove key</button>
+                    <span id="tavilyNote" class="card-note" role="status"></span>
+                  </div>
                 </div>
               </section>
               </div>

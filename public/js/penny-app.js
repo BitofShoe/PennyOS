@@ -1726,6 +1726,38 @@ function renderWebSettings(status = null) {
   }
 }
 
+function renderSearchService(search = {}) {
+  const input = document.getElementById('tavilyKey');
+  if (!input) return;
+  const on = search.service === 'tavily';
+  input.value = '';
+  input.placeholder = on ? 'Key saved' : 'tvly-...';
+  document.getElementById('removeTavilyKey').hidden = !on;
+  const count = Number.isFinite(search.used) ? ` ${search.used}${Number.isFinite(search.limit) ? ` of ${search.limit}` : ''} searches used this month.` : '';
+  const note = document.getElementById('tavilyNote');
+  note.textContent = !on ? '' : search.note ? `${search.note} Using DuckDuckGo meanwhile.` : `She searches with Tavily.${count}`;
+  note.dataset.tone = search.note ? 'warn' : 'muted';
+}
+
+async function saveTavilyKeyFromControls(value) {
+  const note = document.getElementById('tavilyNote');
+  const buttons = [document.getElementById('saveTavilyKey'), document.getElementById('removeTavilyKey')];
+  for (const button of buttons) button.disabled = true;
+  note.dataset.tone = 'muted';
+  note.textContent = value ? 'Asking Tavily...' : 'Removing the key...';
+  try {
+    const res = await apiFetch('/api/penny/web-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tavilyKey: value }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'The key could not be saved.');
+    renderSearchService(data.search);
+  } catch (error) {
+    note.dataset.tone = 'warn';
+    note.textContent = error?.message || 'The key could not be saved.';
+  } finally {
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
 async function refreshWebSettings({ quiet = false } = {}) {
   if (!els.webSettingsPanel) return null;
   try {
@@ -1733,6 +1765,7 @@ async function refreshWebSettings({ quiet = false } = {}) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Web settings failed: ${res.status}`);
     renderWebSettings(data);
+    if (!document.getElementById('tavilyKey')?.value) renderSearchService(data.search);
     return data;
   } catch (error) {
     if (!quiet && els.webSettingsNote) {
@@ -1919,6 +1952,13 @@ els.modelSetupFallback?.addEventListener('change', saveModelSetupFromControls);
 els.saveModelSetup?.addEventListener('click', saveModelSetupFromControls);
 els.refreshModelSetup?.addEventListener('click', () => loadBackendStatus());
 els.providerRefresh?.addEventListener('click', () => refreshProviderStatus());
+document.getElementById('saveTavilyKey')?.addEventListener('click', () => {
+  const input = document.getElementById('tavilyKey');
+  if (!input.value.trim()) { input.focus(); return; }
+  void saveTavilyKeyFromControls(input.value.trim());
+});
+document.getElementById('tavilyKey')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') document.getElementById('saveTavilyKey').click(); });
+document.getElementById('removeTavilyKey')?.addEventListener('click', () => { void saveTavilyKeyFromControls(''); });
 els.webSearchToggle?.addEventListener('change', () => {
   if (els.webAnswerMode) els.webAnswerMode.disabled = !els.webSearchToggle.checked;
 });

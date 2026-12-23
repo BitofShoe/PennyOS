@@ -23,6 +23,7 @@ const {
   chooseConfiguredDirectIntent,
   normalizeWebAnswerMode,
 } = require('./lib/penny-web-settings');
+const { TAVILY_KEY_NAME, createTavilyApi, normalizeTavilyKey } = require('./lib/penny-tavily');
 const {
   resolveLmStudioTokenLimits,
 } = require('./lib/penny-lmstudio-token-limits');
@@ -590,6 +591,41 @@ function getProviderStatusForRoute() {
   };
 }
 
+// The search key is kept here and not in the environment, where every command Penny
+// runs could read it.
+let tavilyKey = normalizeTavilyKey(process.env[TAVILY_KEY_NAME]);
+delete process.env[TAVILY_KEY_NAME];
+let tavilyNote = '';
+const tavilyApi = createTavilyApi();
+
+async function searchWithTavily(request) {
+  if (!tavilyKey) return null;
+  try {
+    const found = await tavilyApi.search(tavilyKey, request);
+    tavilyNote = '';
+    return found;
+  } catch (error) {
+    tavilyNote = error.message;
+    console.log(`[penny:web] ${error.message} Using DuckDuckGo for this search.`);
+    return null;
+  }
+}
+
+async function saveTavilyKey(value) {
+  const next = normalizeTavilyKey(value);
+  if (value && !next) throw createHttpStatusError(400, 'That does not look like a Tavily key. It starts with tvly-');
+  let used = null;
+  if (next) {
+    try { used = await tavilyApi.usage(next); } catch (error) {
+      if (error.status !== 429) throw createHttpStatusError(400, error.message);
+    }
+  }
+  upsertPennyEnvFile({ envFile: PENNY_ENV_FILE, patch: next ? { [TAVILY_KEY_NAME]: next } : {}, managedKeys: [TAVILY_KEY_NAME] });
+  tavilyKey = next;
+  tavilyNote = '';
+  return used;
+}
+
 // Saving the web setting takes effect on the next message, not the next launch.
 function webSearchIsOn() {
   return pendingWebConfig ? pendingWebConfig.enabled === true : WEB_SEARCH_ENABLED;
@@ -598,12 +634,19 @@ function webSearchIsOn() {
 function getWebSettingsForRoute() {
   return {
     ...buildWebSettingsStatus({ env: process.env, pending: pendingWebConfig }),
+    restartRequired: false,
+    search: { service: tavilyKey ? 'tavily' : 'duckduckgo', note: tavilyNote },
     envFileConfigured: Boolean(PENNY_ENV_FILE),
     envFileWritable: true,
   };
 }
 
-function saveWebSettingsForRoute(payload = {}) {
+async function saveWebSettingsForRoute(payload = {}) {
+  if (typeof payload.tavilyKey === 'string') {
+    const used = await saveTavilyKey(payload.tavilyKey.trim());
+    const status = getWebSettingsForRoute();
+    return { ...status, search: { ...status.search, ...used } };
+  }
   const patch = buildWebSettingsEnvPatch({
     enabled: payload.enabled === true,
     answerMode: payload.answerMode,
@@ -621,8 +664,6 @@ function saveWebSettingsForRoute(payload = {}) {
   return {
     ...getWebSettingsForRoute(),
     updatedKeys: write.updatedKeys,
-    restartRequired: true,
-    restartHint: 'Close and reopen PennyOS to apply web access changes.',
   };
 }
 
@@ -1683,6 +1724,7 @@ const webUrlSafetyApi = createWebUrlSafetyApi({
 const webToolsApi = createWebToolsApi({
   WEB_SEARCH_ENABLED,
   isWebSearchEnabled: webSearchIsOn,
+  searchWithKey: searchWithTavily,
   WEB_SEARCH_TIMEOUT_MS,
   WEB_SEARCH_MAX_RESULTS,
   WEB_SEARCH_URL_TEMPLATE,
