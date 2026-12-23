@@ -2394,7 +2394,7 @@ els.composer.addEventListener('blur', () => {
   els.shell?.classList.remove('is-composing');
   document.querySelector('.core')?.classList.remove('is-composing');
 });
-els.nameInput.addEventListener('change', async () => { state.memory.userName = els.nameInput.value.trim(); saveState(); renderMemory(); await syncMemoryToDisk(); });
+els.nameInput.addEventListener('change', async () => { state.memory.userName = els.nameInput.value.trim(); saveState(); renderMemory(); await patchMemory({ userName: state.memory.userName }); });
 els.voiceToggle.addEventListener('change', async () => {
   state.memory.voiceOn = runtimeVoice.setEnabled(els.voiceToggle.checked);
   if (state.memory.voiceOn === true) void runtimeVoice.primePlayback();
@@ -2443,7 +2443,7 @@ els.clearApiToken?.addEventListener('click', () => {
   loadBackendStatus();
 });
 els.refreshMemory.addEventListener('click', loadDurableMemory);
-els.clearAllMemories?.addEventListener('click', async () => { await patchMemory({ memories: [] }); });
+els.clearAllMemories?.addEventListener('click', async () => { await patchMemory({ memories: [], factsRevision: state.memory.factsRevision }); });
 els.memoryInspectorToolbar?.addEventListener('click', async (event) => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -2496,7 +2496,7 @@ els.memoryList?.addEventListener('click', async (event) => {
     return;
   }
   const button = event.target.closest('.memory-remove'); if (!button || button.dataset.kind !== 'memory') return;
-  const index = Number(button.dataset.index); const memories = [...(state.memory.memories || [])]; memories.splice(index, 1); await patchMemory({ memories });
+  const index = Number(button.dataset.index); const memories = [...(state.memory.memories || [])]; memories.splice(index, 1); await patchMemory({ memories, factsRevision: state.memory.factsRevision });
 });
 els.workspaceWritesPanel?.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-workspace-write-action]');

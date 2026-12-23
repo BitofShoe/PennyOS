@@ -156,6 +156,9 @@ const { createEndpointSwitch } = require('./lib/penny-endpoint-switch');
 const { createFolderRoutes } = require('./lib/penny-folder-routes');
 const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
 const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
+const { createMemoryReview } = require('./lib/penny-memory-review');
+const { createMemoryTools } = require('./lib/penny-memory-tools');
+const { FACT_LIMIT, createSharedFacts } = require('./lib/penny-shared-facts');
 const { createLocalEngineApi } = require('./lib/penny-local-engine');
 const { thinkingCutoff, thinkingRequestFields } = require('./lib/penny-thinking');
 const { createEngineController, createLocalEngineRoutes } = require('./lib/penny-local-engine-routes');
@@ -1030,6 +1033,7 @@ const { handleSessionRoutes } = createPennySessionRoutes({
   compactionBase: LMSTUDIO_BASE,
   providerBase: LMSTUDIO_BASE,
   providerApiKey: LMSTUDIO_API_KEY,
+  onChatDeleted: (sessionId) => purgeArchiveMemoryAfterConsolidation({ sessionId, clearSessionArchive: true }),
 });
 const { handleClientRoutes } = createPennyClientRoutes({
   credentialStore: pennyClientCredentialStore,
@@ -1117,7 +1121,7 @@ function normalizeMemoryRecord(record = {}, sessionId = 'default') {
   normalized.userName = normalizeUserName(normalized.userName);
   normalized.voiceOn = !!normalized.voiceOn;
   normalized.brainMode = normalizeBrainMode(normalized.brainMode);
-  normalized.memories = mergeMemoryItems(normalized.memories || []);
+  normalized.memories = mergeMemoryItems(normalized.memories || [], FACT_LIMIT);
   normalized.lmStudioThread = normalizeLmStudioThread(normalized.lmStudioThread);
   normalized.lastRoute = normalizeLastRouteInfo(normalized.lastRoute);
   normalized.updatedAt = normalized.updatedAt || new Date().toISOString();
@@ -1148,18 +1152,26 @@ function readMemoryStore() { return readMemoryStoreState().value; }
 function writeMemoryStore(store) {
   return durableMemoryStore.write(store);
 }
+// Facts and the name are the same in every chat; the rest of a record is the chat's own.
+const sharedFacts = createSharedFacts();
+function withSharedFacts(memory, shared) {
+  return { ...memory, userName: shared.userName, memories: shared.memories, factsRevision: shared.revision };
+}
 function getStoredMemory(sessionId = 'default') {
   const { value: store, status } = readMemoryStoreState();
   const record = store.sessions?.[sessionId];
-  return { store, memory: normalizeMemoryRecord(record || {}, sessionId), status };
+  return { store, memory: withSharedFacts(normalizeMemoryRecord(record || {}, sessionId), sharedFacts.read(store)), status };
 }
 function saveStoredMemory(sessionId = 'default', patch = {}) {
   const { store, memory } = getStoredMemory(sessionId);
-  const merged = normalizeMemoryRecord({ ...memory, ...patch, updatedAt: new Date().toISOString() }, sessionId);
+  const wanted = { ...memory, ...patch };
+  const shared = sharedFacts.write(store, wanted);
+  const merged = normalizeMemoryRecord({ ...wanted, updatedAt: new Date().toISOString() }, sessionId);
+  const { memories: _facts, userName: _name, factsRevision: _revision, pastChats: _past, ...own } = merged;
   store.sessions = store.sessions || {};
-  store.sessions[sessionId] = merged;
+  store.sessions[sessionId] = own;
   writeMemoryStore(store);
-  return merged;
+  return withSharedFacts(merged, shared);
 }
 function buildChatMemoryState(sessionId = 'default', clientMemory = {}, messages = []) {
   const diskMemory = getStoredMemory(sessionId).memory;
@@ -1340,8 +1352,13 @@ async function buildRuntimeMemoryContext({
     retrieval,
     archiveContext: archive.archiveContext,
   });
+  // A short reply like "and his weakness?" only makes sense with the message before it.
+  const earlier = messages.filter((message) => message?.role === 'user' && typeof message.content === 'string').map((message) => message.content);
+  const pastQuery = userText.length < 40 && earlier.length > 1 ? `${earlier.at(-2).slice(0, 300)}\n${userText}` : userText;
+  const pastChats = await recallPastChatsApi({ sessionId, userText: pastQuery }).catch(() => []);
   const enrichedMemories = enrichMemoriesForPromptApi({
     ...memories,
+    pastChats,
     memoryBookContext: memoryBooks,
     initiativePromptBridge,
     turnStatePromptBridge,
@@ -1404,6 +1421,7 @@ function scheduleArchiveConsolidation({
   reviewCandidates = [],
 } = {}) {
   if (!String(userText || '').trim() || !String(assistantText || '').trim()) return;
+  if (PENNY_HARNESS === 'agent') memoryReview.heard(sessionId, userText);
   const archiveTask = async () => {
     await archiveCompletedTurnApi({
       sessionId,
@@ -1605,6 +1623,9 @@ const {
   getMemoryInspector: getMemoryInspectorApi,
   reviewPromotion: reviewPromotionApi,
   purgeMemory: purgeArchiveMemoryApi,
+  recallPastChats: recallPastChatsApi,
+  searchPastChats: searchPastChatsApi,
+  forgetPastChats: forgetPastChatsApi,
   setConfiguredEmbedModel: setConfiguredEmbedModelApi,
 } = memoryArchiveApi;
 function setRuntimePreferredEmbedModelPersisted(model = '') {
@@ -3654,6 +3675,24 @@ const {
 // documents, never among her own program files.
 const PENNY_FILES_FOLDER = process.env.PENNY_FILES_FOLDER || path.join(os.homedir(), 'Documents', 'Penny');
 const AGENT_FOLDER_TOOLS = new Set(['list_project_files', 'search_project_text', 'write_project_file', 'run_shell']);
+const memoryTools = createMemoryTools({
+  searchPastChats: (request) => searchPastChatsApi(request),
+  readFacts: (sessionId) => getStoredMemory(sessionId).memory,
+  saveFacts: (sessionId, memory) => saveStoredMemory(sessionId, memory),
+  forgetPastChats: (topic) => {
+    memoryReview.forget(topic);
+    return forgetPastChatsApi(topic);
+  },
+});
+const memoryReview = createMemoryReview({
+  ask: (request) => agentLoopApi.askOnce(request),
+  remember: (args, context) => memoryTools.run('remember', args, context),
+  readFacts: (sessionId) => getStoredMemory(sessionId).memory,
+  // Only with the model Penny runs herself, and only while it is up: a pause is no reason
+  // to load a model or to send anything to a paid service.
+  canRun: () => endpointSwitch.active()?.source === 'engine' && engineController.engine.getRunning()?.state === 'ready',
+  log: (line) => console.log(line),
+});
 const agentLoopApi = createAgentLoopApi({
   withLmStudioLaneModel: withAgentModel,
   postJsonSse,
@@ -3662,6 +3701,7 @@ const agentLoopApi = createAgentLoopApi({
     return executePennyTool(name, ...rest);
   },
   checkFileSyntax: checkFileSyntaxTool,
+  runMemoryTool: memoryTools.run,
   getToolCapabilityDescriptor,
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
@@ -3844,6 +3884,7 @@ function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, r
     checkpoint: buildConversationCheckpointBlock(memories),
     userName: memories?.userName || '',
     memoryBlock: context.memoryBlock,
+    pastChats: memories?.pastChats || [],
     wordingRecall: isWordingRecallQuestion(userText),
     canonicalFirst: shouldPrioritizeCanonicalMemoryOverHistory(memories, userText, budget.memoryPromptLimit || MEMORY_PROMPT_LIMIT),
     hasTools,
@@ -3872,10 +3913,14 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
     ? (run) => runWithAuthority({ ...authority, cwd: PENNY_FILES_FOLDER, ownFolder: true }, run)
     : (run) => run();
   const turnOver = engineController.beginTurn();
+  memoryReview.turnStarted();
   const result = await inOwnFolder(() => agentLoopApi.runAgentTurn({
     userText, sessionId, messages, memories, image, file, abortSignal, laneRuntime, latencyBudget, onEvent, thinkingLevel, showThinking,
     allowTools: laneSelection?.reason !== 'stateless-read-only-consult',
-  })).finally(turnOver);
+  })).finally(() => {
+    turnOver();
+    memoryReview.turnEnded();
+  });
   const usedTools = result.toolRecords.length > 0;
   return {
     ...result,

@@ -62,7 +62,7 @@ test('memory tab has a visible pending-edit badge target and plain intro copy', 
   assert.match(html, /id="workspaceWritesBadge"/);
   assert.doesNotMatch(memoryView, /memory connections/i);
   assert.doesNotMatch(memoryView, /PromptTruth/i);
-  assert.match(memoryView, /what she would like to remember/i);
+  assert.match(memoryView, /the same in every chat/i);
 });
 
 test('settings expose secret-free CLI posture, dry-run PATH repair, and data-preserving disable copy', () => {

@@ -285,8 +285,8 @@ test('what changes between messages stays out of the part the engine can reuse',
   const run = harness([{ content: 'Hi.' }]);
   await run.turn('hello there', { messages: [] });
   const sent = run.requests[0].messages;
-  assert.doesNotMatch(sent[0].content, /know about this person/);
-  assert.match(sent.at(-1).content, /know about this person[\s\S]*The user says:\]\n\nhello there$/);
+  assert.doesNotMatch(sent[0].content, /know about the person you are talking to/);
+  assert.match(sent.at(-1).content, /know about the person you are talking to[\s\S]*The user says:\]\n\nhello there$/);
 });
 
 test('a model that thinks past its limit is brought to its answer without losing the thought', async () => {
