@@ -194,6 +194,38 @@ test('nothing is fused to her jaw: it moves with her head alone and the headphon
     assert.ok(own > .98, `jaw point ${i} follows something else (${own.toFixed(2)})`);
   }
   assert.ok(jaw > 200, `only ${jaw} jaw points found`);
+  // The hair hanging behind her neck is one painted sheet: a part marked as dyed hair shows as a cracked orange patch.
+  const triangles = gltf.accessors[body.indices].count / 3;
+  let sheet = 0;
+  for (let t = 0; t < triangles; t++) {
+    const corner = [0, 1, 2].map(n => index(t * 3 + n));
+    const [x, y, z] = [0, 1, 2].map(k => corner.reduce((sum, i) => sum + at(i, k), 0) / 3);
+    if (Math.abs(x) > .09 || y < .655 || y > .685 || z < -.06 || z > -.045 + (y - .66) * .5 + 4.3 * x * x) continue;
+    sheet++;
+    assert.ok(corner.every(i => finish(i) < .02), `curtain triangle ${t} is marked as dyed hair`);
+  }
+  assert.ok(sheet > 60, `only ${sheet} curtain triangles found`);
   const { cupDistance } = await import('../public/stage/penny-stage-headphones.mjs');
   assert.ok(cupDistance(0, 0, 0) < 0 && cupDistance(.05, 0, 0) > 0 && cupDistance(0, .03, 0) > 0);
+});
+
+test('she walks around her furniture between any two marks', async () => {
+  const { SPOTS, SOLID, wayBetween } = await import('../public/stage/penny-stage-route.mjs');
+  const room = { desk: .12, seat: .09, boxes: .12, station: .10 };
+  for (const from of Object.keys(SPOTS)) for (const to of Object.keys(SPOTS)) {
+    const way = wayBetween(from, to);
+    assert.deepEqual(way.at(-1), SPOTS[to]);
+    let last = SPOTS[from];
+    for (const point of way) {
+      for (let i = 0; i <= 50; i++) {
+        const x = last.x + (point.x - last.x) * i / 50, z = last.z + (point.z - last.z) * i / 50;
+        if (Math.hypot(x, z) < .08) continue; // her own place at the desk, beside her seat
+        for (const [name, [left, right, back, front]] of Object.entries(SOLID)) {
+          const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(back - z, 0, z - front));
+          assert.ok(away >= room[name] - 1e-9 || Math.min(...Object.values(SPOTS).map(s => Math.hypot(s.x - x, s.z - z))) < .06, `${from} > ${to} passes ${away.toFixed(3)} from the ${name} at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+        }
+      }
+      last = point;
+    }
+  }
 });

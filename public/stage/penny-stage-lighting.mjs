@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=23';
+import * as T from './engine.mjs?v=24';
 
 function studioReflection(renderer) {
   const studio = new T.Scene();

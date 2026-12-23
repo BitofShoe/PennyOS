@@ -1,36 +1,24 @@
-import * as T from './engine.mjs?v=23';
+import * as T from './engine.mjs?v=24';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=23';
-import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=23';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=23';
-import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=23';
-import { furnishBay } from './penny-stage-room.mjs?v=23';
-import { createMarks } from './penny-stage-marks.mjs?v=23';
-import { createGlasses } from './penny-stage-glasses.mjs?v=23';
-import { createHeadphones } from './penny-stage-headphones.mjs?v=23';
-import { createHands } from './penny-stage-hands.mjs?v=23';
-import { createProps } from './penny-stage-props.mjs?v=23';
-import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=23';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=24';
+import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=24';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=24';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=24';
+import { furnishBay } from './penny-stage-room.mjs?v=24';
+import { createMarks } from './penny-stage-marks.mjs?v=24';
+import { createGlasses } from './penny-stage-glasses.mjs?v=24';
+import { createHeadphones } from './penny-stage-headphones.mjs?v=24';
+import { SPOTS, wayBetween } from './penny-stage-route.mjs?v=24';
+import { createHands } from './penny-stage-hands.mjs?v=24';
+import { createProps } from './penny-stage-props.mjs?v=24';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=24';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
 const HELD_CUP_START = 1.43;
 const HELD_CUP_END = 5.27;
-// Her marks in the room: where she stands and which way she faces once there.
-const SPOTS = {
-  home: { x: 0, z: 0, turn: 0 },
-  console: { x: .56, z: -.20, turn: 1.02 },
-  hatch: { x: .530, z: -.165, turn: -.15 },
-  sill: { x: .150, z: -.430, turn: 2.25 },
-  window: { x: .080, z: -.425, turn: 2.62 },
-  cooler: { x: -1.43, z: .02, turn: -1.42 },
-  card: { x: 2.24, z: -.090, turn: -1.42 },
-};
-// The way out to the far rooms, round the front of her desk and the floor hatch.
-const WAY = { cooler: [{ x: -.52, z: .42 }, { x: -1.05, z: .18 }], card: [{ x: .66, z: .30 }, { x: 1.50, z: .20 }] };
 const HOME = SPOTS.home;
-// The way round her seat.
-const ROUND = { x: .205, z: .005 };
+const FAR = new Set(['cooler', 'card']);
 const CHEAT = 1.22;
 const COMPANY = 75;
 const FAST = .24;
@@ -64,11 +52,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
   let lighting;
   try {
-    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=23');
+    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=24');
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=23', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=24', root);
 
     let head;
     let patch;
@@ -386,10 +374,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
     // ---- walking ----
     function walkTo(name) {
-      const target = SPOTS[name];
-      const path = [...(WAY[spot] ? [...WAY[spot]].reverse() : []), ...(WAY[name] || []), target];
-      const rear = !WAY[spot] && !WAY[name] && Math.min(target.z, place.z) < -.05;
-      if (rear && (spot === 'home' || name === 'home')) path.unshift(ROUND);
+      const path = wayBetween(spot, name);
       trip = { spot: name, path, target: path.shift(), speed: 0 };
       spot = name;
       play('walk', .3);
@@ -408,7 +393,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       const pace = motion.get('walk').groundSpeed || .48;
       // An actor walking upstage still cheats toward the audience: never turn the
       // whole back of her head to the person watching.
-      const upstage = trip.spot === 'sill' || trip.spot === 'window' ? 2.45 : WAY[trip.spot] || place.x < -.7 || place.x > 1.1 ? 1.45 : CHEAT;
+      const upstage = trip.spot === 'sill' || trip.spot === 'window' ? 2.45 : FAR.has(trip.spot) || place.x < -.7 || place.x > 1.1 ? 1.45 : CHEAT;
       const facing = clamp(Math.atan2(dx, dz), -upstage, upstage);
       place.turn += turnBetween(place.turn, facing) * ease(9, dt);
       const aligned = clamp(1.35 - Math.abs(turnBetween(place.turn, facing)) / 1.1, 0, 1);
@@ -773,7 +758,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       },
       resume() { lastTime = 0; dirty = true; director.settle(seconds); renderer.setAnimationLoop(draw); },
       pause() { renderer.setAnimationLoop(null); voice = null; coffeeOffered = false; onCoffeeAvailability?.(false); },
-      inspect: () => ({ hands, face, glasses, headphones, posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
+      inspect: () => ({ hands, face, glasses, headphones, posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, walkTo, step: draw }),
     };
   } catch (error) {
     lighting?.reflection.dispose();

@@ -1,5 +1,5 @@
-import * as T from './engine.mjs?v=23';
-import { buildCase } from './penny-stage-case.mjs?v=23';
+import * as T from './engine.mjs?v=24';
+import { buildCase } from './penny-stage-case.mjs?v=24';
 
 // Penny's service bay. The desk, fan, heatsink, CRT and console are modelled; this
 // file opens the back wall onto the board outside, fills the bay in around her, and

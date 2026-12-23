@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=23';
+import * as T from './engine.mjs?v=24';
 
 // The headphones round her neck, as in her sprites: black cushions, an orange ring and a
 // coral face with her chevron. They are their own object and hang from her chest, so her

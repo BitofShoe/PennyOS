@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=23';
+import * as T from './engine.mjs?v=24';
 
 // Puts her hands on things. The clips bring her arms close; from there each wrist is
 // placed on the prop itself and every finger closes until its tip touches the surface,
