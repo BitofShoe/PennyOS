@@ -1,4 +1,5 @@
-import * as T from './engine.mjs?v=21';
+import * as T from './engine.mjs?v=22';
+import { CHEEK_PUFF, hairMotion } from './penny-stage-lighting.mjs?v=22';
 
 // Penny's face is drawn live on a patch fitted to her head: lids, irises, brows
 // and mouth are shapes with a handful of controls, so every mood is a pose, every
@@ -21,6 +22,7 @@ const FACE = {
   gazeX: 0, gazeY: 0, iris: 1, pupil: 1, star: 0, blush: 0, cheer: 0, shade: 0,
   mouthX: 0, mouthY: 0, wide: 0.25, open: 0, curve: -0.09, skew: 0, round: 0, teeth: 0, fang: 0,
   grit: 0, tongue: 0, puff: 0, flush: 0,   // clenched grin, tongue out, puffed cheeks, blush over the nose
+  wave: 0, gleam: 0, love: 0,              // sulky wavy mouth with a cheek crease, sparkles or hearts in her eyes
 };
 
 const pose = (face, both, left = {}, right = {}) => ({
@@ -30,14 +32,14 @@ const pose = (face, both, left = {}, right = {}) => ({
 // Drawn from her mood sheet and sprites: heavy slanted lids at rest, brows that do the
 // arguing, and a smirk that is never quite level.
 export const MOOD_FACES = Object.freeze({
-  calm: pose({ skew: 0.09, curve: 0.01, wide: 0.27, mouthX: 0.02 }, { top: 0.40, slant: 0.05, low: 0.74, tilt: 0.24, bend: 0.10, brow: 1.14 }, { brow: 1.30, tilt: 0.16, bend: 0.14 }, { brow: 1.08, top: 0.36 }),
-  happy: pose({ wide: 0.62, open: 0.56, curve: 0.15, teeth: 1, fang: 0.7, blush: 0.40, mouthY: 0.12 }, { top: 0.60, low: 0.66, slant: 0.02, brow: 1.36, tilt: 0.04, bend: 0.20, smile: 0.30 }),
-  excited: pose({ wide: 0.72, open: 1.04, curve: 0.13, teeth: 0.5, fang: 1, star: 1, blush: 0.6, cheer: 1, iris: 1.08, mouthY: 0.26 }, { top: 0.86, low: 0.80, brow: 1.66, tilt: 0.02, bend: 0.26 }),
-  surprised: pose({ wide: 0.27, open: 0.70, round: 1, curve: 0, iris: 0.80, pupil: 0.70, blush: 0.35 }, { top: 0.98, low: 0.88, brow: 1.80, tilt: -0.10, bend: 0.30 }),
-  flirty: pose({ wide: 0.56, open: 0.32, curve: 0.17, skew: 0.15, teeth: 1, fang: 0.8, blush: 0.9, gazeX: 0.12, mouthY: 0.06, mouthX: 0.05 }, { top: 0.32, low: 0.62, slant: 0.06, brow: 1.02, tilt: 0.16, bend: 0.18, smile: 0.35 }, { brow: 1.30, tilt: 0.10, top: 0.38 }, { top: 0.26, brow: 0.92 }),
-  smug: pose({ wide: 0.66, curve: 0.17, skew: 0.30, fang: 1, gazeX: 0.10, mouthX: 0.08, mouthY: 0.04 }, { top: 0.29, low: 0.64, slant: 0.18, brow: 0.90, tilt: 0.36, bend: 0.04, smile: 0.30 }, { brow: 1.32, tilt: 0.30, bend: 0.14, top: 0.35 }, { top: 0.24 }),
-  annoyed: pose({ wide: 0.34, curve: -0.24, gazeX: -0.24, shade: 0.35, puff: 0.25 }, { top: 0.24, low: 0.66, slant: 0.24, brow: 0.78, tilt: 0.46, bend: -0.05 }, { top: 0.28 }, { top: 0.20, brow: 0.70 }),
-  thinking: pose({ wide: 0.20, curve: -0.04, skew: 0.12, mouthX: 0.16, gazeX: 0.34, gazeY: 0.26 }, { top: 0.54, low: 0.74, brow: 1.20, tilt: 0.12, bend: 0.14 }, { top: 0.68, brow: 1.50, tilt: 0.10, bend: 0.22 }, { top: 0.40, brow: 0.90, tilt: 0.32, bend: 0, slant: 0.10 }),
+  calm: pose({ skew: 0.10, curve: 0.06, wide: 0.30, mouthX: 0.02 }, { top: 0.40, slant: 0.05, low: 0.74, tilt: 0.24, bend: 0.10, brow: 1.14 }, { brow: 1.30, tilt: 0.16, bend: 0.14 }, { brow: 1.08, top: 0.36 }),
+  happy: pose({ wide: 0.62, open: 0.70, curve: 0.14, skew: 0.06, teeth: 1, fang: 1, blush: 0.60, mouthY: 0.16 }, { top: 0.72, low: 0.70, slant: 0.0, brow: 1.46, tilt: 0.04, bend: 0.22, smile: 0.22 }),
+  excited: pose({ wide: 0.72, open: 1.04, curve: 0.13, skew: 0.06, teeth: 1, fang: 1, star: 1, blush: 0.75, flush: 0.35, cheer: 1, iris: 1.08, mouthY: 0.26 }, { top: 0.86, low: 0.80, brow: 1.66, tilt: 0.02, bend: 0.26 }),
+  surprised: pose({ wide: 0.42, open: 0.74, round: 0.22, curve: -0.12, skew: 0.04, teeth: 1, fang: 1, iris: 0.84, pupil: 0.74, blush: 0.5, flush: 0.75, mouthY: 0.10 }, { top: 0.98, low: 0.88, brow: 1.72, tilt: -0.26, bend: 0.20 }),
+  flirty: pose({ wide: 0.62, curve: 0.17, skew: 0.20, fang: 1, blush: 0.75, flush: 0.85, gazeX: 0.20, mouthY: 0.03, mouthX: 0.05 }, { top: 0.30, low: 0.62, slant: 0.08, brow: 1.02, tilt: 0.22, bend: 0.16, smile: 0.30 }, { brow: 1.30, tilt: 0.16, top: 0.36 }, { top: 0.25, brow: 0.92 }),
+  smug: pose({ wide: 0.70, open: 0.38, curve: 0.20, skew: 0.24, teeth: 1, grit: 1, fang: 1, blush: 0.25, gazeX: 0.10, mouthX: 0.08, mouthY: 0.10 }, { top: 0.29, low: 0.64, slant: 0.18, brow: 0.90, tilt: 0.36, bend: 0.04, smile: 0.30 }, { brow: 1.32, tilt: 0.30, bend: 0.14, top: 0.35 }, { top: 0.24 }),
+  annoyed: pose({ wide: 0.38, curve: 0, wave: 1, puff: 1, blush: 0.45, gazeX: -0.24, shade: 0.22, mouthX: -0.08, mouthY: -0.02 }, { top: 0.24, low: 0.66, slant: 0.24, brow: 0.78, tilt: 0.46, bend: -0.05 }, { top: 0.28 }, { top: 0.20, brow: 0.70 }),
+  thinking: pose({ wide: 0.36, curve: 0.09, skew: 0.16, mouthX: 0.10, gazeX: 0.30, gazeY: 0.14 }, { top: 0.46, low: 0.70, slant: 0.06, brow: 1.10, tilt: 0.22, bend: 0.10 }, { top: 0.56, brow: 1.44, tilt: 0.14, bend: 0.20 }, { top: 0.38, brow: 0.88, tilt: 0.36, bend: 0, slant: 0.12 }),
 });
 
 // Faces for what she is doing rather than how she feels.
@@ -50,38 +52,52 @@ export const ACTIVITY_FACES = Object.freeze({
 // Short-lived looks that sit on top of a mood.
 const SHUT = -0.70;
 export const FACE_BEATS = Object.freeze({
-  laugh: { all: { wide: 0.70, open: 0.90, curve: 0.16, teeth: 1, fang: 1, blush: 0.6 }, eye: { top: SHUT, arc: 0.55, brow: 1.40, tilt: 0.05 } },
-  content: { all: { wide: 0.46, open: 0, curve: 0.13, blush: 0.4 }, eye: { top: SHUT, arc: 0.45, brow: 1.22, tilt: 0.06 } },
+  // A look that sets `wide` owns the whole mouth; the others only borrow what they name.
+  // `head` is how her head joins in: chin down, turn to her left, tilt.
+  laugh: { all: { wide: 0.70, open: 0.90, curve: 0.16, teeth: 1, fang: 1, blush: 0.6 }, eye: { top: SHUT, arc: 0.55, brow: 1.40, tilt: 0.05 }, head: [-.11, 0, .05] },
+  content: { all: { wide: 0.46, curve: 0.13, blush: 0.5 }, eye: { top: SHUT, arc: 0.45, brow: 1.22, tilt: 0.06 }, head: [.02, 0, .09] },
   sip: { all: { wide: 0.10, open: 0.05, curve: 0 }, eye: { top: SHUT, arc: -0.12, brow: 1.16, tilt: 0.12 } },
-  shut: { all: { wide: 0.26, open: 0, curve: -0.12 }, eye: { top: SHUT, arc: -0.20, brow: 0.86, tilt: 0.36 } },
-  wink: { all: { wide: 0.60, open: 0.34, curve: 0.17, skew: 0.16, teeth: 1, fang: 1, blush: 0.9 }, eye: {}, L: { top: 0.44, brow: 1.34 }, R: { top: SHUT, arc: 0.40, brow: 0.96, tilt: 0.12 } },
-  yawn: { all: { wide: 0.34, open: 1.0, round: 0.75, curve: 0, fang: 1 }, eye: { top: SHUT, arc: -0.25, brow: 1.36, tilt: -0.10 } },
+  shut: { all: { wide: 0.26, curve: -0.12 }, eye: { top: SHUT, arc: -0.20, brow: 0.86, tilt: 0.36 }, head: [.07, 0, 0] },
+  wink: { all: { wide: 0.56, open: 0.62, curve: 0.15, skew: 0.18, teeth: 1, fang: 1, blush: 0.9, flush: 0 }, eye: {}, L: { top: SHUT, arc: 0.40, brow: 1.02, tilt: 0.12 }, R: { top: 0.62, brow: 1.34 }, head: [.02, .04, .13] },
+  yawn: { all: { wide: 0.34, open: 1.0, round: 0.75, curve: 0, fang: 1 }, eye: { top: SHUT, arc: -0.25, brow: 1.36, tilt: -0.10 }, head: [-.15, 0, .05] },
   // the small things a face does between bigger ones
-  grin: { all: { wide: 0.80, open: 0.36, curve: 0.20, skew: 0.20, teeth: 1, grit: 1, fang: 1 }, eye: { smile: 0.55 } },
-  brow: { all: { skew: 0.24 }, eye: {}, L: { brow: 1.52, bend: 0.26, tilt: 0.12, top: 0.46 } },
-  glance: { all: { gazeX: -0.52, gazeY: 0.02, skew: 0.18 }, eye: { top: 0.30 } },
-  roll: { all: { gazeX: 0.18, gazeY: 0.42, curve: -0.16 }, eye: { top: 0.62, brow: 1.16, tilt: 0.10 } },
-  squint: { all: { curve: 0.02, skew: 0.12 }, eye: { top: 0.20, low: 0.44, slant: 0.18, brow: 0.80, tilt: 0.36 } },
-  soften: { all: { curve: 0.13, wide: 0.40, blush: 0.55 }, eye: { top: 0.34, slant: -0.03, brow: 1.20, tilt: 0.04, bend: 0.18, smile: 0.35 } },
-  bleh: { all: { wide: 0.46, open: 0.20, curve: 0.13, skew: 0.10, tongue: 1, blush: 0.4 }, eye: {}, L: { top: 0.40, brow: 1.34 }, R: { top: SHUT, arc: 0.34, brow: 0.98 } },
-  pout: { all: { wide: 0.20, open: 0, curve: -0.34, puff: 1, blush: 0.55, gazeX: -0.40, mouthX: 0.05 }, eye: { top: 0.30, slant: 0.18, brow: 0.86, tilt: 0.36 } },
-  chu: { all: { wide: 0.15, open: 0.15, round: 1, blush: 1, mouthY: 0.05 }, eye: {}, L: { top: 0.34 }, R: { top: SHUT, arc: 0.30, brow: 1.02 } },
-  fluster: { all: { flush: 1, blush: 1, wide: 0.30, open: 0.24, curve: -0.10, gazeX: 0.34, gazeY: -0.20 }, eye: { top: 0.62, slant: -0.12, brow: 1.36, tilt: -0.24, bend: 0.12 } },
-  hum: { all: { wide: 0.18, open: 0, curve: 0.03, mouthX: -0.16, skew: -0.14, gazeX: -0.30, gazeY: 0.30 }, eye: {} },
-  sparkle: { all: { star: 1.18, iris: 1.12, wide: 0.78 }, eye: { top: 0.92, brow: 1.74 } },
+  grin: { all: { wide: 0.76, open: 0.38, curve: 0.20, skew: 0.20, teeth: 1, grit: 1, fang: 1 }, eye: { smile: 0.55 }, head: [-.05, 0, .07] },
+  smirk: { all: { wide: 0.60, curve: 0.18, skew: 0.28, fang: 1 }, eye: { smile: 0.35 }, head: [-.05, .05, .06] },
+  brow: { all: { skew: 0.24 }, eye: {}, L: { brow: 1.52, bend: 0.26, tilt: 0.12, top: 0.46 }, head: [.02, .03, .08] },
+  glance: { all: { gazeX: -0.52, gazeY: 0.02, skew: 0.18 }, eye: { top: 0.30 }, head: [0, -.14, 0] },
+  roll: { all: { gazeX: 0.18, gazeY: 0.42 }, eye: { top: 0.62, brow: 1.16, tilt: 0.10 }, head: [-.08, .06, .05] },
+  squint: { all: { skew: 0.12 }, eye: { top: 0.20, low: 0.44, slant: 0.18, brow: 0.80, tilt: 0.36 }, head: [.09, 0, .04] },
+  soften: { all: { curve: 0.13, wide: 0.40, blush: 0.65 }, eye: { top: 0.34, slant: -0.03, brow: 1.20, tilt: 0.04, bend: 0.18, smile: 0.35 }, head: [.03, 0, -.09] },
+  bleh: { all: { wide: 0.46, open: 0.20, curve: 0.13, skew: 0.10, tongue: 1, blush: 0.5 }, eye: {}, L: { top: SHUT, arc: 0.34, brow: 0.98 }, R: { top: 0.44, brow: 1.34 }, head: [.07, 0, .10] },
+  pout: { all: { wide: 0.36, curve: 0, wave: 1, puff: 1.15, blush: 0.7, gazeX: -0.44, mouthX: -0.06 }, eye: { top: 0.30, slant: 0.20, brow: 0.84, tilt: 0.40 }, head: [.07, -.24, .02] },
+  hmph: { all: { wide: 0.36, curve: 0, wave: 1, puff: 1.15, blush: 0.7, mouthX: -0.06 }, eye: { top: SHUT, arc: -0.20, brow: 0.80, tilt: 0.42 }, head: [-.07, -.30, .04] },
+  chu: { all: { wide: 0.15, open: 0.15, round: 1, blush: 1, mouthY: 0.05 }, eye: {}, L: { top: SHUT, arc: 0.30, brow: 1.02 }, R: { top: 0.34 }, head: [.07, 0, -.08] },
+  fluster: { all: { flush: 1, blush: 1, wide: 0.30, open: 0.24, curve: -0.10, gazeX: 0.34, gazeY: -0.20 }, eye: { top: 0.62, slant: -0.12, brow: 1.36, tilt: -0.24, bend: 0.12 }, head: [.08, .16, 0] },
+  hum: { all: { wide: 0.20, curve: 0.05, mouthX: -0.16, skew: -0.14, gazeX: -0.30, gazeY: 0.30 }, eye: {}, head: [-.05, -.07, .06] },
+  sparkle: { all: { star: 1.18, iris: 1.12, wide: 0.78, open: 1.04, curve: 0.14, teeth: 1, fang: 1 }, eye: { top: 0.92, brow: 1.74 }, head: [-.06, 0, 0] },
+  beam: { all: { gleam: 1, iris: 1.08, wide: 0.70, open: 0.92, curve: 0.14, skew: 0.05, teeth: 1, fang: 1, blush: 0.85 }, eye: { top: 0.88, low: 0.78, brow: 1.62 }, head: [-.05, 0, .06] },
+  love: { all: { love: 1, iris: 1.06, wide: 0.50, curve: 0.17, skew: 0.10, fang: 1, blush: 0.9, flush: 0.9 }, eye: { top: 0.66, brow: 1.36, tilt: 0.06, bend: 0.2 }, head: [.03, 0, -.08] },
 });
 
 // What each mood fidgets with while she waits: [look, seconds].
 export const FIDGETS = Object.freeze({
-  calm: [['brow', 1.3], ['glance', 1.2], ['soften', 1.8], ['hum', 1.6], ['squint', 1.1]],
-  happy: [['content', 1.3], ['grin', 1.6], ['soften', 1.7], ['bleh', 1.1], ['laugh', 1.1]],
+  calm: [['brow', 1.3], ['glance', 1.2], ['soften', 1.8], ['hum', 1.6], ['smirk', 1.6], ['squint', 1.1]],
+  happy: [['content', 1.3], ['grin', 1.6], ['soften', 1.7], ['bleh', 1.1], ['laugh', 1.1], ['beam', 1.6]],
   excited: [['sparkle', 1.0], ['laugh', 1.2], ['grin', 1.2]],
   surprised: [['fluster', 1.8], ['glance', .8]],
-  flirty: [['wink', .8], ['soften', 1.9], ['brow', 1.4], ['chu', 1.0], ['glance', 1.1]],
-  smug: [['grin', 1.7], ['brow', 1.5], ['squint', 1.3], ['bleh', 1.0], ['glance', 1.2]],
-  annoyed: [['roll', 1.2], ['pout', 2.2], ['squint', 1.5], ['shut', 1.0]],
-  thinking: [['hum', 1.8], ['squint', 1.4], ['brow', 1.2]],
+  flirty: [['wink', 1.0], ['soften', 1.9], ['love', 1.7], ['chu', 1.0], ['glance', 1.1], ['grin', 1.4]],
+  smug: [['smirk', 2.2], ['brow', 1.5], ['squint', 1.3], ['bleh', 1.0], ['glance', 1.2]],
+  annoyed: [['hmph', 2.0], ['roll', 1.3], ['pout', 2.4], ['squint', 1.5]],
+  thinking: [['hum', 1.8], ['squint', 1.4], ['brow', 1.2], ['smirk', 1.4]],
 });
+
+// How a mood arrives: one clear look before it settles.
+const ARRIVE = { happy: ['beam', 1.8], flirty: ['wink', 1.1], annoyed: ['pout', 2.2] };
+// How she carries her head in each mood: chin down, turn to her left, tilt.
+const BEARING = { happy: [-.03, 0, .04], excited: [-.05, 0, 0], surprised: [-.06, 0, 0], flirty: [.05, .04, .08], smug: [-.08, .04, .05], annoyed: [.06, -.08, 0], thinking: [-.01, .05, .07] };
+const LEVEL = [0, 0, 0];
+const OWN_MOUTH = { open: 0, grit: 0, tongue: 0, puff: 0, wave: 0, round: 0, teeth: 0, fang: 0 };
+for (const look of Object.values(FACE_BEATS)) if ('wide' in look.all) for (const key in OWN_MOUTH) look.all[key] ??= OWN_MOUTH[key];
 
 const FACES = { ...MOOD_FACES, ...ACTIVITY_FACES };
 const EYE_KEYS = Object.keys(EYE);
@@ -90,6 +106,7 @@ const FACE_KEYS = Object.keys(FACE);
 const VERTEX = `
 #include <common>
 #include <skinning_pars_vertex>
+${CHEEK_PUFF}
 varying vec2 vFace;
 varying float vFacing;
 void main() {
@@ -97,6 +114,7 @@ void main() {
   #include <skinbase_vertex>
   #include <skinnormal_vertex>
   #include <begin_vertex>
+  transformed += pennyCheek(position);
   #include <skinning_vertex>
   vFace = vec2((uv.x - .5) * .224, .806 - uv.y * .146);
   vec4 seen = modelViewMatrix * vec4(transformed, 1.0);
@@ -112,7 +130,7 @@ uniform float eyeL[8];
 uniform float eyeR[8];
 uniform vec2 gaze;
 uniform float iris, pupil, star, blush, cheer, shade, time;
-uniform float mouthX, mouthY, wide, open, curve, skew, rounded, teeth, fang, grit, tongue, puff, flush;
+uniform float mouthX, mouthY, wide, open, curve, skew, rounded, teeth, fang, grit, tongue, puff, flush, wave, gleam, love;
 uniform vec3 tint;
 const float UNIT = .0250;   // mouth and cheeks
 const float EYE = .0312;    // eyes and brows: large, the way her sprites have them
@@ -181,6 +199,23 @@ void eye(inout vec4 ink, float side, float e[8]) {
     lay(ink, mix(vec3(1.0, .70, .16), vec3(1.0, .93, .56), smoothstep(-.35, .35, q.y)), fillOf(s) * inside);
   }
 
+  // a four-pointed sparkle with small ones round it, or a heart
+  if (gleam > .01) {
+    vec2 g = q / iris;
+    float s = starShape(g - vec2(0.0, -.04), .50 * gleam * (1.0 + .06 * sin(time * 5.0)), 4.0, .20);
+    s = min(s, starShape(g - vec2(-.30, -.40), .17 * gleam, 4.0, .24));
+    s = min(s, starShape(g - vec2(.32, -.34), .19 * gleam, 4.0, .24));
+    lay(ink, mix(vec3(1.0, .74, .22), vec3(1.0, .96, .66), smoothstep(-.45, .30, q.y)), fillOf(s) * inside);
+  }
+  if (love > .01) {
+    vec2 h = (q / iris - vec2(0.0, -.06)) / (.40 * love * (1.0 + .07 * sin(time * 6.0)));
+    h.x = abs(h.x);
+    float lobe = length(h - vec2(.46, .34)) - .52, body = max(h.x + max(-h.y, 0.0) * 1.02 - .94, h.y - .40);
+    float s = min(lobe, max(body, -1.0 - h.y)) * .40;
+    lay(ink, vec3(.40, .02, .20), fillOf(s - .05) * inside * .9);
+    lay(ink, mix(vec3(1.0, .30, .52), vec3(1.0, .62, .76), smoothstep(-.6, .7, h.y)), fillOf(s) * inside);
+  }
+
   // catchlights keep to the same side in both eyes, tucked just under the lid
   float sx = side * q.x;
   vec2 h = vec2(sx, q.y);
@@ -247,7 +282,7 @@ void cheeks(inout vec4 ink) {
   for (float side = -1.0; side < 1.5; side += 2.0) {
     vec2 b = vec2(side * vFace.x - .056, vFace.y - .6915) / UNIT;
     float arc = abs(length(b * vec2(1.0, 1.12)) - .62) - .020;
-    lay(ink, vec3(.80, .38, .32), fillOf(arc) * smoothstep(-.15, -.45, b.y) * smoothstep(.3, 1.0, puff) * .8);
+    lay(ink, vec3(.80, .38, .32), fillOf(arc) * smoothstep(-.15, -.45, b.y) * smoothstep(.3, 1.0, puff) * .30);
   }
   // annoyed shading across the bridge
   vec2 b = vec2(vFace.x, vFace.y - .7720) / UNIT;
@@ -258,7 +293,11 @@ void mouth(inout vec4 ink) {
   vec2 p = vec2(vFace.x - mouthX * UNIT, vFace.y - (.6905 + mouthY * UNIT)) / UNIT;
   p /= 1.22; float w = wide * mix(1.0, .92, rounded);
   float t = p.x / max(w, .02), at = min(abs(t), 1.0);
-  float mid = curve * (at * at - .35) + skew * t * .55;
+  // A frown stays a soft arch however small the mouth is; it never folds into a point.
+  float bend = max(curve, -.40 * w);
+  float mid = bend * (pow(at, curve < 0.0 ? 2.6 : 2.0) - .35) + skew * t * .55;
+  // sulking: a small wavy line, hooked at one end
+  mid = mix(mid, .095 * cos((t + .42) * 3.0) - .02 - .07 * smoothstep(-.70, -1.0, t), wave);
   float gap = open * mix(1.0, .80, rounded);
   float up = mid + mix(gap * .13 * (1.0 - at * at), gap * .50 * sqrt(max(0.0, 1.0 - at * at)), rounded);
   float down = mid - mix(gap * pow(max(0.0, 1.0 - pow(at, 2.3)), .70), gap * .50 * sqrt(max(0.0, 1.0 - at * at)), rounded);
@@ -267,23 +306,35 @@ void mouth(inout vec4 ink) {
   float hole = fillOf(d) * isOpen;
   vec3 dark = mix(vec3(.330, .045, .095), vec3(.520, .080, .130), smoothstep(up - .1, down, p.y));
   lay(ink, dark, hole);
-  float inside = ellipse(p - vec2(skew * .2, down + gap * .02), vec2(w * .60, gap * .46));
-  lay(ink, vec3(.925, .385, .395), fillOf(inside) * hole * smoothstep(.16, .34, open));
-  float row = up - p.y - mix(.130 * smoothstep(.10, .30, gap), 9.0, step(.5, grit));
-  lay(ink, vec3(1.0, .985, .965), fillOf(max(row, d + .012)) * hole * teeth * (1.0 - rounded));
-  // clenched: a full row, one line across and a few between the teeth
-  float bite = min(abs(p.y - mix(up, down, .52)) - .013, abs(fract(p.x / .20 + .5) - .5) * .20 - .009);
-  lay(ink, vec3(.80, .55, .54), fillOf(max(bite, d + .02)) * hole * grit * .85);
-  // paired upper fangs on anything wide
+  float inside = ellipse(p - vec2(skew * .2, down + gap * .02), vec2(w * .74, gap * .54));
+  lay(ink, vec3(.945, .400, .390), fillOf(inside) * hole * smoothstep(.16, .34, open));
+  float row = up - p.y - mix(min(.125, gap * .36) * smoothstep(.10, .30, gap), 9.0, step(.5, grit));
+  lay(ink, vec3(1.0, .985, .965), fillOf(max(row, d + .012)) * hole * teeth * (1.0 - .6 * rounded));
+  // Her fang: always the same one, on her left, reaching out past the row of teeth. A wide
+  // open mouth shows a smaller one across from it.
+  float reach = max(w - .19, w * .52);
   float fangs = 9.0;
   for (float s = -1.0; s < 1.5; s += 2.0) {
-    float fx = abs(p.x - s * w * .60), fy = up - p.y;
-    fangs = min(fangs, max(fx - .085 * (1.0 - fy / .235), max(-fy, fy - .235)));
+    float size = s > 0.0 ? 1.0 : .66 * smoothstep(.44, .60, w) * smoothstep(.42, .70, gap);
+    float tall = min(.300, gap * .78) * size * mix(1.0, .52, smoothstep(.40, .22, w)), fy = up - p.y;
+    float fx = abs(p.x - s * reach + s * fy * .10);
+    if (tall > .03) fangs = min(fangs, max(fx - (.030 + tall * .30) * (1.0 - pow(clamp(fy / tall, 0.0, 1.0), 1.35)), max(-fy, fy - tall)));
   }
-  lay(ink, vec3(1.0, .985, .965), fillOf(fangs) * hole * max(fang, teeth * .8) * smoothstep(.18, .36, open) * (1.0 - rounded));
-  float outline = mix(abs(d) - .022, abs(p.y - mid) - .034 * (1.0 - .55 * at * at), 1.0 - isOpen);
+  lay(ink, vec3(1.0, .985, .965), fillOf(fangs) * hole);
+  // clenched: a faint line across, a few between the teeth, and the fang drawn over them
+  float bite = min(abs(p.y - mix(up, down, .56)) - .009, abs(fract(p.x / .21 + .5) - .5) * .21 - .006);
+  lay(ink, vec3(.84, .62, .60), fillOf(max(bite, d + .02)) * hole * grit * .34 * (1.0 - fillOf(fangs)));
+  lay(ink, vec3(.62, .26, .27), fillOf(max(abs(fangs) - .011, .035 - (up - p.y))) * hole * grit);
+  float line = abs(p.y - mid) - .034 * (1.0 - .55 * at * at) * mix(1.0, .80, wave);
+  float outline = mix(abs(d) - .022, line, 1.0 - isOpen);
   outline = max(outline, abs(p.x) - w * 1.03 - .02);
   lay(ink, vec3(.400, .085, .095), fillOf(outline));
+  // the crease where a puffed cheek presses against the corner of her mouth
+  if (wave > .02) {
+    vec2 g = p - vec2(w + .105, .045);
+    float fold = abs(g.x + .085 * (1.0 - g.y * g.y / .116)) - .032 * (1.0 - abs(g.y) / .34);
+    lay(ink, vec3(.480, .125, .105), fillOf(max(fold, abs(g.y) - .34)) * smoothstep(.3, .9, wave));
+  }
   // tongue out
   if (tongue > .02) {
     vec2 g = p - vec2(w * .12, down + .10 - .16 * tongue);
@@ -292,10 +343,12 @@ void mouth(inout vec4 ink) {
     lay(ink, vec3(.955, .420, .430), fillOf(lick));
     lay(ink, vec3(.780, .270, .300), fillOf(max(abs(g.x) - .014, abs(g.y + .02) - .08)) * .8);
   }
-  // one fang peeking out of a closed smirk
-  float peekY = mid - p.y;
-  float peek = max(abs(p.x - w * .52) - .065 * (1.0 - peekY / .15), max(-peekY, peekY - .15));
-  lay(ink, vec3(1.0, .985, .965), fillOf(peek) * fang * (1.0 - isOpen));
+  // the same fang peeking out of a closed smirk
+  float peekY = mid - p.y, peekX = abs(p.x - w * .60 + peekY * .10);
+  float peek = max(peekX - .092 * (1.0 - pow(clamp(peekY / .195, 0.0, 1.0), 1.35)), max(-peekY, peekY - .195));
+  float bare = fang * (1.0 - isOpen) * (1.0 - wave);
+  lay(ink, vec3(.560, .170, .150), fillOf(max(peek - .017, -peekY)) * bare * .9);
+  lay(ink, vec3(1.0, .985, .965), fillOf(max(peek, .012 - peekY)) * bare);
   float tip = abs(p.y - (mid - .19 - gap * .92)) - .014 * (1.0 - smoothstep(0.0, .11, abs(p.x)));
   lay(ink, vec3(.80, .44, .36), fillOf(tip) * step(abs(p.x), .11) * .5 * (1.0 - rounded));
 }
@@ -323,7 +376,8 @@ void main() {
 function uniforms() {
   const list = { eyeL: { value: new Float32Array(8) }, eyeR: { value: new Float32Array(8) }, gaze: { value: new T.Vector2() },
     time: { value: 0 }, tint: { value: new T.Color(1, 1, 1) } };
-  for (const key of ['iris', 'pupil', 'star', 'blush', 'cheer', 'shade', 'mouthX', 'mouthY', 'wide', 'open', 'curve', 'skew', 'rounded', 'teeth', 'fang', 'grit', 'tongue', 'puff', 'flush']) list[key] = { value: 0 };
+  for (const key of ['iris', 'pupil', 'star', 'blush', 'cheer', 'shade', 'mouthX', 'mouthY', 'wide', 'open', 'curve', 'skew', 'rounded', 'teeth', 'fang', 'grit', 'tongue', 'puff', 'flush', 'wave', 'gleam', 'love']) list[key] = { value: 0 };
+  list.pennyPuff = hairMotion.pennyPuff;
   return list;
 }
 
@@ -391,7 +445,7 @@ export function createLiveFace(patch, { linear = false } = {}) {
     // Speaking, her brows jump with the stressed words.
     if (mouth && mouth.open > .45 && clock > accentAt) { accent = .16 + Math.random() * .16; accentAt = clock + .55 + Math.random() * 1.1; }
     accent *= Math.exp(-dt * 4.2);
-    const over = beat && FACE_BEATS[beat.name];
+    const over = still || !beat ? null : FACE_BEATS[beat.name];
     if (!still) {
       if (clock > blinkAt) { blinkT = 0; again = !again && Math.random() < .22; blinkAt = clock + (again ? .30 : 2.1 + Math.random() * 3.6); }
       if (clock > dartAt) {
@@ -423,8 +477,9 @@ export function createLiveFace(patch, { linear = false } = {}) {
       now[key] = still ? goal : chase(key, now[key], goal, dt, stiff);
     }
     shared.gaze.value.set(now.gazeX, now.gazeY);
-    for (const key of ['iris', 'pupil', 'star', 'blush', 'cheer', 'shade', 'mouthX', 'mouthY', 'wide', 'open', 'curve', 'skew', 'teeth', 'fang', 'grit', 'tongue', 'puff', 'flush']) shared[key].value = now[key];
+    for (const key of ['iris', 'pupil', 'star', 'blush', 'cheer', 'shade', 'mouthX', 'mouthY', 'wide', 'open', 'curve', 'skew', 'teeth', 'fang', 'grit', 'tongue', 'puff', 'flush', 'wave', 'gleam', 'love']) shared[key].value = now[key];
     shared.star.value = clamp(now.star, 0, 1.2);
+    shared.pennyPuff.value = clamp(now.puff, 0, 1.3);
     shared.open.value = Math.max(0, now.open);
     shared.rounded.value = clamp(now.round, 0, 1);
     shared.time.value = clock;
@@ -434,8 +489,11 @@ export function createLiveFace(patch, { linear = false } = {}) {
     update,
     tint: shared.tint.value,
     // A new expression gets a moment to be seen before the next ordinary blink.
-    mood(next) { mood = FACES[next] ? next : 'calm'; blinkAt = Math.max(blinkAt, clock + 2.4); fidgetAt = Math.max(fidgetAt, clock + 2.6); },
+    mood(next) { mood = FACES[next] ? next : 'calm'; const [name, left] = ARRIVE[mood] || []; beat = name ? { name, left } : null; blinkAt = Math.max(blinkAt, clock + 2.4); fidgetAt = Math.max(fidgetAt, clock + 2.6); },
     get current() { return mood; },
+    get beatName() { return beat?.name || ''; },
+    // How her head goes along with the look on her face.
+    get bearing() { return beat && FACE_BEATS[beat.name].head || BEARING[mood] || LEVEL; },
     beat(name, seconds) { beat = FACE_BEATS[name] ? { name, left: seconds } : null; },
     look(x, y) { look = [clamp(x, -.45, .45), clamp(y, -.3, .3)]; },
     blink() { blinkT = 0; },
@@ -446,7 +504,7 @@ export function createLiveFace(patch, { linear = false } = {}) {
 const SPEECH = Object.freeze({
   closed: { open: 0.02, wide: 0.32, round: 0 },
   narrow: { open: 0.24, wide: 0.46, round: 0, teeth: 1 },
-  open: { open: 0.72, wide: 0.50, round: 0, teeth: .5, fang: 1 },
+  open: { open: 0.72, wide: 0.50, round: 0, teeth: 1, fang: 1 },
   round: { open: 0.50, wide: 0.23, round: 1 },
   rest: { open: 0, wide: 0.30, round: 0 },
 });
@@ -454,5 +512,5 @@ const SPEECH = Object.freeze({
 export function speechMouth(visemePose, mood, energy = 1) {
   const shape = SPEECH[visemePose] || SPEECH.rest;
   const base = MOOD_FACES[mood] || MOOD_FACES.calm;
-  return { teeth: 0, fang: 0, grit: 0, tongue: 0, puff: 0, ...shape, open: shape.open * energy, curve: clamp(base.curve * .55 + .02, -.1, .1), skew: base.skew * .6 };
+  return { teeth: 0, fang: 0, grit: 0, tongue: 0, puff: 0, wave: 0, ...shape, open: shape.open * energy, curve: mood === 'annoyed' ? -.08 : clamp(base.curve * .55 + .02, -.1, .1), skew: base.skew * .6 };
 }

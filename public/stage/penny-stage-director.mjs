@@ -79,7 +79,7 @@ export const MOOD_CLIPS = Object.freeze({
   surprised: ['surprised'],
   flirty: ['flirty', 'guns'],
   smug: ['smug', 'steeple', 'guns'],
-  annoyed: ['annoyed', 'idle-cross', 'facepalm', 'annoyed-2'],
+  annoyed: ['idle-cross', 'annoyed', 'annoyed-2'],
   thinking: ['thinking', 'scratch', 'thinking-2'],
 });
 

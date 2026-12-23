@@ -1,14 +1,15 @@
-import * as T from './engine.mjs?v=21';
+import * as T from './engine.mjs?v=22';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=21';
-import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=21';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=21';
-import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=21';
-import { furnishBay } from './penny-stage-room.mjs?v=21';
-import { createMarks } from './penny-stage-marks.mjs?v=21';
-import { createHands } from './penny-stage-hands.mjs?v=21';
-import { createProps } from './penny-stage-props.mjs?v=21';
-import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=21';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=22';
+import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=22';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=22';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=22';
+import { furnishBay } from './penny-stage-room.mjs?v=22';
+import { createMarks } from './penny-stage-marks.mjs?v=22';
+import { createGlasses } from './penny-stage-glasses.mjs?v=22';
+import { createHands } from './penny-stage-hands.mjs?v=22';
+import { createProps } from './penny-stage-props.mjs?v=22';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=22';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
@@ -62,11 +63,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
   let lighting;
   try {
-    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=21');
+    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=22');
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=21', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=22', root);
 
     let head;
     let patch;
@@ -137,7 +138,9 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     let typingUntil = -1;
     let seconds = 0;
     let lastTime = 0;
-    let lastDraw = 0;
+    let lastTick = 0;
+    let refresh = 16.7;
+    let tick = 0;
     let slow = 0;
     let dirty = true;
     let coffeeOffered = false;
@@ -177,9 +180,43 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     let headOverlay = false;
     let viseme = 'rest';
 
+    // ---- the weight of her head ----
+    // Whatever asks it to move (a clip, a look, a beat of speech), the head itself speeds up
+    // and slows down like something with mass, steadier than the body under it.
+    const steady = { q: new T.Quaternion(), spin: new T.Vector3(), ready: false };
+    const frameQ = new T.Quaternion();
+    const neckQ = new T.Quaternion();
+    const wantQ = new T.Quaternion();
+    const gapQ = new T.Quaternion();
+    const gapAxis = new T.Vector3();
+    function steadyHead(dt) {
+      rig.updateWorldMatrix(true, false);
+      head.parent.updateWorldMatrix(true, false);
+      rig.getWorldQuaternion(frameQ).invert();
+      head.parent.getWorldQuaternion(neckQ).premultiply(frameQ);
+      wantQ.copy(neckQ).multiply(head.quaternion);
+      if (!steady.ready || dt > .25) { steady.q.copy(wantQ); steady.spin.set(0, 0, 0); steady.ready = true; }
+      const pull = currentName === 'coffee' ? 30 : 17;
+      const steps = Math.max(1, Math.ceil(dt * 160));
+      const step = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        gapQ.copy(steady.q).invert().premultiply(wantQ);
+        if (gapQ.w < 0) gapQ.set(-gapQ.x, -gapQ.y, -gapQ.z, -gapQ.w);
+        const sine = Math.hypot(gapQ.x, gapQ.y, gapQ.z);
+        gapAxis.set(gapQ.x, gapQ.y, gapQ.z).multiplyScalar(sine > 1e-6 ? 2 * Math.atan2(sine, gapQ.w) / sine : 2);
+        steady.spin.addScaledVector(gapAxis, pull * pull * step).multiplyScalar(1 / (1 + 1.84 * pull * step));
+        const turn = steady.spin.length() * step;
+        if (turn > 1e-7) steady.q.premultiply(gapQ.setFromAxisAngle(gapAxis.copy(steady.spin).normalize(), turn)).normalize();
+      }
+      head.quaternion.copy(neckQ.invert()).multiply(steady.q);
+    }
+
     // ---- loose hair: two damped points that trail her head ----
     const headIndex = outlined[0].skeleton.bones.indexOf(head);
     const headInverse = outlined[0].skeleton.boneInverses[headIndex];
+    const glasses = createGlasses(head, headInverse);
+    let thinkingFor = 0;
+    let glassesUntil = -1;
     const carried = new T.Matrix4();
     const still = new T.Quaternion();
     const scratchP = new T.Vector3();
@@ -227,6 +264,14 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       return action;
     }
 
+    // How far apart the pose on screen and the start of a clip are, in radians: a big change
+    // gets more time, so nothing whips round.
+    const poseTracks = new Map();
+    function distanceTo(clip) {
+      if (!poseTracks.has(clip.name)) poseTracks.set(clip.name, clip.tracks.filter(track => /(Head|Neck|Spine2|LeftArm|RightArm|LeftForeArm|RightForeArm)\.quaternion$/.test(track.name)).map(track => ({ bone: root.getObjectByName(track.name.split('.')[0]), start: new T.Quaternion().fromArray(track.values) })));
+      return Math.max(0, ...poseTracks.get(clip.name).map(({ bone, start }) => bone ? bone.quaternion.angleTo(start) : 0));
+    }
+
     function play(name, fade = EASY) {
       const next = takeAction(name);
       if (!next) return;
@@ -238,7 +283,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       // Whatever mix of poses is on screen right now is what the new clip grows out of.
       for (const layer of layers) layer.from = layer.weight;
       blendAt = layers.length ? 0 : 1;
-      blendFor = Math.max(.01, fade);
+      blendFor = Math.max(.01, layers.length && fade > .36 ? Math.max(fade, Math.min(.95, .40 + .30 * distanceTo(next.getClip()))) : fade);
       layers.push({ action: next, from: 0, weight: layers.length ? 0 : 1 });
       if (currentName === 'coffee' && name !== 'coffee') cupAction.stop();
       if (name === 'coffee') cupAction.reset().setEffectiveTimeScale(1).play();
@@ -253,7 +298,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     function blend(dt) {
       if (blendAt >= 1) return;
       blendAt = Math.min(1, blendAt + dt / blendFor);
-      const amount = blendAt * blendAt * (3 - 2 * blendAt);
+      const amount = blendAt * blendAt * blendAt * (blendAt * (blendAt * 6 - 15) + 10);
       const newest = layers.at(-1);
       for (const layer of layers) {
         layer.weight = layer === newest ? amount : layer.from * (1 - amount);
@@ -475,11 +520,23 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       const peek = /^(type|game)/.test(currentName) && !audible ? smoothPulse(seconds, 7.5, 1.9) : 0;
       // Turned towards the console she still glances back at you.
       const glance = trip ? -clamp(place.turn, -1.1, 1.1) * .34 : -clamp(place.turn, -1.1, 1.1) * (logicalReaction === 'working' ? .18 : .42);
-      angles.set(angle[0] * freedom * 1.25 - lookY * .22 * freedom - peek * .24, angle[1] * freedom * 1.25 + lookX * .42 * freedom + glance, angle[2] * freedom * 1.15);
+      // The face and the head act together, and she is never perfectly still.
+      const bearing = face.bearing;
+      const share = freedom * (audible ? .45 : 1);
+      const sway = freedom * .016;
+      angles.set(
+        angle[0] * freedom * 1.25 - lookY * .22 * freedom - peek * .24 + bearing[0] * share + sway * Math.sin(seconds * .83 + .4),
+        angle[1] * freedom * 1.25 + lookX * .42 * freedom + glance + bearing[1] * share * (watching ? .35 : 1) + sway * 1.4 * Math.sin(seconds * .57),
+        angle[2] * freedom * 1.15 + bearing[2] * share + sway * Math.sin(seconds * .71 + 2));
       overlayTurn.slerp(wantedTurn.setFromEuler(angles), ease(audible ? 10 : 5, dt));
       animatedHead.copy(head.quaternion);
       head.quaternion.multiply(overlayTurn);
+      steadyHead(dt);
       headOverlay = true;
+      // Thinking for more than a moment, she puts her glasses on.
+      thinkingFor = shown === 'thinking' ? thinkingFor + dt : 0;
+      if (thinkingFor > .5) glassesUntil = seconds + 1.6;
+      glasses.update(dt, seconds < glassesUntil && !/^(facepalm|coffee)/.test(currentName));
     }
 
     // ---- camera ----
@@ -552,10 +609,14 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     const cupAt = new T.Vector3();
 
     function draw(now) {
-      if (now - lastDraw < 12.5) return;
+      // Every second, third, fourth refresh of the screen, whichever comes to about 80 to 90
+      // pictures a second: always the same number, because an uneven rhythm looks like a stutter.
+      const gap = now - lastTick;
+      lastTick = now;
+      if (gap > 1 && gap < 40) refresh += (gap - refresh) * .05;
+      if (++tick % Math.max(1, Math.ceil(10.5 / refresh - .25))) return;
       const dt = lastTime ? Math.min((now - lastTime) / 1000, 1) : 0;
       lastTime = now;
-      lastDraw = now;
       if (motionMode() === 'off') {
         // One held pose per mood; nothing moves and nothing is redrawn needlessly.
         const available = false;
@@ -636,6 +697,8 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       face.mood(REACTION_FACES[logicalReaction] || mood || 'calm');
       follow = 0;
       face.update(0, { still: true });
+      steady.ready = false;
+      glasses.put(face.current === 'thinking');
       aim(0, true);
     }
 
@@ -705,7 +768,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       },
       resume() { lastTime = 0; dirty = true; director.settle(seconds); renderer.setAnimationLoop(draw); },
       pause() { renderer.setAnimationLoop(null); voice = null; coffeeOffered = false; onCoffeeAvailability?.(false); },
-      inspect: () => ({ hands, face, posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
+      inspect: () => ({ hands, face, glasses, posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
     };
   } catch (error) {
     lighting?.reflection.dispose();

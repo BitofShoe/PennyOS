@@ -150,3 +150,22 @@ test('every mood has small looks of its own, and each one exists', async () => {
   for (const [look, seconds] of Object.values(FIDGETS).flat()) assert.ok(FACE_BEATS[look] && seconds > 0, look);
   for (const [look] of Object.values(CLIP_BEATS).flat()) assert.ok(FACE_BEATS[look], look);
 });
+
+test('her fang and her sulk stay hers: open mouths are never bare, and annoyed is puffed cheeks', async () => {
+  const { MOOD_FACES, FACE_BEATS, speechMouth } = await import('../public/stage/penny-stage-face.mjs');
+  assert.ok(MOOD_FACES.annoyed.puff >= 1 && MOOD_FACES.annoyed.wave >= 1 && MOOD_FACES.annoyed.curve === 0);
+  for (const mood of ['happy', 'excited', 'surprised', 'smug']) assert.ok(MOOD_FACES[mood].open > .2 && MOOD_FACES[mood].teeth === 1, mood);
+  for (const mood of ['flirty', 'smug']) assert.equal(MOOD_FACES[mood].fang, 1, mood);
+  // a look that draws a mouth says everything about it, so nothing of the mood under it shows through
+  for (const [name, look] of Object.entries(FACE_BEATS)) if ('wide' in look.all) for (const key of ['open', 'grit', 'tongue', 'puff', 'wave', 'round', 'teeth']) assert.equal(typeof look.all[key], 'number', `${name}.${key}`);
+  for (const mood of Object.keys(MOOD_FACES)) for (const shape of ['closed', 'narrow', 'open', 'round', 'rest']) { const mouth = speechMouth(shape, mood); assert.equal(mouth.puff, 0); assert.equal(mouth.wave, 0); }
+});
+
+test('the face can always be held still, whatever look she had just started, and settles from every look', async () => {
+  const { createLiveFace, MOOD_FACES, FACE_BEATS } = await import('../public/stage/penny-stage-face.mjs');
+  const patch = { parent: { add() {} }, clone: () => ({}) };
+  const face = createLiveFace(patch);
+  const finite = label => { for (const [key, { value }] of Object.entries(patch.material.uniforms)) for (const part of ArrayBuffer.isView(value) ? value : [value]) if (typeof part === 'number') assert.ok(Number.isFinite(part), `${label}: ${key}`); };
+  for (const mood of Object.keys(MOOD_FACES)) { face.mood(mood); face.update(0, { still: true }); finite(`${mood} still`); assert.equal(face.bearing.length, 3); }
+  for (const beat of Object.keys(FACE_BEATS)) { face.beat(beat, .5); for (let i = 0; i < 60; i++) face.update(1 / 60); finite(beat); }
+});

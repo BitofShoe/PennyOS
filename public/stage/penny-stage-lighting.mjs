@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=21';
+import * as T from './engine.mjs?v=22';
 
 function studioReflection(renderer) {
   const studio = new T.Scene();
@@ -66,8 +66,16 @@ export function lightPennyStage(scene, renderer) {
 
 // Her rear hair parts at the bottom centre, showing the headphones and jacket.
 // Loose hair trails her head: the renderer feeds these from a small spring.
-export const hairMotion = { pennyTip: { value: new T.Vector3() }, pennyCrown: { value: new T.Vector3() }, pennyTime: { value: 0 } };
-const HAIR_SWAY = `
+export const hairMotion = { pennyTip: { value: new T.Vector3() }, pennyCrown: { value: new T.Vector3() }, pennyTime: { value: 0 }, pennyPuff: { value: 0 } };
+// Puffed cheeks push the skin itself out, a little more on her left, as in her annoyed sprite.
+export const CHEEK_PUFF = `
+uniform float pennyPuff;
+vec3 pennyCheek(vec3 p) {
+  vec2 at = vec2((abs(p.x) - .0640) / .0220, (p.y - .6940) / .0205);
+  float round = exp(-dot(at, at)) * smoothstep(-.01, .05, p.z) * pennyPuff * (p.x > 0.0 ? 1.0 : .72);
+  return round * vec3(sign(p.x) * .0190, -.0020, .0045);
+}`;
+const HAIR_SWAY = `${CHEEK_PUFF}
 uniform vec3 pennyTip, pennyCrown;
 uniform float pennyTime;
 vec3 pennySway(vec3 p, float hair) {
@@ -92,7 +100,7 @@ export function finishPennySurface(material, isCrown) {
     Object.assign(shader.uniforms, hairMotion);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 _penny_finish;\nvarying vec3 pennyRest;\nvarying vec4 pennyFinish;\n${HAIR_SWAY}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n pennyRest = position; pennyFinish = _penny_finish; transformed += pennySway(position, ' + (isCrown ? '1.0' : '_penny_finish.r') + ');');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n pennyRest = position; pennyFinish = _penny_finish; transformed += pennySway(position, ' + (isCrown ? '1.0' : '_penny_finish.r') + ');' + (isCrown ? '' : ' transformed += pennyCheek(position) * (1.0 - _penny_finish.r);'));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 pennyRest;
@@ -224,6 +232,7 @@ void main() {
   #include <skinnormal_vertex>
   #include <begin_vertex>
   transformed += pennySway(position, max(_penny_finish.r, allHair));
+  transformed += pennyCheek(position) * (1.0 - max(_penny_finish.r, allHair));
   #include <skinning_vertex>
   vRest = position; vHair = max(_penny_finish.r, allHair); vUv2 = uv; vTint = color.rgb;
   vec4 seen = modelViewMatrix * vec4(transformed, 1.0);
