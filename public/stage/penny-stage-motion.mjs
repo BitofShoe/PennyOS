@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=20';
+import * as T from './engine.mjs?v=21';
 
 // Body clips live in one compact file: rotations for each bone plus the hips'
 // travel, all in the rig's own proportions.
@@ -45,7 +45,7 @@ export async function loadMotion(url, root) {
 // hips come from a seated take, the rest from the standing one.
 export const SEATABLE = ['idle', 'idle-shift', 'idle-look', 'idle-look-2', 'idle-sway', 'idle-groove', 'idle-bored', 'idle-stretch', 'talk-1', 'talk-2', 'talk-3', 'talk-4', 'talk-5', 'talk-6',
   'shrug', 'listen', 'listen-2', 'happy', 'excited', 'excited-2', 'surprised', 'flirty', 'smug', 'annoyed', 'annoyed-2', 'thinking', 'thinking-2', 'scratch', 'wave', 'verified', 'blocked', 'laugh',
-  'facepalm', 'point', 'clap', 'salute'];
+  'facepalm', 'point', 'clap', 'salute', 'guns', 'steeple', 'idle-cross'];
 // Sitting tips her hips back; her back stays as straight as it was standing.
 function upright(spine, standing, sitting, hipsName) {
   const from = standing.tracks.find(track => track.name === hipsName);

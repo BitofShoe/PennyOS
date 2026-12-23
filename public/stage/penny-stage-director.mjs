@@ -1,27 +1,27 @@
 // Decides what Penny does next. No rendering here, so it can be tested on its own.
 
-const IDLE = ['idle', 'idle-shift', 'idle-look', 'idle-look-2', 'idle-hip', 'idle-sway', 'idle-heels', 'idle-bored'];
+const IDLE = ['idle', 'idle-shift', 'idle-look', 'idle-look-2', 'idle-hip', 'idle-sway', 'idle-heels', 'idle-bored', 'idle-behind', 'idle-clasp', 'idle-cross'];
 
 // What standing around looks like in each mood.
 export const IDLE_POOLS = Object.freeze({
   calm: IDLE,
-  happy: ['idle-heels', 'idle-sway', 'idle-shift', 'idle-look', 'idle-groove', 'idle-hip'],
+  happy: ['idle-behind', 'idle-heels', 'idle-sway', 'idle-clasp', 'idle-look', 'idle-groove', 'idle-hip'],
   excited: ['idle-heels', 'idle-groove', 'idle-sway', 'idle-shift', 'idle-look-2'],
-  surprised: ['idle', 'idle-look', 'idle-look-2', 'idle-shift'],
-  flirty: ['idle-hip', 'idle-sway', 'idle-shift', 'idle-heels'],
-  smug: ['idle-hip', 'idle-shift', 'idle-look', 'idle-bored'],
-  annoyed: ['idle-bored', 'idle-hip', 'idle-shift', 'idle-look-2'],
-  thinking: ['idle-look', 'idle-shift', 'idle-bored', 'idle'],
+  surprised: ['idle-clasp', 'idle-look', 'idle-look-2', 'idle-shift'],
+  flirty: ['idle-behind', 'idle-hip', 'idle-sway', 'idle-heels', 'idle-clasp'],
+  smug: ['idle-cross', 'idle-hip', 'steeple', 'idle-look', 'idle-behind'],
+  annoyed: ['idle-cross', 'idle-bored', 'idle-hip', 'idle-look-2'],
+  thinking: ['idle-look', 'steeple', 'idle-cross', 'idle-bored'],
 });
 
 // The bigger things she does when nothing is happening for a while.
 export const HABITS = Object.freeze({
-  calm: ['toss', 'coffee', 'game', 'water', 'idle-stretch', 'window', 'idle-dance', 'type', 'console', 'idle-dance-2'],
-  happy: ['idle-dance', 'game', 'coffee', 'water', 'idle-party-2', 'toss', 'idle-dance-2', 'window', 'idle-stretch', 'console'],
-  excited: ['idle-party', 'game', 'idle-dance', 'toss', 'coffee', 'idle-party-2', 'console'],
+  calm: ['toss', 'coffee', 'game', 'water', 'idle-stretch', 'window', 'idle-dance', 'dust', 'type', 'cooler', 'console', 'idle-dance-2'],
+  happy: ['idle-dance', 'game', 'coffee', 'water', 'idle-party-2', 'toss', 'cooler', 'idle-dance-2', 'window', 'dust', 'idle-stretch', 'console'],
+  excited: ['idle-party', 'game', 'idle-dance', 'toss', 'cooler', 'coffee', 'idle-party-2', 'console'],
   surprised: ['idle-stretch', 'coffee', 'window', 'console'],
   flirty: ['idle-dance', 'coffee', 'toss', 'window', 'idle-stretch'],
-  smug: ['toss', 'coffee', 'game', 'idle-stretch', 'idle-dance'],
+  smug: ['toss', 'coffee', 'game', 'dust', 'idle-stretch', 'idle-dance'],
   annoyed: ['game', 'coffee', 'window', 'idle-stretch', 'console'],
   thinking: ['window', 'coffee', 'type', 'console', 'toss', 'idle-stretch'],
 });
@@ -52,7 +52,7 @@ export const SEATED_LISTEN = ['sit-lean', 'seat-listen', 'sit-chin', 'seat-liste
 const SEATED_TALK = ['sit-chat', 'sit-chat-2'];
 
 // Where a clip happens and whether she sits, kneels or stands for it.
-const PLACES = { coffee: 'home', hack: 'hatch', water: 'sill', window: 'window', working: 'console' };
+const PLACES = { coffee: 'home', hack: 'hatch', water: 'sill', window: 'window', working: 'console', cooler: 'cooler', dust: 'card' };
 export function clipNeeds(name) {
   if (/^(sit-(chat|lean|chin|swing)|seat-|type|game)/.test(name)) return { posture: 'sit', spot: 'home' };
   if (name === 'hack') return { posture: 'kneel', spot: 'hatch' };
@@ -74,23 +74,23 @@ export function planSteps(name, { posture = 'stand', spot = 'home' } = {}) {
 
 export const MOOD_CLIPS = Object.freeze({
   calm: ['idle-hip', 'idle-shift', 'idle-look'],
-  happy: ['happy', 'excited-2'],
+  happy: ['happy', 'excited-2', 'guns'],
   excited: ['excited', 'excited-3', 'excited-2'],
   surprised: ['surprised'],
-  flirty: ['flirty'],
-  smug: ['smug', 'shrug'],
-  annoyed: ['annoyed', 'annoyed-2', 'facepalm'],
+  flirty: ['flirty', 'guns'],
+  smug: ['smug', 'steeple', 'guns'],
+  annoyed: ['annoyed', 'idle-cross', 'facepalm', 'annoyed-2'],
   thinking: ['thinking', 'scratch', 'thinking-2'],
 });
 
 export const TALK_POOLS = Object.freeze({
   calm: ['talk-1', 'talk-2', 'talk-3', 'talk-4', 'talk-6', 'idle-hip'],
-  happy: ['talk-5', 'talk-1', 'talk-4', 'talk-2', 'talk-6'],
+  happy: ['talk-5', 'talk-1', 'guns', 'talk-4', 'talk-2', 'talk-6'],
   excited: ['talk-5', 'talk-4', 'talk-1', 'talk-6'],
   surprised: ['talk-5', 'talk-3', 'talk-1'],
-  flirty: ['idle-hip', 'talk-3', 'talk-6', 'idle-sway'],
-  smug: ['smug', 'talk-3', 'shrug', 'talk-6', 'idle-hip'],
-  annoyed: ['annoyed-2', 'talk-4', 'annoyed', 'talk-3'],
+  flirty: ['idle-hip', 'talk-3', 'idle-behind', 'talk-6', 'idle-sway'],
+  smug: ['smug', 'talk-3', 'steeple', 'shrug', 'talk-6', 'idle-hip'],
+  annoyed: ['annoyed-2', 'talk-4', 'idle-cross', 'annoyed', 'talk-3'],
   thinking: ['talk-3', 'thinking-2', 'talk-6'],
 });
 
@@ -107,6 +107,7 @@ export const REACTION_POOLS = Object.freeze({
 const ACTS = [
   ['coffee', /\b(?:(?:take|have|get|grab|try)\s+(?:a|another|some|your)\s+(?:little\s+|quick\s+|big\s+)?(?:sip|drink|coffee)|sip\s+(?:your|some|that|the)\b|drink\s+(?:your|some|that|the)\s+(?:coffee|mug|cup)|coffee\s+break)/],
   ['dance', /\b(?:do|show)\s+(?:me\s+)?(?:a|your)\s+(?:little\s+)?dance|\bdance\s+(?:for|with)\s+me|^(?:please\s+)?dance(?:\s+(?:for\s+me|please|penny|now|again))*[\s!.~]*$|\b(?:can|could|will|would)\s+you\s+dance\b/],
+  ['cooler', /\b(?:wave\s+at|say\s+(?:hi|hello)\s+to|check\s+on)\s+(?:the|your)\s+(?:cooler|pump|little\s+screen)\b/],
   ['wave', /\bwave\s+(?:at|to|hello|hi|bye|goodbye)\b|\bgive\s+(?:me|us)\s+a\s+wave\b|^(?:hi|hey|hello|hiya|good\s+(?:morning|evening|afternoon)|bye|goodbye|good\s*night)\b[^?]{0,14}$/],
   ['stretch', /\b(?:have|take|do)\s+a\s+(?:little\s+|quick\s+|good\s+)?stretch\b|^(?:please\s+)?stretch(?:\s+(?:for\s+me|please|penny|now|again))*[\s!.~]*$/],
   ['bow', /\b(?:take|do|give\s+(?:me|us))\s+a\s+(?:little\s+)?bow\b/],
@@ -116,6 +117,7 @@ const ACTS = [
   ['sit', /\b(?:sit\s+(?:down|with\s+me)|take\s+a\s+seat|have\s+a\s+seat)\b|^(?:please\s+)?sit(?:\s+(?:please|penny|now))*[\s!.~]*$/],
   ['game', /\bplay\s+(?:a|your|some|with\s+your)\s+(?:little\s+|video\s+|hand\s*held\s*)?(?:games?|console|handheld)\b/],
   ['water', /\bwater\s+(?:the|your)\s+(?:little\s+)?plant\b/],
+  ['dust', /\b(?:dust|clean|wipe)\s+(?:off\s+)?(?:the|your)\s+(?:gpu|graphics\s+card|card|shelf)\b/],
   ['window', /\blook\s+out\s+(?:of\s+)?(?:the|your)\s+window\b/],
   ['toss', /\b(?:flip|toss)\s+(?:a|the|your)\s+coin\b/],
   ['laptop', /\b(?:use|open|grab|get\s+on)\s+your\s+laptop\b/],
@@ -162,6 +164,10 @@ export const CLIP_BEATS = Object.freeze({
   toss: [['content', 5.7, 1.2]],
   water: [['content', 2.4, 1.9]],
   clap: [['laugh', .4, 2.0]],
+  guns: [['wink', .75, .7], ['grin', 1.5, 1.2]],
+  steeple: [['grin', 1.2, 2.4]],
+  cooler: [['grin', .6, 2.0]],
+  dust: [['hum', 1.2, 2.6]],
   coffee: [['sip', 2.75, 1.25], ['content', 4.15, 1.2]],
 });
 
@@ -204,7 +210,7 @@ export function createDirector({ random = Math.random } = {}) {
       if (linger.pool && seconds < linger.until) return pick(linger.pool);
       linger.pool = null;
       if (seconds >= habitAt) {
-        const habits = (HABITS[mood] || HABITS.calm).filter(name => !compact || !/^(water|window|console)$/.test(name));
+        const habits = (HABITS[mood] || HABITS.calm).filter(name => !compact || !/^(water|window|console|cooler|dust)$/.test(name));
         habitAt = seconds + 24 + random() * 20;
         const habit = habits[habitCount++ % habits.length];
         if (habit === 'game') linger = { pool: ['game'], until: seconds + 20 };

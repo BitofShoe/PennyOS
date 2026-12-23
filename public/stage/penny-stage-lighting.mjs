@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=20';
+import * as T from './engine.mjs?v=21';
 
 function studioReflection(renderer) {
   const studio = new T.Scene();
@@ -53,7 +53,15 @@ export function lightPennyStage(scene, renderer) {
   const coolBay = new T.PointLight(0x6ddcfe, .80, 1.14, 2);
   coolBay.position.set(.73, .58, -.37);
   scene.add(ambient, key, key.target, fill, rim, warmBay, coolBay);
-  return { reflection, coolBay };
+  // The far rooms have lamps of their own, and the key light goes where she goes.
+  const loungeLamp = new T.PointLight(0xffb488, .62, 1.7, 1.9);
+  loungeLamp.position.set(-1.80, 1.05, .10);
+  const cardLamp = new T.PointLight(0xff9cc4, .55, 1.7, 1.9);
+  cardLamp.position.set(2.20, 1.10, .05);
+  scene.add(loungeLamp, cardLamp);
+  const follow = x => { key.position.x = -.70 + x; key.target.position.x = -.10 + x; fill.position.x = .68 + x; fill.target.position.x = x; fill.target.updateMatrixWorld(); };
+  scene.add(fill.target);
+  return { reflection, coolBay, follow };
 }
 
 // Her rear hair parts at the bottom centre, showing the headphones and jacket.
@@ -109,10 +117,16 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         float lock = fract(around * 3.6 + .16 * sin(pennyRest.y * 17.0 + around * 5.0));
         float locks = 1.10 - .36 * smoothstep(.13, .0, min(lock, 1.0 - lock)) - .14 * smoothstep(.95, .2, lock);
         value = mix(value, locks, rear);
-        vec3 roots = vec3(.94, .172, .026), ends = vec3(.355, .028, .205);
+        vec3 roots = vec3(.93, .136, .030), ends = vec3(.420, .024, .168);
         vec3 dyed = mix(roots, ends, tips) * value;
         if (!gl_FrontFacing) diffuseColor.rgb = mix(vec3(.030, .022, .028), dyed * .55, pennyHair);
         else diffuseColor.rgb = mix(diffuseColor.rgb, dyed, pennyHair * mix(.84, 1.0, rear));
+        // Skin: one clean warm peach; the old paint's brown smudges only tint it.
+        float smudge = clamp(dot(paint, vec3(.35, .45, .20)) / .505, .62, 1.10);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82, .385, .225) * mix(1.0, smudge, .30), pennySkin * .80);
+        // Stray flecks of the lashes that used to be painted on, caught in the hair at her temples.
+        float fleck = smoothstep(.080, .088, abs(pennyRest.x)) * smoothstep(.730, .738, pennyRest.y) * smoothstep(.782, .770, pennyRest.y) * smoothstep(.0, .02, pennyRest.z) * smoothstep(.16, .06, max(paint.r, paint.b));
+        diffuseColor.rgb = mix(diffuseColor.rgb, roots * .82, fleck);
         // Raised arms uncover the inside of the sleeve and pull it out like a wing. Nothing
         // clean was ever painted there, so it is drawn as the jacket's own black lining.
         float pulled = length(cross(dFdx(vViewPosition), dFdy(vViewPosition))) / max(length(cross(dFdx(pennyRest), dFdy(pennyRest))), 1e-9);
@@ -131,7 +145,7 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         {
           float whole = max(dot(diffuseColor.rgb, vec3(.333)), .012);
           float lit = dot(reflectedLight.directDiffuse, vec3(.333)) / whole;
-          float tone = mix(.40, 1.0, smoothstep(.20, .36, lit)) + .20 * smoothstep(.78, 1.02, lit);
+          float tone = mix(mix(.40, .66, pennySkin), 1.0, smoothstep(.20, .36, lit)) + .20 * smoothstep(.78, 1.02, lit);
           vec3 cool = mix(vec3(.80, .74, .98), vec3(1.0, .74, .70), pennySkin);
           cool = mix(cool, vec3(1.0, .72, .74), pennyHair);
           vec3 drawn = diffuseColor.rgb * tone * .78 * mix(cool, vec3(1.0), smoothstep(.40, 1.0, tone));
@@ -147,13 +161,49 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         float ring = smoothstep(.017, .003, abs(crownBand)) * smoothstep(.15, .5, normal.y + .35) * mix(1.0, .45, rear);
         float lowBand = pennyRest.y - .665 + .020 * strand(around * 1.7 + 2.0);
         ring += .22 * (1.0 - rear) * smoothstep(.013, .004, abs(lowBand)) * smoothstep(.0, .4, normal.y + normal.x * .3 + .25);
-        outgoingLight += pennyHair * (ring * vec3(.30, .135, .050) + rim * vec3(.105, .110, .165));
+        outgoingLight += pennyHair * (ring * vec3(.27, .150, .085) + rim * vec3(.105, .110, .165));
         outgoingLight += (1.0 - pennyHair) * rim * vec3(.040, .062, .095);
         #include <opaque_fragment>
       `);
   };
   material.customProgramCacheKey = () => isCrown ? 'penny-stage-crown-v049' : 'penny-stage-body-v049';
   material.needsUpdate = true;
+}
+
+// A clean, lit layer of skin fitted just over the sculpted face: it covers the seams and
+// old paint around her eyes and gives the drawn features something smooth to sit on.
+export function cleanSkin(patch) {
+  const skin = patch.clone();
+  const shape = skin.geometry = patch.geometry.clone();
+  const at = shape.attributes.position;
+  const out = shape.attributes.normal;
+  // It keeps to the outline of her cheeks and jaw, and dives under the sculpt along that
+  // outline so the two meet in a soft line.
+  const edge = y => (y < .670 ? .037 + (y - .660) * 1.65 : y < .690 ? .0535 + (y - .670) * 1.02 : y < .715 ? .074 + (y - .690) * 1.04 : .100);
+  const inside = [];
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i), y = at.getY(i), z = at.getZ(i);
+    const room = Math.min(edge(y) - Math.abs(x), (.800 - y) * 1.2, (y - .662) * 1.2);
+    inside.push(room > -.008);
+    const deep = .0006 + .0055 * Math.pow(Math.min(1, Math.max(0, 1 - room / .009)), 2);
+    at.setXYZ(i, x - out.getX(i) * deep, y - out.getY(i) * deep, z - out.getZ(i) * deep);
+  }
+  const faces = [];
+  for (let i = 0; i < shape.index.count; i += 3) { const t = [0, 1, 2].map(k => shape.index.getX(i + k)); if (t.every(k => inside[k])) faces.push(...t); }
+  shape.setIndex(faces);
+  const finish = new Float32Array(at.count * 4);
+  // behind the locks at her temples it is hair
+  for (let i = 0; i < at.count; i++) finish[i * 4] = Math.min(1, Math.max(0, (Math.abs(at.getX(i)) - .090) / .004)) * (at.getY(i) > .742 ? 1 : 0);
+  shape.setAttribute('_penny_finish', new T.BufferAttribute(finish, 4));
+  skin.material = new T.MeshStandardMaterial({ color: new T.Color(.82, .385, .225), roughness: .62 });
+  finishPennySurface(skin.material, false);
+  skin.name = 'Penny clean skin';
+  skin.castShadow = false;
+  skin.receiveShadow = true;
+  skin.renderOrder = 0;
+  patch.parent.add(skin);
+  if (patch.isSkinnedMesh) skin.bind(patch.skeleton, patch.bindMatrix);
+  return skin;
 }
 
 const INK_VERTEX = `

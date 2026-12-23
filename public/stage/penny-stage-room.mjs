@@ -1,4 +1,5 @@
-import * as T from './engine.mjs?v=20';
+import * as T from './engine.mjs?v=21';
+import { buildCase } from './penny-stage-case.mjs?v=21';
 
 // Penny's service bay. The desk, fan, heatsink, CRT and console are modelled; this
 // file opens the back wall onto the board outside, fills the bay in around her, and
@@ -255,7 +256,7 @@ export function furnishBay(root, { keep = [] } = {}) {
   // Make room for the window: the heatsink and CRT go left, the fan goes right.
   for (const node of [...root.children]) {
     const name = node.name.replaceAll('_', ' ');
-    if (/^GPU wall • (ceramic wall|anodized chassis)/.test(name)) { node.visible = false; node.removeFromParent(); }
+    if (/^GPU wall • (ceramic wall|anodized chassis|painted housing|satin copper|muted display blue)/.test(name)) { node.visible = false; node.removeFromParent(); }
     else if (/^GPU • (VRAM bus|heatsink|CRT)/.test(name)) node.position.x -= .30;
     else if (/^GPU • (fan|rotor|mounting screw|screw slot|copper rotor)/.test(name) || name === 'CoolingRotor') node.position.x += .235;
   }
@@ -266,11 +267,11 @@ export function furnishBay(root, { keep = [] } = {}) {
   for (const [x0, x1] of [[-1.20, -.885], [-.873, left]]) block(wall, (x0 + x1) / 2, .78, -.722, x1 - x0, .98, .06);
   for (const [x0, x1] of [[right, .985], [.997, 1.38]]) block(wall, (x0 + x1) / 2, .78, -.722, x1 - x0, .98, .06);
   for (let i = 0; i < 4; i++) { const w = 2.58 / 4; block(wallLow, -1.20 + w * (i + .5), .195, -.722, w - .012, .37, .06); }
+  for (const x of [-1.275, 1.335]) { block(wall, x, .78, -.724, .16, .98, .058); block(wallLow, x, .195, -.724, .16, .37, .058); }
   block(wallLow, middle, .325, -.724, right - left, .15, .058);
   block(wall, middle, high + .055, -.722, right - left, .11, .06);
   block(deep, 0, .097, -.612, 3.6, .19, .18, .016);
-  block(deep, 0, 1.262, -.556, 4.9, .085, .57, .012);
-  for (const x of [-1.26, 1.31]) block(deep, x, .646, -.46, .135, 1.286, .48, .023, true);
+  block(deep, 0, 1.262, -.556, 2.62, .085, .57, .012);
 
   // window frame and sill
   block(trim, left - .012, (low + high) / 2, -.690, .040, high - low + .06, .085, .012);
@@ -330,27 +331,9 @@ export function furnishBay(root, { keep = [] } = {}) {
   pipe([[1.13, 1.24, -.42], [1.12, 1.07, -.55], [1.15, .82, -.60], [1.13, .36, -.60]], .008, material(0x8d3a6e, .6, .05));
   pipe([[.98, .012, -.30], [1.10, .010, -.16], [1.22, .010, -.30], [1.30, .012, -.62]], .009, rubber);
 
-  // neighbouring bays keep the edges of a wide window from falling into the dark
-  for (const side of [-1, 1]) {
-    block(wallLow, side * 1.98 + .02, .66, -.80, 1.12, 1.22, .06);
-    block(deep, side * 1.98, .097, -.68, 1.2, .19, .18, .016);
-    block(deep, side * 4.1, .66, -.82, 3.1, 1.6, .06);
-    block(deep, side * 3.55, -.030, .60, 3.5, .04, 3.2);
-  }
-  const bars = [];
-  for (let i = 0; i < 5; i++) {
-    const x = 1.53 + i * .155;
-    block(deep, x, .62, -.62, .060, .92, .17, .010);
-    block(trim, x, .60, -.532, .036, .74, .012, .004);
-    bars.push([x, 1.095, -.60, i]);
-    const x2 = -1.52 - i * .165;
-    if (i < 4) {
-      add(new T.CylinderGeometry(.052, .052, .70, 22), material(0x233049, .4, .5), x2, .56, -.62);
-      add(new T.CylinderGeometry(.053, .053, .030, 22), copper, x2, .915, -.62);
-      add(new T.CylinderGeometry(.053, .053, .022, 22), trim, x2, .235, -.62);
-    }
-  }
-  const barMesh = new T.InstancedMesh(new T.RoundedBoxGeometry(.062, .034, .19, 2, .012), new T.ShaderMaterial({ uniforms: pulse, toneMapped: false,
+  // the wider machine on either side
+  const { bars } = buildCase(root, { pulse, trim, copper, rubber, deep });
+  const barMesh = new T.InstancedMesh(new T.RoundedBoxGeometry(.054, .036, .118, 2, .010), new T.ShaderMaterial({ uniforms: pulse, toneMapped: false,
     vertexShader: 'varying float s, z; void main(){ s = instanceMatrix[3].x; z = position.z; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying float s, z; uniform float time; uniform vec3 signal; void main(){ float w = .5 + .5 * sin(s * 3.6 - time * .8 + z * 9.0);
       vec3 c = mix(vec3(.95, .34, .56), vec3(1.0, .60, .26), w); c = mix(c * c * vec3(.62, .55, .60), signal * .8, .40); gl_FragColor = vec4(c, 1.0);

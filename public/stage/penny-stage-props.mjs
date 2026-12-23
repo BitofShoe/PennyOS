@@ -1,10 +1,16 @@
-import * as T from './engine.mjs?v=20';
+import * as T from './engine.mjs?v=21';
 
 // The things Penny picks up, sits on and works with. Every prop knows where it rests
 // and how it gets to her, so the renderer only says what it wants to be out.
 
+// Where hands go, measured on the props themselves (before their scale).
+const KEYS = { top: .0048, pad: .0004, wrist: [.041, .045, -.062], thumb: [.018, -.004, .0090] };
+const GRIP = { back: .0065, pad: .0003, wrist: [.079, -.028, -.030], dir: [-.08, .42, .90], palm: [-1, 0, -.22], fan: .05, stick: [.047, .010, -.0150] };
+
 export const SEAT = { x: 0, z: -.132 };
 export const HATCH = { x: .498, z: .047 };
+const LAPTOP = 1.12;
+const GAME = 1.16;
 const PLANT = new T.Vector3(.385, .475, -.60);
 
 const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
@@ -66,6 +72,32 @@ function lidPicture(lights) {
     }
     g.fillStyle = lights ? '#ff8fc4' : '#ffb7d6';
     heart.forEach((row, y) => [...row].forEach((cell, x) => { if (cell === 'X') g.fillRect(w / 2 - 35 + x * 10, 50 + y * 10, 9, 9); }));
+  });
+}
+
+// Backlit keys, brightest under her fingers.
+function keyPicture() {
+  return picture(512, 216, (g, w, h) => {
+    const random = seeded(31);
+    g.fillStyle = '#0c1322';
+    g.fillRect(0, 0, w, h);
+    const rows = [[13, 0], [13, 10], [12, 18], [11, 30]];
+    rows.forEach(([count, inset], row) => {
+      const wide = (w - 16 - inset * 2) / count;
+      for (let i = 0; i < count; i++) {
+        const hot = random();
+        g.fillStyle = hot > .93 ? '#ff9a5e' : hot > .87 ? '#ff7fbb' : `hsl(${192 + row * 5} 62% ${40 + random() * 9}%)`;
+        g.beginPath(); g.roundRect(8 + inset + i * wide + 2, 8 + row * 41, wide - 5, 35, 6); g.fill();
+        g.fillStyle = 'rgba(8,14,26,.72)';
+        g.beginPath(); g.roundRect(8 + inset + i * wide + 5, 10 + row * 41, wide - 11, 27, 5); g.fill();
+        g.fillStyle = 'rgba(150,235,255,.85)';
+        g.fillRect(8 + inset + i * wide + wide / 2 - 6, 20 + row * 41, 7, 7);
+      }
+    });
+    g.fillStyle = '#4fb9d6';
+    g.beginPath(); g.roundRect(142, 174, 228, 32, 6); g.fill();
+    g.fillStyle = 'rgba(8,14,26,.72)';
+    g.beginPath(); g.roundRect(145, 176, 222, 25, 5); g.fill();
   });
 }
 
@@ -197,9 +229,12 @@ export function createProps(root, { bones, pulse }) {
   code.repeat.set(1, .36);
   const laptop = build([
     [ink, rounded(.172, .009, .114, .004)],
-    [teal, rounded(.140, .0012, .050, .0005, 0, .0050, .014)],
-    [steel, rounded(.050, .0014, .026, .0006, 0, .0050, -.034)],
+    [steel, rounded(.050, .0014, .026, .0006, 0, .0042, -.038)],
   ]);
+  const keys = new T.Mesh(new T.PlaneGeometry(.156, .066).rotateX(-Math.PI / 2).rotateY(Math.PI), new T.MeshBasicMaterial({ map: keyPicture(), toneMapped: false }));
+  keys.position.set(0, .0047, .014);
+  laptop.add(keys);
+  laptop.scale.setScalar(LAPTOP);
   const lid = new T.Group();
   lid.position.set(0, .0065, .055);
   const shellBack = new T.Mesh(new T.PlaneGeometry(.168, .108), material(0xffffff, .5, .2, { map: lidPicture(false), emissive: 0xffffff, emissiveMap: lidPicture(true), emissiveIntensity: 1.5 }));
@@ -219,12 +254,14 @@ export function createProps(root, { bones, pulse }) {
     [ink, rounded(.074, .046, .010, .005)],
     [orange, rounded(.022, .048, .013, .008, -.047, 0, 0)],
     [plum, rounded(.022, .048, .013, .008, .047, 0, 0)],
-    [steel, rounded(.007, .007, .004, .003, -.047, .010, -.008), rounded(.007, .007, .004, .003, .047, .010, -.008)],
+    [steel, rounded(.0085, .0085, .005, .004, -.047, .010, -.0085), rounded(.0085, .0085, .005, .004, .047, .010, -.0085)],
+    [amber, rounded(.005, .005, .002, .001, -.047, -.008, -.0068), rounded(.005, .005, .002, .001, .047, -.008, -.0068)],
   ]);
   const game = new T.Mesh(new T.PlaneGeometry(.064, .037), new T.MeshBasicMaterial({ color: 0x8ff0c8, toneMapped: false }));
   game.rotation.y = Math.PI;
   game.position.z = -.0055;
   handheld.add(game);
+  handheld.scale.setScalar(GAME);
   root.add(handheld);
 
   // ---- things that appear in her hand ----
@@ -307,6 +344,8 @@ export function createProps(root, { bones, pulse }) {
   const FLIGHT = .62;
   let flying = -1;
 
+  const tilt = new T.Quaternion();
+  const lean = new T.Euler();
   function carry(item, name, arc) {
     const t = settle(at[name]);
     const plain = clamp(at[name], 0, 1);
@@ -316,6 +355,12 @@ export function createProps(root, { bones, pulse }) {
     item.position.z += Math.sin(plain * Math.PI) * .15;
     item.quaternion.slerpQuaternions(REST[name].q, USE[name].q, smooth(at[name]));
     if (at[name] >= 1) item.position.y += Math.sin(pulse.time.value * 1.6) * .0008;
+    // she steers with her whole body
+    if (name === 'handheld') {
+      const clock = pulse.time.value;
+      const into = smooth((at[name] - .8) / .2) * Math.max(0, Math.sin(clock * .8 + 1) + .35);
+      item.quaternion.multiply(tilt.setFromEuler(lean.set(.05 * into * Math.sin(clock * 2.2), 0, .13 * into * Math.sin(clock * 1.55))));
+    }
   }
 
   function atHand() {
@@ -327,6 +372,12 @@ export function createProps(root, { bones, pulse }) {
   return {
     seat, laptop, handheld,
     want(next) { Object.assign(wanted, next); },
+    // What is in her hands right now, for the renderer to put them there.
+    inHands(typing) {
+      if (at.laptop > .3) return { kind: 'type', prop: laptop, weight: smooth((at.laptop - .35) / .5), lifted: 1 - smooth(at.lid * 1.3 - .3), busy: typing ? 1 : 0, spec: KEYS };
+      if (at.handheld > .3) return { kind: 'grip', prop: handheld, weight: smooth((at.handheld - .40) / .5), spec: GRIP };
+      return null;
+    },
     ready: name => at[name] >= 1,
     away: name => at[name] <= 0,
     resize(pixels) { marks.material.uniforms.pixels.value = fizz.material.uniforms.pixels.value = pixels; },

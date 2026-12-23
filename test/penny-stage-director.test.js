@@ -20,7 +20,7 @@ test('every performance the director can choose exists in the motion file', asyn
     { seated: [...director.SEATED_IDLE, ...director.SEATED_LISTEN], changes: Object.values(director.CHANGES).flatMap(change => [change.in, change.out]) }];
   for (const pool of pools) for (const [key, names] of Object.entries(pool)) for (const name of names) assert.ok(available.has(name), `${key}: ${name}`);
   for (const name of Object.keys(director.CLIP_BEATS)) assert.ok(available.has(name), name);
-  for (const act of ['dance', 'stretch', 'jump', 'bow', 'wave', 'shrug', 'sit', 'stand', 'game', 'water', 'window', 'toss', 'laptop', 'hack', 'salute', 'clap']) for (const name of director.actClips(act)) assert.ok(available.has(name), name);
+  for (const act of ['dance', 'stretch', 'jump', 'bow', 'wave', 'shrug', 'sit', 'stand', 'game', 'water', 'window', 'toss', 'laptop', 'hack', 'salute', 'clap', 'cooler', 'dust']) for (const name of director.actClips(act)) assert.ok(available.has(name), name);
 });
 
 test('the motion file is complete and every clip stays in range', () => {
@@ -116,4 +116,37 @@ test('the new things you can ask for are understood, and ordinary questions are 
   const { requestedAct } = await load();
   for (const [text, act] of [['sit down with me', 'sit'], ['stand up', 'stand'], ['play your handheld', 'game'], ['water your plant please', 'water'], ['look out the window', 'window'], ['flip a coin', 'toss'], ['grab your laptop', 'laptop'], ['hack into the GPU', 'hack'], ['give me a salute', 'salute'], ['clap', 'clap']]) assert.equal(requestedAct(text), act, text);
   for (const text of ['why does my laptop overheat?', 'how do I water a cactus?', 'which gpu should I buy', 'write a sit-up tracker', 'explain window functions in SQL', 'what is a console application']) assert.equal(requestedAct(text), '', text);
+});
+
+test('she can be sent to the far ends of the room, and stays put in a narrow window', async () => {
+  const { requestedAct, planSteps, createDirector } = await load();
+  for (const [text, act] of [['say hi to the cooler', 'cooler'], ['wave at your pump', 'cooler'], ['wave to me!', 'wave'], ['dust the graphics card', 'dust']]) assert.equal(requestedAct(text), act, text);
+  for (const text of ['which cooler should I buy?', 'how do I clean my gpu fans?', 'check the cooler specs in README.md']) assert.equal(requestedAct(text), '', text);
+  assert.deepEqual(planSteps('dust', { posture: 'stand', spot: 'home' }), [{ walk: 'card' }, { clip: 'dust' }]);
+  assert.deepEqual(planSteps('cooler', { posture: 'sit', spot: 'home' }), [{ clip: 'sit-up' }, { walk: 'cooler' }, { clip: 'cooler' }]);
+  const director = createDirector();
+  for (let i = 0; i < 300; i++) assert.doesNotMatch(director.next({ mood: 'happy', compact: true, seconds: i * 60 }), /^(cooler|dust|water|window|console)$/);
+});
+
+test('typing presses keys down onto the board and never through it', async () => {
+  const { keyLift } = await import('../public/stage/penny-stage-hands.mjs');
+  let low = 1; let high = 0;
+  for (const side of [0, 1]) for (let finger = 0; finger < 4; finger++) for (let t = 0; t < 12; t += .02) { const lift = keyLift(t, finger, side); assert.ok(Number.isFinite(lift)); low = Math.min(low, lift); high = Math.max(high, lift); }
+  assert.ok(low >= 0 && low < .002, `lowest ${low}`);
+  assert.ok(high > .003 && high < .05, `highest ${high}`);
+});
+
+test('the face drawing never hides one of its controls behind a local of the same name', () => {
+  const source = fs.readFileSync(path.join(stage, 'penny-stage-face.mjs'), 'utf8');
+  const controls = [...source.matchAll(/uniform \w+ ([^;]+);/g)].flatMap(match => match[1].split(',').map(name => name.trim()));
+  assert.ok(controls.includes('tongue'));
+  for (const name of controls) assert.doesNotMatch(source, new RegExp(`^\\s*(?:float|vec[234])\\s[^;(]*\\b${name}\\s*=`, 'm'), name);
+});
+
+test('every mood has small looks of its own, and each one exists', async () => {
+  const { FACE_BEATS, FIDGETS, MOOD_FACES } = await import('../public/stage/penny-stage-face.mjs');
+  const { CLIP_BEATS } = await load();
+  for (const mood of Object.keys(MOOD_FACES)) assert.ok(FIDGETS[mood]?.length >= 2, mood);
+  for (const [look, seconds] of Object.values(FIDGETS).flat()) assert.ok(FACE_BEATS[look] && seconds > 0, look);
+  for (const [look] of Object.values(CLIP_BEATS).flat()) assert.ok(FACE_BEATS[look], look);
 });
