@@ -1,3 +1,8 @@
+// The installed app is a window, not a console program.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod desktop;
+
 use std::{
     env,
     fs::{self, OpenOptions},
@@ -465,7 +470,9 @@ fn packaged_env_vars(paths: &PackagedPaths, port: u16) -> Vec<(&'static str, Str
         ),
         (
             "PENNY_RUNTIME_IDLE_MS",
-            env::var("PENNY_RUNTIME_IDLE_MS").unwrap_or_else(|_| "300000".to_string()),
+            // The app checks in every 20 seconds while it is open or in the tray, so
+            // this only counts down once it has been closed.
+            env::var("PENNY_RUNTIME_IDLE_MS").unwrap_or_else(|_| "120000".to_string()),
         ),
     ]
 }
@@ -667,18 +674,41 @@ fn set_loading_status(window: &tauri::WebviewWindow, message: &str) {
 }
 
 fn main() {
+    let port = env_u16("PENNY_TAURI_PORT", 4317);
+    if !desktop::claim_single_instance(port) {
+        return;
+    }
+    desktop::toast::register();
     let server_state = PennyServer::default();
     let cleanup_state = server_state.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![
+            desktop::shell_info,
+            desktop::shell_set,
+            desktop::shell_notify,
+            desktop::shell_busy,
+            desktop::mini_show,
+            desktop::mini_hide,
+            desktop::mini_drag,
+            desktop::main_show,
+        ])
         .setup(move |app| {
-            let port = env_u16("PENNY_TAURI_PORT", 4317);
             let timeout = Duration::from_millis(env_u64("PENNY_TAURI_READY_TIMEOUT_MS", 30_000));
             let Some(window) = app.get_webview_window("main") else {
                 return Ok(());
             };
             let app_handle = app.handle().clone();
+            let settings_file = packaged_paths(&app_handle)
+                .map(|paths| paths.config_dir.join("penny-desktop.json"))
+                .unwrap_or_else(|_| PathBuf::from("penny-desktop.json"));
+            app.manage(desktop::Shell::load(settings_file, port));
+            desktop::watch_main(&window);
+            if let Err(error) = desktop::add_tray(&app_handle) {
+                eprintln!("Penny could not add her tray icon: {error}");
+            }
+            desktop::answer_second_launch(app_handle.clone());
 
             if let Err(message) =
                 start_penny_server(&app_handle, port, &server_state).map(|child| {
@@ -697,6 +727,19 @@ fn main() {
                     if let Ok(parsed) = tauri::Url::parse(&url) {
                         let _ = window.navigate(parsed);
                     }
+                    if app.state::<desktop::Shell>().settings().mini_on_start {
+                        let handle = app_handle.clone();
+                        thread::spawn(move || desktop::show_mini(&handle, false));
+                    }
+                    let revive_state = server_state.clone();
+                    desktop::keep_awake(app_handle.clone(), port, status_probe, move |app| {
+                        match start_penny_server(app, port, &revive_state) {
+                            Ok(Some(child)) => revive_state.set_child(child),
+                            Ok(None) => {}
+                            Err(_) => return false,
+                        }
+                        wait_for_penny_ready(port, timeout, Some(&revive_state)).is_ok()
+                    });
                 }
                 Err(message) => {
                     set_loading_status(&window, &message);

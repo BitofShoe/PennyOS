@@ -92,44 +92,35 @@ async function startModelFixture() {
       const latestUserMessage = messages.filter((message) => message && message.role === 'user').at(-1);
       const isWebReceiptTurn = String(latestUserMessage?.content || '').includes('Penny receipt canary');
       const isWebReadTurn = String(latestUserMessage?.content || '').includes('Read this web source:');
-      if (isWebReadTurn && body.stream !== true) {
-        const toolMessages = messages.filter((message) => message && message.role === 'tool');
-        const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
-        if (toolMessages.length === 0) {
-          sendJson(res, {
-            id: 'chatcmpl-cli-direct-read', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
-            choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-cli-direct-read', type: 'function', function: { name: 'read_web_page', arguments: JSON.stringify({ url: articleUrl }) } }] } }],
-          });
+      // The agent loop streams every step, so tool calls have to arrive as stream chunks too.
+      const answer = (id, { content = '', toolCall = null }) => {
+        const calls = toolCall ? [{ index: 0, id: `call-${id}`, type: 'function', function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) } }] : [];
+        const finish = toolCall ? 'tool_calls' : 'stop';
+        if (body.stream !== true) {
+          sendJson(res, { id: `chatcmpl-${id}`, object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
+            choices: [{ index: 0, finish_reason: finish, message: { role: 'assistant', content, ...(toolCall ? { tool_calls: calls } : {}) } }] });
           return;
         }
-        sendJson(res, {
-          id: 'chatcmpl-cli-direct-read-done', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
-          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: `WEB_SOURCE_RECEIPT_CANARY_42 read from ${articleUrl}` } }],
-        });
+        stats.streamingRequests += 1;
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'close' });
+        const chunk = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ id: `chatcmpl-${id}`, object: 'chat.completion.chunk', model: body.model || MODEL_ID, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+        if (toolCall) chunk({ role: 'assistant', content: '', tool_calls: calls });
+        else chunk({ content });
+        chunk({}, finish);
+        res.end('data: [DONE]\n\n');
+      };
+      const offered = (body.tools || []).map((tool) => tool.function?.name);
+      const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
+      const answered = messages.filter((message) => message && message.role === 'tool').length;
+      if (isWebReadTurn && offered.includes('read_web_page')) {
+        if (!answered) answer('cli-direct-read', { toolCall: { name: 'read_web_page', arguments: { url: articleUrl } } });
+        else answer('cli-direct-read-done', { content: `WEB_SOURCE_RECEIPT_CANARY_42 read from ${articleUrl}` });
         return;
       }
-      if (isWebReceiptTurn && body.stream !== true) {
-        const toolMessages = messages.filter((message) => message && message.role === 'tool');
-        if (toolMessages.length === 0) {
-          sendJson(res, {
-            id: 'chatcmpl-cli-web-search', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
-            choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-cli-web-search', type: 'function', function: { name: 'search_web', arguments: JSON.stringify({ query: 'Penny receipt canary', limit: 3 }) } }] } }],
-          });
-          return;
-        }
-        if (toolMessages.length === 1) {
-          const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
-          sendJson(res, {
-            id: 'chatcmpl-cli-web-read', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
-            choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-cli-web-read', type: 'function', function: { name: 'read_web_page', arguments: JSON.stringify({ url: articleUrl }) } }] } }],
-          });
-          return;
-        }
-        const articleUrl = `http://127.0.0.1:${server.address().port}/article`;
-        sendJson(res, {
-          id: 'chatcmpl-cli-web-done', object: 'chat.completion', created: 0, model: body.model || MODEL_ID,
-          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: `Penny deterministic web fixture: WEB_SOURCE_RECEIPT_CANARY_42 (${articleUrl})` } }],
-        });
+      if (isWebReceiptTurn && offered.includes('search_web')) {
+        if (!answered) answer('cli-web-search', { toolCall: { name: 'search_web', arguments: { query: 'Penny receipt canary', limit: 3 } } });
+        else if (answered === 1) answer('cli-web-read', { toolCall: { name: 'read_web_page', arguments: { url: articleUrl } } });
+        else answer('cli-web-done', { content: `Penny deterministic web fixture: WEB_SOURCE_RECEIPT_CANARY_42 (${articleUrl})` });
         return;
       }
       const reply = `Native CLI reply ${stats.chatRequests}.`;
@@ -543,8 +534,10 @@ test('native penny.exe owns sessions, rotates stale credentials, and streams det
     const firstUserMessage = persisted.messages.find((message) => message.role === 'user');
     assert.deepEqual(firstUserMessage.attachment, { imageCount: 1, hadTextFile: true, fileName: 'turn-note.md' });
     assert.doesNotMatch(JSON.stringify(sessionStore), /ATTACHMENT_SENTINEL_7b4f|data:image\/png;base64,/, 'session persistence must retain attachment metadata, never raw bytes');
-    assert.equal(model.stats.chatRequests, 3, 'deterministic web receipts should not require a fresh model call');
-    assert.equal(model.stats.streamingRequests, 1);
+    // One plain turn, a search (search, read, answer), a page read (read, answer), and two
+    // more plain turns: the model decides every step, and none is repeated.
+    assert.equal(model.stats.chatRequests, 8, 'every model call is a step of a turn');
+    assert.equal(model.stats.streamingRequests, 8, 'every step streams');
 
     const listed = await run(executable, ['sessions', 'list', '--json'], { env });
     assert.equal(listed.code, 0, listed.stderr || listed.stdout);

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { buildEngineArguments, createLocalEngineApi, explainFailure, matchesCompanion, normalizeSettings, thinkingBudgetFor } = require('../lib/penny-local-engine');
+const { buildEngineArguments, createLocalEngineApi, explainFailure, matchesCompanion, normalizeSettings } = require('../lib/penny-local-engine');
 const { createEndpointSwitch } = require('../lib/penny-endpoint-switch');
 const { createEngineController } = require('../lib/penny-local-engine-routes');
 
@@ -123,6 +123,10 @@ test('settings turn into engine arguments', () => {
   assert.match(args({}), /--host 127\.0\.0\.1 --port 9 .*--mmproj p\.gguf --fit-target 1800/);
   assert.match(args({}), /--spec-type draft-mtp --spec-draft-n-max 1( |$)/, 'used by itself, one token ahead, when the model has the layers');
   assert.doesNotMatch(args({ speculation: 'off' }), /--spec-type/);
+  const sized = (gigabytes, gpuMiB, settings) => buildEngineArguments({ model: { ...model, bytes: gigabytes * 1e9, projectorBytes: 1.6e9 }, settings: normalizeSettings(settings), port: 9, gpuMiB }).join(' ');
+  assert.match(sized(15.7, 16303), /--mmproj p\.gguf --no-mmproj-offload/, 'a model that is split keeps the card for its words');
+  assert.doesNotMatch(sized(8, 16303), /--no-mmproj-offload/);
+  assert.doesNotMatch(sized(15.7, 0), /--no-mmproj-offload/, 'unknown card: leave the engine to it');
   assert.match(args({ gpuLayers: 20, cpuMoeLayers: 12, contextSize: 65536 }), /--ctx-size 65536 .*--n-gpu-layers 20 --n-cpu-moe 12/);
   assert.doesNotMatch(args({ gpuLayers: 20 }), /--fit-target/);
   assert.match(args({ speculation: 'built-in', draftTokens: 2 }), /--spec-type draft-mtp --spec-draft-n-max 2/);
@@ -140,7 +144,7 @@ test('companion files match their own model only', () => {
 });
 
 test('thinking modes and failure messages are plain', () => {
-  assert.deepEqual([thinkingBudgetFor('auto', false), thinkingBudgetFor('auto', true), thinkingBudgetFor('off', true), thinkingBudgetFor('full', false)], [0, 1200, 0, -1]);
+  assert.deepEqual(['off', 'short', 'full', 'deep', 'nonsense'].map((thinking) => normalizeSettings({ thinking }).thinking), ['quick', 'medium', 'deep', 'deep', 'auto']);
   const start = (thinkingLevels, thinking) => buildEngineArguments({ model: { path: 'm.gguf', id: 'm', thinkingLevels }, settings: normalizeSettings({ thinking }), port: 9 }).join(' ');
   assert.match(start(['low', 'medium', 'high'], 'auto'), /--reasoning-effort low/, 'never left at the model\'s own highest level');
   assert.match(start(['low', 'medium', 'high'], 'full'), /--reasoning-effort high/);
@@ -185,4 +189,27 @@ test('a turn with no model explains itself, and wakes the last one when there is
   assert.equal(controller.describe().source, 'engine');
   hooks.onStopped('chat', { error: 'x' });
   assert.equal(controller.describe().source, 'configured');
+});
+
+test('the model rests only when asked to, only when quiet, and never mid-answer', async () => {
+  let clock = 1_000_000;
+  let minutes = 0;
+  let stopped = 0;
+  let state = 'ready';
+  const controller = createEngineController({
+    now: () => clock, log: () => {},
+    endpointSwitch: { active: () => null, setChat() {}, setEmbed() {} },
+    createEngine: () => ({ getRunning: () => ({ state, readyAt: 0 }), readConfig: () => ({ restAfterMinutes: minutes }), stop: async () => { stopped += 1; state = 'stopped'; } }),
+  });
+  clock += 86_400_000;
+  assert.equal(await controller.restIfQuiet(), false, 'off unless the user turns it on');
+  minutes = 15;
+  const over = controller.beginTurn();
+  clock += 3_600_000;
+  assert.equal(await controller.restIfQuiet(), false, 'a long answer is not a quiet spell');
+  over();
+  assert.equal(await controller.restIfQuiet(), false);
+  clock += 15 * 60_000;
+  assert.equal(await controller.restIfQuiet(), true);
+  assert.equal(stopped, 1);
 });

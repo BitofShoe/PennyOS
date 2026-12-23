@@ -789,3 +789,67 @@ test('runtime voice boost range has a visible track, not only a floating thumb',
   assert.match(css, /input\[type="range"\]\.input-lite::\-moz-range-track\s*\{/);
   assert.match(css, /input\[type="range"\]\.input-lite::\-moz-range-thumb\s*\{/);
 });
+
+test('a reply is read out part by part, starting after its first sentence', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const asked = [];
+  const revoked = [];
+  const events = [];
+  let urls = 0;
+  const wav = (samples) => {
+    const bytes = Buffer.alloc(44 + samples);
+    bytes.write('RIFF', 0); bytes.writeUInt32LE(36 + samples, 4); bytes.write('WAVEfmt ', 8); bytes.writeUInt32LE(16, 16);
+    bytes.write('data', 36); bytes.writeUInt32LE(samples, 40);
+    return new Blob([bytes], { type: 'audio/wav' });
+  };
+  const made = [];
+  const controller = createRuntimeVoiceController({
+    els,
+    AudioCtor: audio.FakeAudio,
+    AudioContextCtor: null,
+    URLApi: { createObjectURL(blob) { made.push(blob); urls += 1; return `blob:part-${urls}`; }, revokeObjectURL(url) { revoked.push(url); } },
+    onPlaybackEvent: (event) => events.push(event.type),
+    apiFetch: async (path, options) => { asked.push(JSON.parse(options.body).text); return { ok: true, status: 200, blob: async () => wav(100) }; },
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'eve' } });
+  controller.setEnabled(true);
+  const long = 'This is the first sentence of the reply. Here comes a second one that goes on for a while, so that it stands on its own. And then she adds a third thought, long enough to be heard as a part by itself.';
+  await controller.speak(long);
+  assert.equal(audio.instances.length, 1);
+  assert.equal(asked[0], 'This is the first sentence of the reply.');
+  assert.equal(asked.length, 2, 'the next part is recorded while the first one plays');
+
+  audio.instances[0].events.ended();
+  await settle();
+  assert.equal(audio.instances.length, 2);
+  assert.equal(events.includes('ended'), false, 'she has not finished talking yet');
+  audio.instances[1].events.ended();
+  await settle();
+  assert.equal(asked.join(' '), long);
+  assert.equal(events.filter((type) => type === 'ended').length, 1);
+  assert.equal(els.voiceStop.disabled, true);
+
+  await controller.replay();
+  assert.equal(made.at(-1).size, 44 + 200, 'replay is one recording of the whole reply');
+  controller.stop();
+
+  await controller.speak(long);
+  const before = asked.length;
+  controller.stop();
+  audio.instances.at(-1).events.ended();
+  await settle();
+  assert.equal(asked.length, before, 'nothing more is recorded once she is stopped');
+  assert.equal(controller.getPlaybackDiagnostics().active, false);
+});
+
+test('spoken text leaves out what only makes sense on screen', async () => {
+  const { spokenText, speechParts } = await import('../public/js/penny-speech-parts.mjs');
+  assert.equal(spokenText('## Title\n- **one** `thing`\n\n```js\nlet a;\n```\nSee [the docs](http://x.test/y) 😀'), 'Title\none thing\nSee the docs');
+  assert.deepEqual(speechParts('18.\n\nAll but nine ran away.'), ['18. All but nine ran away.']);
+  assert.deepEqual(speechParts('Version 3.5 is out now.'), ['Version 3.5 is out now.']);
+  assert.deepEqual(speechParts('```\ncode only\n```'), []);
+  assert.ok(speechParts('word '.repeat(400)).every((part) => part.length <= 380));
+});

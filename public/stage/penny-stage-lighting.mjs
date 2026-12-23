@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=19';
+import * as T from './engine.mjs?v=20';
 
 function studioReflection(renderer) {
   const studio = new T.Scene();
@@ -113,6 +113,13 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         vec3 dyed = mix(roots, ends, tips) * value;
         if (!gl_FrontFacing) diffuseColor.rgb = mix(vec3(.030, .022, .028), dyed * .55, pennyHair);
         else diffuseColor.rgb = mix(diffuseColor.rgb, dyed, pennyHair * mix(.84, 1.0, rear));
+        // Raised arms uncover the inside of the sleeve and pull it out like a wing. Nothing
+        // clean was ever painted there, so it is drawn as the jacket's own black lining.
+        float pulled = length(cross(dFdx(vViewPosition), dFdy(vViewPosition))) / max(length(cross(dFdx(pennyRest), dFdy(pennyRest))), 1e-9);
+        float under = (1.0 - pennyHair) * smoothstep(.038, .052, abs(pennyRest.x)) * smoothstep(.385, .405, pennyRest.y) * smoothstep(.612, .592, pennyRest.y) * smoothstep(-.034, -.020, pennyRest.z);
+        float muddy = smoothstep(.006, .022, paint.r - paint.b) * smoothstep(.40, .28, paint.r) * (1.0 - pennyTrim);
+        float lining = under * max(smoothstep(1.9, 3.2, pulled) * smoothstep(.050, .066, abs(pennyRest.x)), gl_FrontFacing ? muddy : 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.030, .028, .036) * (1.0 + .16 * sin(pennyRest.y * 260.0)), lining);
         roughnessFactor = mix(.79, .93, pennyCloth);
         roughnessFactor = mix(roughnessFactor, .55, pennyLeather);
         roughnessFactor = mix(roughnessFactor, .62, pennySkin);

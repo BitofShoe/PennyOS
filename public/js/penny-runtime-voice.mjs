@@ -5,6 +5,7 @@ import {
   estimateNativeVisemeDurationMs,
   rebindNativeVisemeTimelineGeneration,
 } from './penny-viseme-timeline.mjs';
+import { joinRecordings, speechParts } from './penny-speech-parts.mjs';
 
 function text(value = '') {
   return String(value || '').trim();
@@ -104,6 +105,7 @@ export function createRuntimeVoiceController({
   let lastAudioUrl = '';
   let lastPlaybackRate = 1;
   let lastVoice = '';
+  let speech = null; // the reply being read: its parts, and what has been recorded so far
   let pendingSpeech = null;
   let speaking = false;
   let statusMessage = '';
@@ -413,6 +415,7 @@ export function createRuntimeVoiceController({
     const hadGeneration = generationActive || !!activeAudio || !!activeMeter || nativePreparing;
     pendingSpeech?.abort();
     pendingSpeech = null;
+    if (speech) speech.over = true;
     if (activeAudio) {
       stopMeter('stop', activeAudio, stoppedGeneration);
       try {
@@ -446,7 +449,10 @@ export function createRuntimeVoiceController({
     audio.volume = 1;
     audio.addEventListener?.('ended', () => {
       if (activeAudio === audio && activeGeneration === generationId) {
+        if (speech && !speech.over && speech.at + 1 < speech.parts.length) { void continueSpeech(speech); return; }
         stopMeter('ended', audio, generationId);
+        if (activeUrl !== lastAudioUrl) revokeUrl(activeUrl);
+        pendingSpeech = null;
         activeAudio = null;
         activeUrl = '';
         speaking = false;
@@ -457,6 +463,9 @@ export function createRuntimeVoiceController({
     audio.addEventListener?.('error', () => {
       if (activeAudio === audio && activeGeneration === generationId) {
         stopMeter('error', audio, generationId);
+        if (speech) speech.over = true;
+        pendingSpeech?.abort();
+        pendingSpeech = null;
         activeAudio = null;
         activeUrl = '';
         speaking = false;
@@ -561,37 +570,85 @@ export function createRuntimeVoiceController({
     return text(els.voiceName?.value) || text(status.config?.voice) || lastVoice;
   }
 
+  async function record(phrase, signal) {
+    const res = await apiFetch('/api/penny/voice/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        text: phrase,
+        voice: currentVoice(),
+        gain: readGainFromEls(els),
+        speed: readSpeedFromEls(els),
+      }),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const payload = await res.json();
+        detail = payload?.error || '';
+      } catch {}
+      throw new Error(detail || `Voice request failed: ${res.status}`);
+    }
+    return res.blob();
+  }
+
+  // Records the part after the one that is playing, so there is no gap between them.
+  function recordAhead(current) {
+    const next = current.at + 1;
+    if (next >= current.parts.length) return;
+    current.ahead = record(current.parts[next], current.signal);
+    current.ahead.catch(() => { /* reported when its turn comes */ });
+  }
+
+  async function continueSpeech(current) {
+    const before = activeAudio;
+    if (activeMeter?.audio === before) stopMeter('part-ended', before);
+    try {
+      const blob = await current.ahead;
+      if (current.over || speech !== current) return;
+      current.at += 1;
+      current.blobs.push(blob);
+      const url = URLApi.createObjectURL(blob);
+      const spent = activeUrl;
+      const generationId = startGeneration();
+      const audio = attachAudio(url, generationId);
+      if (spent && spent !== lastAudioUrl) revokeUrl(spent);
+      audio.playbackRate = lastPlaybackRate;
+      recordAhead(current);
+      await playAudio(audio);
+      if (current.over || speech !== current) return;
+      publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
+      await Promise.allSettled([
+        audioAlignedVisemesEnabled ? null : startMeter(audio, generationId),
+        prepareNativeTimeline({ blob, phrase: current.parts[current.at], generationId, audio, url }),
+      ]);
+    } catch (error) {
+      if (current.over || speech !== current) return;
+      publishPlayback('request-error', { generationId: activeGeneration, reason: error?.message || 'Voice request failed' }, { audio: before });
+      stop();
+      statusMessage = error?.message || 'Voice failed';
+      logger?.warn?.(`[penny voice] ${error?.message || error}`);
+      updateControls();
+    }
+  }
+
   async function speak(value = '', { force = false, test = false } = {}) {
-    const phrase = text(value);
-    if (!phrase || (!enabled && !force) || status.ready !== true) return { ok: false, skipped: true };
+    if ((!enabled && !force) || status.ready !== true) return { ok: false, skipped: true };
+    const parts = speechParts(value);
+    const phrase = parts[0];
+    if (!phrase) return { ok: false, skipped: true };
     stop({ revoke: true });
     const generationId = startGeneration();
     const generation = new AbortController();
     pendingSpeech = generation;
+    const current = { parts, at: 0, blobs: [], signal: generation.signal, ahead: null, over: false };
+    speech = current;
     speaking = true;
     statusMessage = test ? 'Generating test voice...' : 'Generating voice...';
     updateControls();
     try {
-      const res = await apiFetch('/api/penny/voice/speech', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: generation.signal,
-        body: JSON.stringify({
-          text: phrase,
-          voice: currentVoice(),
-          gain: readGainFromEls(els),
-          speed: readSpeedFromEls(els),
-        }),
-      });
-      if (!res.ok) {
-        let detail = '';
-        try {
-          const payload = await res.json();
-          detail = payload?.error || '';
-        } catch {}
-        throw new Error(detail || `Voice request failed: ${res.status}`);
-      }
-      const blob = await res.blob();
+      const blob = await record(phrase, generation.signal);
       if (!generationActive || activeGeneration !== generationId) {
         publishPlayback('speak-skipped', { generationId, reason: 'generation-invalidated' });
         return { ok: false, skipped: true };
@@ -600,10 +657,12 @@ export function createRuntimeVoiceController({
         throw new Error('Browser object URL support is not available.');
       }
       const url = URLApi.createObjectURL(blob);
+      current.blobs.push(blob);
       lastAudioUrl = url;
       lastPlaybackRate = status.provider === 'pocket' ? readSpeedFromEls(els) : 1;
       const audio = attachAudio(url, generationId);
       audio.playbackRate = lastPlaybackRate;
+      recordAhead(current);
       await playAudio(audio);
       publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
       await Promise.allSettled([
@@ -630,7 +689,7 @@ export function createRuntimeVoiceController({
       updateControls();
       return { ok: false, error };
     } finally {
-      if (pendingSpeech === generation) {
+      if (pendingSpeech === generation && (current.over || parts.length === 1)) {
         pendingSpeech = null;
         updateControls();
       }
@@ -644,8 +703,19 @@ export function createRuntimeVoiceController({
   async function replay() {
     if (!lastAudioUrl) return { ok: false, skipped: true };
     stop();
+    const spoken = speech;
+    speech = null;
     const generationId = startGeneration();
+    let phrase = '';
+    let blob = null;
     try {
+      if (spoken?.blobs.length > 1) {
+        blob = await joinRecordings(spoken.blobs);
+        if (!generationActive || activeGeneration !== generationId) return { ok: false, skipped: true };
+        phrase = spoken.parts.slice(0, spoken.blobs.length).join(' ');
+        revokeUrl(lastAudioUrl);
+        lastAudioUrl = URLApi.createObjectURL(blob);
+      }
       const replayUrl = lastAudioUrl;
       const audio = attachAudio(replayUrl, generationId);
       audio.playbackRate = lastPlaybackRate;
@@ -655,7 +725,7 @@ export function createRuntimeVoiceController({
         audioAlignedVisemesEnabled
           ? Promise.resolve(publishPlayback('meter-skipped', { generationId, reason: 'native-viseme-timeline' }, { audio }))
           : startMeter(audio, generationId),
-        prepareNativeTimeline({ generationId, audio, url: replayUrl, cachedTimeline: lastNativeTimelineUrl === replayUrl ? lastNativeTimeline : null }),
+        prepareNativeTimeline({ blob, phrase, generationId, audio, url: replayUrl, cachedTimeline: lastNativeTimelineUrl === replayUrl ? lastNativeTimeline : null }),
       ]);
       statusMessage = 'Replaying voice';
       updateControls();
@@ -669,8 +739,8 @@ export function createRuntimeVoiceController({
   }
 
   const onVisibilityChange = () => {
-    if (documentRef?.visibilityState === 'hidden' && activeAudio) stop();
-    else if (documentRef?.visibilityState !== 'hidden') publishPlayback('visibility-resumed', { generationId: activeGeneration });
+    // She keeps talking when her window is covered or in the tray: that is when it helps most.
+    if (documentRef?.visibilityState !== 'hidden') publishPlayback('visibility-resumed', { generationId: activeGeneration });
   };
   documentRef?.addEventListener?.('visibilitychange', onVisibilityChange);
 

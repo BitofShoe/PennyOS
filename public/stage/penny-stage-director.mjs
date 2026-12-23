@@ -16,15 +16,61 @@ export const IDLE_POOLS = Object.freeze({
 
 // The bigger things she does when nothing is happening for a while.
 export const HABITS = Object.freeze({
-  calm: ['idle-stretch', 'coffee', 'idle-dance', 'console', 'idle-dance-2'],
-  happy: ['idle-dance', 'coffee', 'idle-party-2', 'idle-dance-2', 'idle-stretch', 'console'],
-  excited: ['idle-party', 'idle-dance', 'coffee', 'idle-party-2', 'console'],
-  surprised: ['idle-stretch', 'coffee', 'console'],
-  flirty: ['idle-dance', 'coffee', 'idle-stretch'],
-  smug: ['coffee', 'idle-stretch', 'idle-dance'],
-  annoyed: ['coffee', 'idle-stretch', 'console'],
-  thinking: ['coffee', 'console', 'idle-stretch'],
+  calm: ['toss', 'coffee', 'game', 'water', 'idle-stretch', 'window', 'idle-dance', 'type', 'console', 'idle-dance-2'],
+  happy: ['idle-dance', 'game', 'coffee', 'water', 'idle-party-2', 'toss', 'idle-dance-2', 'window', 'idle-stretch', 'console'],
+  excited: ['idle-party', 'game', 'idle-dance', 'toss', 'coffee', 'idle-party-2', 'console'],
+  surprised: ['idle-stretch', 'coffee', 'window', 'console'],
+  flirty: ['idle-dance', 'coffee', 'toss', 'window', 'idle-stretch'],
+  smug: ['toss', 'coffee', 'game', 'idle-stretch', 'idle-dance'],
+  annoyed: ['game', 'coffee', 'window', 'idle-stretch', 'console'],
+  thinking: ['window', 'coffee', 'type', 'console', 'toss', 'idle-stretch'],
 });
+
+// What a kind of work looks like. The app says which kind; she picks how.
+export const WORK_POOLS = Object.freeze({
+  code: ['type', 'type-2'],
+  command: ['hack'],
+  web: ['holo', 'holo-2'],
+  memory: ['holo-2', 'holo'],
+  tool: ['working'],
+});
+// On a long job she moves on to the next one of these now and then.
+const WORK_ROUND = ['code', 'command', 'web'];
+export function workKind(kind, spent, { compact = false } = {}) {
+  let now = WORK_POOLS[kind] ? kind : 'tool';
+  if (spent > 34) {
+    const from = Math.max(0, WORK_ROUND.indexOf(now));
+    now = WORK_ROUND[(from + Math.floor(spent / 34)) % WORK_ROUND.length];
+  }
+  // A small view has no room to walk about in.
+  return compact && (now === 'command' || now === 'tool') ? 'code' : now;
+}
+
+// Sitting around, on her own or with you.
+export const SEATED_IDLE = ['sit-lean', 'sit-chat-2', 'sit-swing', 'sit-chin', 'seat-idle-look', 'seat-idle-shift'];
+export const SEATED_LISTEN = ['sit-lean', 'seat-listen', 'sit-chin', 'seat-listen-2'];
+const SEATED_TALK = ['sit-chat', 'sit-chat-2'];
+
+// Where a clip happens and whether she sits, kneels or stands for it.
+const PLACES = { coffee: 'home', hack: 'hatch', water: 'sill', window: 'window', working: 'console' };
+export function clipNeeds(name) {
+  if (/^(sit-(chat|lean|chin|swing)|seat-|type|game)/.test(name)) return { posture: 'sit', spot: 'home' };
+  if (name === 'hack') return { posture: 'kneel', spot: 'hatch' };
+  return { posture: 'stand', spot: PLACES[name] || '' };
+}
+export const CHANGES = Object.freeze({ sit: { in: 'sit-down', out: 'sit-up' }, kneel: { in: 'hack-down', out: 'hack-up' } });
+
+// The steps from how she is now to doing `name`: get up, walk, sit down, do it.
+export function planSteps(name, { posture = 'stand', spot = 'home' } = {}) {
+  const needs = clipNeeds(name);
+  const steps = [];
+  const moves = !!needs.spot && needs.spot !== spot;
+  if (posture !== 'stand' && (posture !== needs.posture || moves)) steps.push({ clip: CHANGES[posture].out });
+  if (moves) steps.push({ walk: needs.spot });
+  if (needs.posture !== 'stand' && (posture !== needs.posture || moves)) steps.push({ clip: CHANGES[needs.posture].in });
+  steps.push({ clip: name });
+  return steps;
+}
 
 export const MOOD_CLIPS = Object.freeze({
   calm: ['idle-hip', 'idle-shift', 'idle-look'],
@@ -66,9 +112,19 @@ const ACTS = [
   ['bow', /\b(?:take|do|give\s+(?:me|us))\s+a\s+(?:little\s+)?bow\b/],
   ['jump', /^(?:please\s+)?(?:jump|hop)\s+(?:up|for\s+(?:joy|me)|around)\b[^?]{0,12}$|\bdo\s+a\s+(?:little\s+)?jump\b|^(?:please\s+)?jump(?:\s+(?:for\s+me|please|penny|now|again))*[\s!.~]*$/],
   ['shrug', /\bshrug\s+(?:for|at)\b|\bgive\s+(?:me|us)\s+a\s+shrug\b/],
+  ['stand', /\b(?:stand|get)\s+up\b[^?]{0,14}$|\bon\s+your\s+feet\b/],
+  ['sit', /\b(?:sit\s+(?:down|with\s+me)|take\s+a\s+seat|have\s+a\s+seat)\b|^(?:please\s+)?sit(?:\s+(?:please|penny|now))*[\s!.~]*$/],
+  ['game', /\bplay\s+(?:a|your|some|with\s+your)\s+(?:little\s+|video\s+|hand\s*held\s*)?(?:games?|console|handheld)\b/],
+  ['water', /\bwater\s+(?:the|your)\s+(?:little\s+)?plant\b/],
+  ['window', /\blook\s+out\s+(?:of\s+)?(?:the|your)\s+window\b/],
+  ['toss', /\b(?:flip|toss)\s+(?:a|the|your)\s+coin\b/],
+  ['laptop', /\b(?:use|open|grab|get\s+on)\s+your\s+laptop\b/],
+  ['hack', /\bhack\s+(?:into\s+)?(?:the|your)\s+(?:gpu|graphics\s+card|mainframe|floor)\b/],
+  ['salute', /\bsalute\b[^?]{0,14}$/],
+  ['clap', /^(?:please\s+)?clap\b[^?]{0,16}$|\bgive\s+(?:me|us)\s+a\s+(?:round\s+of\s+applause|clap)\b/],
   ['console', /\b(?:go|walk|head)\s+(?:over\s+)?to\s+(?:your|the)\s+(?:console|computer|workstation|station|other\s+desk)\b/],
 ];
-const ACT_CLIPS = { dance: ['idle-party', 'idle-party-2'], stretch: ['idle-stretch'], jump: ['excited-3'] };
+const ACT_CLIPS = { dance: ['idle-party', 'idle-party-2'], stretch: ['idle-stretch'], jump: ['excited-3'], sit: ['sit-chat-2', 'sit-lean'], stand: ['idle-shift'], laptop: ['type'] };
 export function requestedAct(text) {
   const line = String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!line || line.length > 160 || /\b(?:don't|do not|stop|never)\b/.test(line)) return '';
@@ -103,6 +159,9 @@ export const CLIP_BEATS = Object.freeze({
   flirty: [['wink', 1.15, .95]],
   facepalm: [['shut', .8, 1.9]],
   bow: [['content', .6, 1.9]],
+  toss: [['content', 5.7, 1.2]],
+  water: [['content', 2.4, 1.9]],
+  clap: [['laugh', .4, 2.0]],
   coffee: [['sip', 2.75, 1.25], ['content', 4.15, 1.2]],
 });
 
@@ -110,6 +169,9 @@ export function createDirector({ random = Math.random } = {}) {
   const recent = [];
   let habitAt = 24;
   let habitCount = 0;
+  // Left alone she sits for a while, then stands for a while.
+  let spell = { seated: false, until: 38 + random() * 30 };
+  let linger = { pool: null, until: 0 };
 
   function pick(pool) {
     const fresh = pool.filter(name => !recent.includes(name));
@@ -125,16 +187,33 @@ export function createDirector({ random = Math.random } = {}) {
     moodClip: mood => pick(MOOD_CLIPS[mood] || MOOD_CLIPS.calm),
     // Something happened, so the next big idle action waits its turn again.
     settle(seconds) { habitAt = seconds + 20 + random() * 16; },
-    next({ reaction = 'idle', mood = 'calm', talking = false, listening = false, subtle = false, seconds = 0, playedReaction = '' }) {
+    work: kind => pick(WORK_POOLS[kind] || WORK_POOLS.tool),
+    linger(pool, until) { linger = { pool, until }; },
+    // `seated` is true in conversation: she stays on her seat and faces you.
+    next({ reaction = 'idle', mood = 'calm', talking = false, listening = false, subtle = false, seconds = 0, playedReaction = '', seated = false, compact = false }) {
       if (reaction !== 'idle' && REACTION_POOLS[reaction] && !(ONCE.has(reaction) && playedReaction === reaction)) return pick(REACTION_POOLS[reaction]);
+      if (seated && !subtle) {
+        linger.pool = null;
+        spell = { seated: true, until: seconds + 14 + random() * 14 };
+        if (talking) return random() < .4 ? pick(SEATED_TALK) : pick(TALK_POOLS[mood] || TALK_POOLS.calm);
+        return pick(listening ? SEATED_LISTEN : SEATED_IDLE);
+      }
       if (talking) return pick(TALK_POOLS[mood] || TALK_POOLS.calm);
       if (listening) return pick(LISTEN);
       if (subtle) return pick(['idle', 'idle-look', 'idle-shift']);
+      if (linger.pool && seconds < linger.until) return pick(linger.pool);
+      linger.pool = null;
       if (seconds >= habitAt) {
-        const habits = HABITS[mood] || HABITS.calm;
-        habitAt = seconds + 26 + random() * 22;
-        return habits[habitCount++ % habits.length];
+        const habits = (HABITS[mood] || HABITS.calm).filter(name => !compact || !/^(water|window|console)$/.test(name));
+        habitAt = seconds + 24 + random() * 20;
+        const habit = habits[habitCount++ % habits.length];
+        if (habit === 'game') linger = { pool: ['game'], until: seconds + 20 };
+        if (habit === 'type') linger = { pool: ['type', 'type-2'], until: seconds + 18 };
+        spell = { seated: clipNeeds(habit).posture === 'sit', until: seconds + 26 + random() * 26 };
+        return habit;
       }
+      if (seconds >= spell.until) spell = { seated: !spell.seated, until: seconds + 30 + random() * 34 };
+      if (spell.seated) return pick(SEATED_IDLE);
       return pick(IDLE_POOLS[mood] || IDLE_POOLS.calm);
     },
   };

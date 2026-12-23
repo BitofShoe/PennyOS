@@ -51,7 +51,7 @@
       "additionalProperties": false
     },
     "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
-    "streamEvents": { "type": "array", "items": { "enum": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"] }, "uniqueItems": true }
+    "streamEvents": { "type": "array", "items": { "enum": ["status", "tool", "thinking.delta", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"] }, "uniqueItems": true }
   },
   "additionalProperties": false,
   "$defs": {

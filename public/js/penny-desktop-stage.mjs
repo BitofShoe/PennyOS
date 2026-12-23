@@ -76,7 +76,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
   function turn() {
     if (!active) return;
     renderer?.react({ reaction: shell.dataset.pennyReaction || 'idle', mood: shell.dataset.mood || 'calm',
-      speaking: shell.dataset.pennySpeaking === '1' });
+      speaking: shell.dataset.pennySpeaking === '1', work: shell.dataset.pennyWork || '' });
   }
 
   function say(message) {
@@ -105,7 +105,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     try {
       if (!renderer) {
         say('Opening Penny’s room…');
-        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=19')
+        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=20')
           .then(module => module.createPennyStageRenderer({ host, stage, getMotionMode,
             onCoffeeAvailability: available => { coffee.disabled = !available; } }));
         renderer = await opening;
@@ -166,7 +166,13 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
   chat.addEventListener('input', event => { if (active && event.target.matches('textarea')) renderer?.listen(); });
   window.addEventListener('resize', updateLayout);
   chat.addEventListener('transitionend', event => { if (event.target === chat) updateLayout(); });
-  new MutationObserver(turn).observe(shell, { attributes: true, attributeFilter: ['data-penny-reaction', 'data-penny-speaking', 'data-mood'] });
+  new MutationObserver(turn).observe(shell, { attributes: true, attributeFilter: ['data-penny-reaction', 'data-penny-speaking', 'data-penny-work', 'data-mood'] });
+
+  // Hidden in the tray, she does not need the graphics card for this window.
+  window.addEventListener('penny:window', event => {
+    if (!active || !renderer) return;
+    if (event.detail?.visible) { updateLayout(); renderer.resume(); } else renderer.pause();
+  });
 
   if (preferences.active) void openStage(false);
   return {

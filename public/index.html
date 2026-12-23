@@ -169,6 +169,13 @@
                     <div class="emoji-grid" id="emojiGrid"></div>
                   </div>
                 </div>
+                <div class="thinking-anchor">
+                  <button id="thinkingBtn" class="thinking-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="thinkingMenu" title="How long she thinks before answering"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8 14c-2-1-3-3-3-5a7 7 0 0 1 14 0c0 2-1 4-3 5v1H8z"/></svg><span class="thinking-word">Thinking:</span> <span id="thinkingLabel">Auto</span></button>
+                  <div id="thinkingMenu" class="thinking-menu" role="menu" aria-label="How long she thinks" hidden>
+                    <p id="thinkingNote" class="card-note" hidden>The model running now answers without a thinking step, so this changes nothing yet.</p>
+                    <label class="check-row compact"><input type="checkbox" data-show-thinking /><span>Show her thinking in the chat</span></label>
+                  </div>
+                </div>
                 <button id="stopTurn" class="secondary-btn tiny stop-turn" type="button" hidden>Stop</button>
                 <button id="send" class="send-btn" type="button">Send</button>
               </div>
@@ -251,6 +258,15 @@
                 <div class="engine-foot">
                   <label class="check-row compact"><input id="engineAutoStart" type="checkbox" /><span>Start my last model when PennyOS opens</span></label>
                   <label class="check-row compact"><input id="engineMemoryModel" type="checkbox" /><span>Also run the small memory-search model (uses the processor, not the graphics card)</span></label>
+                  <label class="field"><span>When you are not talking to her</span>
+                    <select id="engineRest" class="input-lite">
+                      <option value="0">Keep her model ready the whole time</option>
+                      <option value="15">Free the graphics card after 15 minutes</option>
+                      <option value="30">Free the graphics card after 30 minutes</option>
+                      <option value="60">Free the graphics card after 1 hour</option>
+                      <option value="180">Free the graphics card after 3 hours</option>
+                    </select></label>
+                  <p class="card-note">Your next message wakes the model again, which takes a few seconds.</p>
                 </div>
                 <details class="settings-details">
                   <summary>Model folders and engine</summary>
@@ -418,6 +434,20 @@
 
                 <div class="card-note" id="expressionDecisionNote">
                   Her face follows the conversation unless you pin a mood here.
+                </div>
+
+                <label class="check-row compact"><input type="checkbox" data-show-thinking /><span>Show her thinking in the chat</span></label>
+                <div class="card-note">Off by default. How long she thinks is set next to the message box.</div>
+
+                <div class="mode-block" id="miniSettings">
+                  <div class="mode-title">Mini Penny</div>
+                  <p class="card-note">A small window with Penny and this conversation, next to the clock. Close PennyOS and she keeps working there.</p>
+                  <button id="openMini" class="secondary-btn" type="button">Open mini Penny</button>
+                  <label class="check-row compact"><input type="checkbox" data-shell-setting="keepInTray" /><span>Keep Penny running in the tray when I close PennyOS</span></label>
+                  <label class="check-row compact"><input type="checkbox" data-shell-setting="miniOnStart" /><span>Show mini Penny when PennyOS starts</span></label>
+                  <label class="check-row compact"><input type="checkbox" data-shell-setting="miniOnTop" /><span>Keep mini Penny on top of other windows</span></label>
+                  <label class="check-row compact"><input type="checkbox" data-shell-setting="notify" /><span>Notify me when she finishes and I am in another app</span></label>
+                  <p class="card-note" id="miniNote" role="status"></p>
                 </div>
 
                 <div class="mode-block" id="replyRouteBlock" hidden>
@@ -661,6 +691,7 @@
       </div>
     </div>
 
+  <script src="/js/penny-quiet-frames.js"></script>
   <script type="module" src="/app.js?v=20261223a"></script>
 </body>
 </html>

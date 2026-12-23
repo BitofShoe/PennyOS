@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Penny</title>
+    <link rel="stylesheet" href="/penny-mini.css?v=1" />
+  </head>
+  <body>
+    <div class="mini" id="mini" data-state="away">
+      <header class="bar" id="miniBar">
+        <span class="lamp" aria-hidden="true"></span>
+        <p class="who"><strong>Penny</strong><span id="miniStatus" role="status">Connecting…</span></p>
+        <button id="miniVoice" type="button" aria-pressed="false" aria-label="Read replies aloud" title="Read replies aloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 4V6L8 10zM16 9c1 1 1 5 0 6M19 7c2 3 2 7 0 10"/></svg></button>
+        <button id="miniNew" type="button" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="miniOpen" type="button" aria-label="Open PennyOS" title="Open PennyOS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M10 6H5v13h13v-5"/></svg></button>
+        <button id="miniHide" type="button" aria-label="Hide" title="Hide. She keeps working."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      </header>
+      <section class="room" id="miniStage" aria-label="Penny in her room">
+        <div class="canvas" id="miniCanvas" role="img" aria-label="Penny"></div>
+        <p class="doing" id="miniDoing" aria-hidden="true"></p>
+      </section>
+      <main class="talk" id="miniTalk" aria-live="polite" tabindex="0" aria-label="Conversation"></main>
+      <section class="ask" id="miniAsk" aria-live="assertive" hidden></section>
+      <form class="write" id="miniForm">
+        <textarea id="miniText" rows="1" maxlength="20000" placeholder="Message Penny" aria-label="Message Penny" enterkeyhint="send"></textarea>
+        <button class="send" id="miniSend" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-7-6 16-3-7z"/></svg></button>
+        <button class="stop" id="miniStop" type="button" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      </form>
+    </div>
+    <script type="module" src="/js/penny-mini.mjs?v=1"></script>
+  </body>
+</html>

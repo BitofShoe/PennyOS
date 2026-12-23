@@ -15,10 +15,12 @@ function motionClips() {
 test('every performance the director can choose exists in the motion file', async () => {
   const director = await load();
   const available = new Set([...motionClips().info.clips.map(clip => clip.name), 'coffee', 'console']);
-  const pools = [director.IDLE_POOLS, director.HABITS, director.MOOD_CLIPS, director.TALK_POOLS, director.REACTION_POOLS];
+  for (const name of [...available]) available.add(`seat-${name}`);
+  const pools = [director.IDLE_POOLS, director.HABITS, director.MOOD_CLIPS, director.TALK_POOLS, director.REACTION_POOLS, director.WORK_POOLS,
+    { seated: [...director.SEATED_IDLE, ...director.SEATED_LISTEN], changes: Object.values(director.CHANGES).flatMap(change => [change.in, change.out]) }];
   for (const pool of pools) for (const [key, names] of Object.entries(pool)) for (const name of names) assert.ok(available.has(name), `${key}: ${name}`);
   for (const name of Object.keys(director.CLIP_BEATS)) assert.ok(available.has(name), name);
-  for (const act of ['dance', 'stretch', 'jump', 'bow', 'wave', 'shrug']) for (const name of director.actClips(act)) assert.ok(available.has(name), name);
+  for (const act of ['dance', 'stretch', 'jump', 'bow', 'wave', 'shrug', 'sit', 'stand', 'game', 'water', 'window', 'toss', 'laptop', 'hack', 'salute', 'clap']) for (const name of director.actClips(act)) assert.ok(available.has(name), name);
 });
 
 test('the motion file is complete and every clip stays in range', () => {
@@ -75,4 +77,43 @@ test('plain requests are acted out and ordinary sentences are left alone', async
     ['wave to me!', 'wave'], ['Hey Penny', 'wave'], ['have a stretch', 'stretch'], ['jump for joy', 'jump'], ['take a bow', 'bow'], ['walk over to your console', 'console']]) assert.equal(requestedAct(text), act, text);
   for (const text of ['Search the web for the best coffee grinder', 'write a function called dance', 'the wave function collapses', "don't take a sip", 'hey what is in README.md?',
     'explain shock waves', 'stretch the image to 400px', 'how do I jump to a line in vim?', '', 'read the coffee.txt file', 'dance music recommendations', 'jump to line 40', 'jump for loops explained']) assert.equal(requestedAct(text), '', text);
+});
+
+test('she gets up, walks over and settles before starting something else', async () => {
+  const { planSteps } = await load();
+  assert.deepEqual(planSteps('type', { posture: 'stand', spot: 'home' }), [{ clip: 'sit-down' }, { clip: 'type' }]);
+  assert.deepEqual(planSteps('hack', { posture: 'sit', spot: 'home' }), [{ clip: 'sit-up' }, { walk: 'hatch' }, { clip: 'hack-down' }, { clip: 'hack' }]);
+  assert.deepEqual(planSteps('seat-talk-1', { posture: 'kneel', spot: 'hatch' }), [{ clip: 'hack-up' }, { walk: 'home' }, { clip: 'sit-down' }, { clip: 'seat-talk-1' }]);
+  assert.deepEqual(planSteps('coffee', { posture: 'sit', spot: 'home' }), [{ clip: 'sit-up' }, { clip: 'coffee' }]);
+  assert.deepEqual(planSteps('sit-chat', { posture: 'sit', spot: 'home' }), [{ clip: 'sit-chat' }]);
+  assert.deepEqual(planSteps('holo', { posture: 'stand', spot: 'hatch' }), [{ clip: 'holo' }]);
+});
+
+test('in conversation she sits with you; on her own she does not sit forever', async () => {
+  const { createDirector, clipNeeds, SEATED_IDLE } = await load();
+  const director = createDirector();
+  for (let i = 0; i < 40; i++) {
+    assert.ok(SEATED_IDLE.includes(director.next({ seated: true, seconds: i * 200 })));
+    assert.match(director.next({ seated: true, talking: true, seconds: i * 200 }), /^(sit-chat|talk|idle|shrug|smug)/);
+  }
+  const postures = new Set();
+  for (let i = 0; i < 300; i++) postures.add(clipNeeds(director.next({ seconds: 9000 + i * 7 })).posture);
+  assert.deepEqual([...postures].sort(), ['sit', 'stand']);
+});
+
+test('the kind of work decides how it looks, and long jobs do not freeze into one pose', async () => {
+  const { workKind, WORK_POOLS } = await load();
+  assert.equal(workKind('code', 3), 'code');
+  assert.equal(workKind('web', 3), 'web');
+  assert.equal(workKind('something new', 3), 'tool');
+  assert.equal(workKind('command', 3, { compact: true }), 'code');
+  const seen = new Set();
+  for (let spent = 0; spent < 200; spent += 5) { const kind = workKind('code', spent); assert.ok(WORK_POOLS[kind]); seen.add(kind); }
+  assert.ok(seen.size >= 3);
+});
+
+test('the new things you can ask for are understood, and ordinary questions are left alone', async () => {
+  const { requestedAct } = await load();
+  for (const [text, act] of [['sit down with me', 'sit'], ['stand up', 'stand'], ['play your handheld', 'game'], ['water your plant please', 'water'], ['look out the window', 'window'], ['flip a coin', 'toss'], ['grab your laptop', 'laptop'], ['hack into the GPU', 'hack'], ['give me a salute', 'salute'], ['clap', 'clap']]) assert.equal(requestedAct(text), act, text);
+  for (const text of ['why does my laptop overheat?', 'how do I water a cactus?', 'which gpu should I buy', 'write a sit-up tracker', 'explain window functions in SQL', 'what is a console application']) assert.equal(requestedAct(text), '', text);
 });

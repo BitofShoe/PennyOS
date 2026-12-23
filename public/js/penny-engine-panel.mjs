@@ -48,6 +48,7 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
   const list = el('engineList');
   if (!list) return null;
   let status = null;
+  const openedAt = Date.now();
   let timer = 0;
   let openModel = '';
   let visible = false;
@@ -143,7 +144,7 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
             min: 0, max: model.layers || 99, value: Number(draft.gpuLayers) || 0, format: (value) => `${value} of ${model.layers || '?'}`, onInput: (value) => set('gpuLayers', value) }),
         !auto && model.experts > 0 && range({ label: 'Expert layers kept in system memory', hint: 'This model only uses a few experts at a time, so moving them costs less speed than moving whole layers.',
           min: 0, max: model.layers || 99, value: draft.cpuMoeLayers, format: (value) => `${value} of ${model.layers || '?'}`, onInput: (value) => set('cpuMoeLayers', value) }),
-        node('details', { class: 'settings-details' }, node('summary', { text: 'Speed, thinking and more' }), node('div', { class: 'settings-details-body' },
+        node('details', { class: 'settings-details' }, node('summary', { text: 'Speed and more' }), node('div', { class: 'settings-details-body' },
           choice({ label: 'Drafting ahead', value: draft.speculation, options: drafting, onChange: (value) => set('speculation', value, { again: true }),
             hint: model.draftLayers || model.companions.length
               ? 'Guesses a few words ahead and checks them together. The answer stays the same; it mostly helps code and file edits.'
@@ -151,14 +152,12 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
           draft.speculation === 'companion' && choice({ label: 'Helper model', value: draft.draftModel, onChange: (value) => set('draftModel', value),
             options: [['', 'Best match'], ...model.companions.map((item) => [item.id, `${item.label} (${gb(item.bytes / 1048576)})`])] }),
           ['built-in', 'companion'].includes(draft.speculation) && range({ label: 'Words to draft', min: 1, max: 8, value: draft.draftTokens, format: String, onInput: (value) => set('draftTokens', value) }),
-          model.supportsThinking && choice({ label: 'Thinking before answering', value: draft.thinking, onChange: (value) => set('thinking', value),
-            options: [['auto', 'Only when working with files or the web'], ['off', 'Never'], ['short', 'Briefly'], ['full', 'As long as she needs']] }),
           choice({ label: 'Context memory quality', value: draft.cacheType, onChange: (value) => set('cacheType', value),
             options: [['f16', 'Full (most memory)'], ['q8_0', 'High (recommended)'], ['q4_0', 'Compact (least memory)']] }),
           model.hasVision && node('label', { class: 'check-row compact' }, (() => {
             const box = node('input', { type: 'checkbox' }); box.checked = draft.vision === true;
             box.addEventListener('change', () => set('vision', box.checked)); return box;
-          })(), node('span', { text: 'Let her see images (uses about 1 GB more)' })),
+          })(), node('span', { text: 'Let her see images (uses 1 to 2 GB more; a model too big for your graphics card reads them on the processor, about 15 seconds each)' })),
           node('label', { class: 'field' }, node('span', { class: 'field-head' }, node('b', { text: 'Extra llama.cpp options' })),
             node('input', { class: 'input-lite', type: 'text', value: draft.extraArgs || '', spellcheck: false, placeholder: '--threads 8', oninput: (event) => { draft.extraArgs = event.target.value; } })))),
         node('div', { class: 'settings-action-row' },
@@ -221,6 +220,7 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
     if (!chat.length) list.append(node('p', { class: 'setup-hint', text: 'No models found yet. Download one in LM Studio, or add the folder where you keep GGUF files below.' }));
     el('engineAutoStart').checked = status.autoStart;
     el('engineMemoryModel').checked = status.memoryModel;
+    el('engineRest').value = [...el('engineRest').options].some((option) => option.value === String(status.restAfterMinutes)) ? String(status.restAfterMinutes) : '0';
     el('engineFolders').replaceChildren(...status.modelFolders.map((folder) => node('li', { text: folder })));
     const engines = el('enginePath');
     if (document.activeElement !== engines) {
@@ -254,7 +254,9 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
   function schedule() {
     window.clearTimeout(timer);
     const loading = status?.running?.state === 'loading';
-    if (visible || loading) timer = window.setTimeout(() => refresh({ quiet: true }), loading ? 1000 : 6000);
+    // Right after the app opens, her last model is about to start on its own.
+    const waking = Date.now() - openedAt < 45_000 && status?.autoStart !== false && status?.running?.state !== 'ready';
+    if (visible || loading || waking) timer = window.setTimeout(() => refresh({ quiet: true }), loading ? 1000 : waking ? 1500 : 6000);
   }
 
   async function run(work, done = '') {
@@ -269,6 +271,7 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
 
   el('engineAutoStart').addEventListener('change', (event) => run(() => call('/options', { autoStart: event.target.checked }), 'Saved.'));
   el('engineMemoryModel').addEventListener('change', (event) => run(() => call('/options', { memoryModel: event.target.checked }), 'Saved.'));
+  el('engineRest').addEventListener('change', (event) => run(() => call('/options', { restAfterMinutes: Number(event.target.value) }), 'Saved.'));
   el('engineAddFolderBtn').addEventListener('click', () => run(async () => { await call('/options', { addFolder: el('engineAddFolder').value }); el('engineAddFolder').value = ''; }, 'Folder added.'));
   el('enginePath').addEventListener('change', (event) => run(() => call('/options', { enginePath: event.target.value }), 'Penny will use that engine next time a model starts.'));
   el('engineLog').closest('details').addEventListener('toggle', async (event) => {
@@ -282,6 +285,6 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
     // Penny can wake the last model by herself, so sending is fine even when nothing is loaded.
     canServe: () => Boolean(status && (status.connection.source !== 'configured' || ['ready', 'loading'].includes(status.running.state)
       || (status.lastModelId && status.models.some((model) => model.id === status.lastModelId && model.openable)))),
-    summary: () => status && { state: status.running.state, label: status.running.modelLabel, connection: status.connection },
+    summary: () => status && { state: status.running.state, label: status.running.modelLabel, connection: status.connection, thinks: status.running.state === 'ready' ? status.running.thinks : null },
   };
 }

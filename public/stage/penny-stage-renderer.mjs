@@ -1,26 +1,42 @@
-import * as T from './engine.mjs?v=19';
+import * as T from './engine.mjs?v=20';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=19';
-import { finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=19';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=19';
-import { loadMotion } from './penny-stage-motion.mjs?v=19';
-import { furnishBay } from './penny-stage-room.mjs?v=19';
-import { CLIP_BEATS, REACTION_FACES, actClips, createDirector, requestedAct, settledMood } from './penny-stage-director.mjs?v=19';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=20';
+import { finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=20';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=20';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=20';
+import { furnishBay } from './penny-stage-room.mjs?v=20';
+import { createProps } from './penny-stage-props.mjs?v=20';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=20';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
 const HELD_CUP_START = 1.43;
 const HELD_CUP_END = 5.27;
-const HOME = { x: 0, z: 0, turn: 0 };
-const CONSOLE = { x: .56, z: -.20, turn: 1.02 };
+// Her marks in the room: where she stands and which way she faces once there.
+const SPOTS = {
+  home: { x: 0, z: 0, turn: 0 },
+  console: { x: .56, z: -.20, turn: 1.02 },
+  hatch: { x: .530, z: -.165, turn: -.15 },
+  sill: { x: .150, z: -.430, turn: 2.25 },
+  window: { x: .080, z: -.425, turn: 2.62 },
+};
+const HOME = SPOTS.home;
+// The way round her seat.
+const ROUND = { x: .205, z: .005 };
 const CHEAT = 1.22;
+const COMPANY = 75;
 const FAST = .24;
 const EASY = .55;
 const POKES = ['wave', 'shrug', 'laugh', 'surprised', 'annoyed'];
+const CHANGING = new Set(Object.values(CHANGES).flatMap(change => [change.in, change.out]));
+const CAN_SIT = new Set(SEATABLE);
+const plain = name => name.replace(/^seat-/, '');
 
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+// rises to 1 for `long` seconds out of every `every`
+const smoothPulse = (time, every, long) => { const t = time % every; return t > long ? 0 : Math.min(1, Math.sin(t / long * Math.PI) * 1.7); };
 const turnBetween = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 export async function createPennyStageRenderer({ host, stage, getMotionMode, onCoffeeAvailability }) {
@@ -40,17 +56,18 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
   let lighting;
   try {
-    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=19');
+    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=20');
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=19', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=20', root);
 
     let head;
     let patch;
     let rotor;
     let mug;
     let rig;
+    const hands = {};
     let paintedBody = false;
     const signalMaterials = new Set();
     const outlined = [];
@@ -59,6 +76,8 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       if (node.name === 'CoolingRotor') rotor = node;
       if (name.includes('pickup pivot')) mug = node;
       if (name.includes('mixamo body rig')) rig = node;
+      if (node.isBone && /mixamorigrighthand$/i.test(node.name.replace(/[:_]/g, ''))) hands.hand = node;
+      if (node.isBone && /mixamorigrighthandmiddle1$/i.test(node.name.replace(/[:_]/g, ''))) hands.knuckle = node;
       if (node.isBone && /mixamorighead$/i.test(node.name.replace(/[:_]/g, ''))) head = node;
       if (!node.isMesh) return;
       node.frustumCulled = !node.isSkinnedMesh;
@@ -76,6 +95,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     for (const mesh of outlined) inkOutline(mesh);
     const face = createLiveFace(patch);
     const room = furnishBay(root, { keep: [rotor, mug].filter(Boolean) });
+    const props = createProps(root, { bones: hands, pulse: room.pulse });
 
     // The cup keeps its own track, so blending her body never drags it off the desk.
     const mixer = new T.AnimationMixer(root);
@@ -118,10 +138,17 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     const place = { ...HOME };
     let trip = null;
     let visitUntil = -1;
+    let spot = 'home';
+    let posture = 'stand';
+    let drop = 0;
+    // the job in hand, and how long you two have been talking
+    let work = null;
+    let companyUntil = -1;
     // view
     let width = 1;
     let height = 1;
     let compact = false;
+    let near = 0;
     let chatShown = true;
     let shift = 0;
     let push = 0;
@@ -194,6 +221,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       const next = takeAction(name);
       if (!next) return;
       const loops = name === 'walk';
+      for (const [kind, change] of Object.entries(CHANGES)) { if (name === change.in) posture = kind; if (name === change.out) posture = 'stand'; }
       next.reset().setLoop(loops ? T.LoopRepeat : T.LoopOnce, loops ? Infinity : 1);
       next.clampWhenFinished = true;
       next.setEffectiveTimeScale(1).setEffectiveWeight(layers.length ? 0 : 1).play();
@@ -207,7 +235,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       current = next;
       currentName = name;
       if (asked !== name) asked = '';
-      beats = (CLIP_BEATS[name] || []).map(([beat, start, length]) => ({ beat, start, length }));
+      beats = (CLIP_BEATS[plain(name)] || []).map(([beat, start, length]) => ({ beat, start, length }));
       stage.dataset.clip = name;
       dirty = true;
     }
@@ -230,48 +258,90 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
     const holdingCup = () => currentName === 'coffee' && current.time >= HELD_CUP_START && current.time < HELD_CUP_END;
 
-    // Cut to something now, unless she has to put the cup down first.
+    const changing = () => CHANGING.has(currentName);
+
+    // Sitting, she does the seated version of a move rather than jumping up for it.
+    const dress = name => (posture === 'sit' && CAN_SIT.has(name) ? `seat-${name}` : name);
+
+    function run(step, fade) {
+      if (step.walk) walkTo(step.walk);
+      else play(step.clip, CHANGING.has(step.clip) ? .34 : fade);
+    }
+
+    // Do something now. If she has to put the cup down, get up, walk there or sit
+    // down first, she does that first, and nothing is ever skipped or snapped.
     function perform(name, fade = FAST) {
       if (!name) return;
+      name = dress(name);
+      if (trip) { queue = planSteps(name, { spot: trip.spot }); return; }
+      queue = planSteps(name, { posture, spot });
       if (holdingCup()) {
-        queue = [name];
         current.setEffectiveTimeScale(2.15);
         cupAction.setEffectiveTimeScale(2.15);
         return;
       }
-      if (trip) { queue = [name]; return; }
-      queue = [];
-      play(name, fade);
+      if (changing()) { current.setEffectiveTimeScale(1.25); return; }
+      run(queue.shift(), fade);
     }
 
     const motionMode = () => (reduced.matches ? 'off' : getMotionMode?.() || 'full');
-    const atHome = () => !trip && Math.abs(place.x - HOME.x) < .02;
+    const atHome = () => !trip && spot === 'home';
+    // In conversation, or with work spread out on her lap.
+    const inCompany = () => motionMode() === 'full' && (seconds < companyUntil || talking);
+    const working = () => !!work && (logicalReaction === 'working' || logicalReaction === 'thinking');
     const listening = () => seconds < typingUntil;
 
     function choose() {
       if (queue.length) return queue.shift();
       const subtle = motionMode() === 'subtle';
-      if (logicalReaction === 'idle' && !talking && !atHome() && seconds > visitUntil) { walkTo(HOME); return null; }
-      const name = director.next({ reaction: logicalReaction, mood: settledMood(mood, seconds - moodAt), talking, listening: listening(), subtle, seconds, playedReaction });
+      const settled = settledMood(mood, seconds - moodAt);
+      let name;
+      if (working() && !subtle) name = pickWork();
+      else if (spot === 'console' && logicalReaction === 'idle' && !talking && seconds < visitUntil) name = director.next({ mood: settled, subtle: true, seconds });
+      else name = director.next({ reaction: logicalReaction, mood: settled, talking, listening: listening(), subtle, seconds, playedReaction, compact, seated: inCompany() && logicalReaction === 'idle' && (spot === 'home' || !talking) });
       if (logicalReaction !== 'idle') playedReaction = logicalReaction;
-      if (name === 'console') { visitUntil = seconds + 11; walkTo(CONSOLE); return null; }
-      if (name === 'coffee' && !atHome()) return 'idle-look';
-      return name;
+      if (name === 'console') { visitUntil = seconds + 11; queue = [...(posture === 'stand' ? [] : [{ clip: CHANGES[posture].out }]), { walk: 'console' }]; return queue.shift(); }
+      // In company she sits; otherwise plain standing about sends her home, on her feet.
+      const seated = inCompany() || (working() && posture === 'sit');
+      if (CAN_SIT.has(name)) name = seated && (spot === 'home' || (logicalReaction === 'idle' && !talking)) ? `seat-${name}` : name;
+      let steps = planSteps(name, { posture, spot });
+      if (steps.length === 1 && spot !== 'home' && logicalReaction === 'idle' && !talking && clipNeeds(name).spot !== spot && !(spot === 'console' && seconds < visitUntil)) steps = [{ walk: 'home' }, ...steps];
+      queue = steps;
+      return queue.shift();
+    }
+
+    // ---- work ----
+    // Which kind of thing she is doing shows in how she does it: a laptop for code,
+    // light screens for the web, the floor hatch for commands.
+    function pickWork() {
+      const kind = workKind(work.kind, seconds - work.since, { compact: compact || motionMode() !== 'full' });
+      if (kind !== work.shown) { work.shown = kind; work.shownAt = seconds; }
+      return director.work(kind);
+    }
+    function setWork(kind) {
+      if (!work) work = { kind, since: seconds, shown: '', shownAt: -99 };
+      if (work.kind === kind && work.shown) return false;
+      work.kind = kind;
+      // Steps can follow each other within a second: finish a thought before moving on.
+      return !work.shown || seconds - work.shownAt > 8;
     }
 
     // ---- walking ----
-    function walkTo(target) {
-      const dx = target.x - place.x;
-      const dz = target.z - place.z;
-      if (Math.hypot(dx, dz) < .03) return;
-      trip = { target, heading: Math.atan2(dx, dz), speed: 0 };
+    function walkTo(name) {
+      const target = SPOTS[name];
+      const path = [target];
+      const rear = Math.min(target.z, place.z) < -.05;
+      if (rear && (spot === 'home' || name === 'home')) path.unshift(ROUND);
+      trip = { spot: name, path, target: path.shift(), speed: 0 };
+      spot = name;
       play('walk', .3);
     }
 
     function step(dt) {
       if (!trip) {
-        const want = place.x > .3 && (logicalReaction === 'working' || (logicalReaction === 'idle' && !talking && seconds < visitUntil)) ? CONSOLE.turn : 0;
-        place.turn += turnBetween(place.turn, want) * ease(4.2, dt);
+        // She faces her work, and turns to you to talk.
+        const busy = clipNeeds(currentName).spot === spot || posture === 'kneel' || (spot === 'console' && logicalReaction === 'idle' && !talking && seconds < visitUntil);
+        place.turn += turnBetween(place.turn, busy ? SPOTS[spot].turn : 0) * ease(4.2, dt);
         return;
       }
       const dx = trip.target.x - place.x;
@@ -280,23 +350,28 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       const pace = motion.get('walk').groundSpeed || .48;
       // An actor walking upstage still cheats toward the audience: never turn the
       // whole back of her head to the person watching.
-      const facing = clamp(Math.atan2(dx, dz), -CHEAT, CHEAT);
+      const upstage = trip.spot === 'sill' || trip.spot === 'window' ? 2.45 : CHEAT;
+      const facing = clamp(Math.atan2(dx, dz), -upstage, upstage);
       place.turn += turnBetween(place.turn, facing) * ease(9, dt);
       const aligned = clamp(1.35 - Math.abs(turnBetween(place.turn, facing)) / 1.1, 0, 1);
-      trip.speed += (clamp(left / .16, .3, 1) * aligned - trip.speed) * ease(11, dt);
+      const last = !trip.path.length;
+      trip.speed += ((last ? clamp(left / .16, .3, 1) : 1) * aligned - trip.speed) * ease(11, dt);
       if (currentName === 'walk') current.setEffectiveTimeScale(clamp(trip.speed, .45, 1));
       const move = Math.min(left, pace * trip.speed * dt);
       place.x += dx / left * move;
       place.z += dz / left * move;
-      if (left - move < .006) {
+      if (!last && left - move < .05) trip.target = trip.path.shift();
+      else if (last && left - move < .006) {
         trip = null;
-        play(choose() || 'idle', .32);
+        place.x = SPOTS[spot].x;
+        place.z = SPOTS[spot].z;
+        run(choose(), .32);
       }
     }
 
     // ---- what the app tells her ----
     function canTakeCoffee() {
-      return motionMode() !== 'off' && logicalReaction === 'idle' && !talking && atHome() && currentName !== 'coffee';
+      return motionMode() !== 'off' && logicalReaction === 'idle' && !talking && !trip && currentName !== 'coffee' && !queue.some(step => step.clip === 'coffee');
     }
 
     function react(next) {
@@ -310,19 +385,41 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       if (logicalReaction !== previous) { reactionAt = seconds; playedReaction = ''; }
       if (logicalReaction !== previous || talking !== spoke) director.settle(seconds);
       dirty = true;
+      const subtle = motionMode() !== 'full';
+      if (logicalReaction === 'working' && !subtle) {
+        // Many small steps make one job: she only changes what she is doing when the
+        // work itself changes.
+        if (setWork(next.work || 'tool')) perform(pickWork(), .4);
+        companyUntil = Math.max(companyUntil, seconds + 20);
+        return;
+      }
+      if (logicalReaction === 'thinking' && working()) return;
+      if (logicalReaction !== 'thinking') work = null;
+      if (logicalReaction !== 'idle' || talking) companyUntil = seconds + COMPANY;
       if (logicalReaction !== previous && logicalReaction !== 'idle') {
         const name = director.next({ reaction: logicalReaction, mood });
         playedReaction = logicalReaction;
         perform(name, .32);
+      } else if (logicalReaction === 'idle' && queue.some(step => step.clip && /verified|blocked/.test(step.clip))) {
+        // Let her finish getting up and showing how it went.
+        if (talking && !spoke) queue.pop();
       } else if ((priorMood || mood !== 'calm') && mood !== priorMood && logicalReaction === 'idle') {
         perform(director.moodClip(mood));
       } else if (talking && !spoke) {
-        if (asked !== currentName && /^(idle|listen|thinking|working|scratch|coffee|verified)/.test(currentName)) perform(director.next({ mood, talking }), .38);
-      } else if (!talking && spoke && logicalReaction === 'idle' && /^talk/.test(currentName)) {
-        perform(director.next({ mood: settledMood(mood, seconds - moodAt), seconds }), .7);
-      } else if (logicalReaction === 'idle' && previous !== 'idle' && /^(thinking|scratch|working|listen)/.test(currentName)) {
-        perform(director.next({ mood: settledMood(mood, seconds - moodAt), talking, seconds }), .5);
+        if (asked !== currentName && /^(idle|listen|thinking|working|scratch|coffee|verified|sit-|type|game|holo|hack|walk)/.test(plain(currentName))) perform(converse(), .38);
+      } else if (!talking && spoke && logicalReaction === 'idle' && /^(talk|sit-chat)/.test(plain(currentName))) {
+        perform(converse(), .7);
+      } else if (logicalReaction === 'idle' && previous !== 'idle' && /^(thinking|scratch|working|listen|type|holo|hack)/.test(plain(currentName))) {
+        perform(converse(), .5);
       }
+    }
+
+    // What she does while the two of you talk: on her seat, turned to you.
+    function converse() {
+      // Called over from across the room she answers from where she is.
+      if (talking && spot !== 'home') return director.next({ mood: settledMood(mood, seconds - moodAt), talking, seconds });
+      const name = director.next({ mood: settledMood(mood, seconds - moodAt), talking, listening: listening(), seconds, subtle: motionMode() === 'subtle', compact, seated: inCompany() });
+      return inCompany() && CAN_SIT.has(name) ? `seat-${name}` : name;
     }
 
     function onVoice(event) {
@@ -363,10 +460,12 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       face.update(dt, { mouth: audible ? speechMouth(viseme, settled, voice.timeline ? 1 : clamp(.6 + voice.energy * 2, .6, 1)) : null, listening: listening() || talking });
 
       const angle = audible ? speechHeadPose(time * 1000, voice.phrases) : [0, 0, 0];
-      const freedom = currentName === 'coffee' ? 0 : /^(idle|listen|talk|smug)/.test(currentName) ? 1 : .5;
+      const freedom = currentName === 'coffee' ? 0 : /^(idle|listen|talk|smug|sit-)/.test(plain(currentName)) ? 1 : .5;
+      // Deep in it, she still looks up at you now and then.
+      const peek = /^(type|game)/.test(currentName) && !audible ? smoothPulse(seconds, 7.5, 1.9) : 0;
       // Turned towards the console she still glances back at you.
       const glance = trip ? -clamp(place.turn, -1.1, 1.1) * .34 : -clamp(place.turn, -1.1, 1.1) * (logicalReaction === 'working' ? .18 : .42);
-      angles.set(angle[0] * freedom * 1.25 - lookY * .22 * freedom, angle[1] * freedom * 1.25 + lookX * .42 * freedom + glance, angle[2] * freedom * 1.15);
+      angles.set(angle[0] * freedom * 1.25 - lookY * .22 * freedom - peek * .24, angle[1] * freedom * 1.25 + lookX * .42 * freedom + glance, angle[2] * freedom * 1.15);
       overlayTurn.slerp(wantedTurn.setFromEuler(angles), ease(audible ? 10 : 5, dt));
       animatedHead.copy(head.quaternion);
       head.quaternion.multiply(overlayTurn);
@@ -384,12 +483,16 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       const idleX = (Math.sin(seconds * .17) * .016 + parallax.x * .035) * drift;
       const idleY = (Math.sin(seconds * .13 + 1) * .007 + parallax.y * .014) * drift;
       const x = shift * roomWidth + follow;
-      const lookY = compact && chatShown ? .435 : .490;
-      camera.position.set(x + .03 + idleX, .74 + idleY, 1.98 - push);
-      camera.lookAt(x + (chatShown || compact ? 0 : .10), lookY + push * .35, -.02);
+      const low = posture === 'sit' ? 1 : posture === 'kneel' ? 1.25 : 0;
+      drop = instant ? low : drop + (low - drop) * ease(1.7, dt);
+      const lookY = (compact && chatShown ? .435 : .490) - drop * .052;
+      camera.position.set(x + .03 + idleX, .74 + idleY - drop * .045, 1.98 - push - drop * (near ? .02 : .13) - near * .50);
+      camera.lookAt(x + (chatShown || compact ? 0 : .10), lookY + push * .35 + near * .115, -.02);
     }
 
-    function resize({ chat, focus = .5 }) {
+    // `close` is for a small window, where she should fill the view.
+    function resize({ chat, focus = .5, close = false }) {
+      near = close ? 1 : 0;
       width = Math.max(1, host.clientWidth);
       height = Math.max(1, host.clientHeight);
       compact = width < 721;
@@ -401,6 +504,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
       room.resize(height * sharpness, camera.fov);
+      props.resize(room.pulse.pixels.value);
       aim(0, true);
       dirty = true;
       renderer.render(scene, camera);
@@ -414,6 +518,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
         slow = 0;
         renderer.setPixelRatio(sharpness);
         room.resize(height * sharpness, camera.fov);
+        props.resize(room.pulse.pixels.value);
       }
     }
 
@@ -453,11 +558,9 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       blend(dt);
       mixer.update(dt);
       step(dt);
-      if (!trip && current && currentName !== 'walk' && current.time >= current.getClip().duration - (currentName === 'coffee' ? .05 : EASY)) {
-        const name = choose();
-        if (name) play(name);
+      if (!trip && current && currentName !== 'walk' && current.time >= current.getClip().duration - (currentName === 'coffee' ? .05 : changing() ? .36 : EASY)) {
+        run(choose(), EASY);
       }
-      if (!trip && logicalReaction === 'working' && seconds - reactionAt > 1.1 && place.x < .3 && !compact && motionMode() === 'full' && !holdingCup()) walkTo(CONSOLE);
       standRig();
       animateFace(dt);
       moveHair(dt);
@@ -467,6 +570,12 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       signalColor.lerp(nextSignal, ease(3.4, dt));
       for (const material of signalMaterials) material.emissive.copy(signalColor);
       lighting.coolBay.color.copy(signalColor).lerp(restSignal, .25).multiplyScalar(1.6);
+      // The laptop goes back on its crate before she gets up.
+      if (currentName === 'sit-up') current.setEffectiveTimeScale(props.away('laptop') && props.away('handheld') ? 1.1 : .55);
+      const lap = posture === 'sit' && (/^type/.test(currentName) || (working() && !props.away('laptop') && currentName !== 'sit-up'));
+      props.want({ laptop: lap ? 1 : 0, handheld: currentName === 'game' ? 1 : 0, holo: /^holo/.test(currentName) ? 1 : 0, hatch: posture === 'kneel' && (currentName === 'hack' || current.time > .9) ? 1 : 0 });
+      rig.updateMatrixWorld(true);
+      props.update(dt, { clip: currentName, time: current?.time || 0, place, typing: /^type/.test(currentName) });
       room.update(dt, { signal: signalColor, busy: logicalReaction === 'working' ? 1 : logicalReaction === 'thinking' ? .55 : 0 });
       if (mug) {
         mug.getWorldPosition(cupAt);
@@ -475,8 +584,8 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       }
       const grip = holdingCup() ? 'held' : 'free';
       if (stage.dataset.propGrip !== grip) stage.dataset.propGrip = grip;
-      const spot = trip ? 'walking' : place.x > .3 ? 'console' : 'home';
-      if (stage.dataset.place !== spot) stage.dataset.place = spot;
+      const where = trip ? 'walking' : posture === 'sit' ? 'seat' : spot;
+      if (stage.dataset.place !== where) stage.dataset.place = where;
 
       parallax.x += (pointer.px - parallax.x) * ease(2, dt);
       parallax.y += (pointer.py - parallax.y) * ease(2, dt);
@@ -497,7 +606,14 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       currentName = '';
       Object.assign(place, HOME);
       trip = null;
+      spot = 'home';
+      posture = 'stand';
+      queue = [];
+      work = null;
       play(name);
+      props.want({ laptop: 0, handheld: 0, holo: 0, hatch: 0 });
+      props.snap();
+      props.update(0, { clip: '', time: 0, place, typing: false });
       current.time = time;
       mixer.update(0);
       standRig();
@@ -542,15 +658,22 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     return {
       react, voice: onVoice, resize,
       coffee() { if (canTakeCoffee()) perform('coffee', .4); },
-      listen() { typingUntil = seconds + 2.6; if (/^idle/.test(currentName) && logicalReaction === 'idle' && !talking && !trip) perform(director.next({ listening: true }), .6); },
+      listen() {
+        const fresh = !inCompany();
+        typingUntil = seconds + 2.6;
+        companyUntil = Math.max(companyUntil, seconds + 40);
+        // She comes over and sits down with you when you start to write.
+        if ((fresh || /^(idle|seat-idle)/.test(currentName)) && logicalReaction === 'idle' && !talking && !trip && !changing() && /^(idle|sit-|seat-|game|type|toss)/.test(currentName)) perform(converse(), .6);
+      },
       // You asked her to do something she can act out. Says whether she will.
       act(text) {
         const act = requestedAct(text);
         if (!act || motionMode() === 'off') return false;
-        if (act === 'console') { visitUntil = seconds + 11; if (!trip && atHome()) walkTo(CONSOLE); return true; }
+        if (act === 'console') { visitUntil = seconds + 11; companyUntil = -1; perform('working', .4); return true; }
         const name = director.pick(actClips(act));
-        asked = name;
-        if (act === 'coffee' && !atHome()) { asked = ''; queue = ['coffee']; if (!trip) walkTo(HOME); return true; }
+        if (act === 'game' || act === 'laptop') { companyUntil = -1; director.linger([name], seconds + 24); }
+        if (act === 'stand') { companyUntil = -1; director.linger(['idle-shift', 'idle-hip', 'idle-look'], seconds + 20); if (posture === 'sit' && !changing()) { queue = [{ clip: name }]; run({ clip: 'sit-up' }); } else perform(name, .4); return true; }
+        asked = dress(name);
         perform(name, .4);
         return true;
       },
@@ -559,12 +682,13 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
         if (logicalReaction !== 'idle') return;
         mood = currentMood;
         moodAt = seconds;
+        companyUntil = seconds + COMPANY;
         dirty = true;
         perform(director.moodClip(currentMood));
       },
       resume() { lastTime = 0; dirty = true; director.settle(seconds); renderer.setAnimationLoop(draw); },
       pause() { renderer.setAnimationLoop(null); voice = null; coffeeOffered = false; onCoffeeAvailability?.(false); },
-      inspect: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
+      inspect: () => ({ posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
     };
   } catch (error) {
     lighting?.reflection.dispose();

@@ -1,4 +1,5 @@
 import { escapeHtml, stripDraftMood } from './penny-expression-runtime.mjs';
+import { thoughtLabel, waitingText } from './penny-thinking-ui.mjs';
 
 /**
  * @typedef {Object} TranscriptRowViewModel
@@ -178,6 +179,7 @@ export function buildTranscriptMessageViewModels(messages = [], {
   loading = false,
   stateMood = 'calm',
   formatBytesFn = defaultFormatBytes,
+  showThinking = false,
 } = {}) {
   const rows = [];
   const list = Array.isArray(messages) ? messages : [];
@@ -220,6 +222,8 @@ export function buildTranscriptMessageViewModels(messages = [], {
       images,
       file,
       steps: Array.isArray(message?.steps) ? message.steps : [],
+      thinking: showThinking && role === 'assistant' && message?.thinking?.text ? message.thinking : null,
+      waiting: message?.streaming && !content ? message.waiting || null : null,
       toolMeta: message?.steps?.length ? '' : message?.toolStatus || (toolLabels.length ? `checked ${toolLabels.join(' • ')}` : ''),
       loading: false,
       decorKey,
@@ -243,6 +247,44 @@ export function buildTranscriptMessageViewModels(messages = [], {
   }
 
   return rows;
+}
+
+// Her thoughts, when the user asked to see them: open while they arrive, folded after.
+function renderThinking(documentRef, row) {
+  const details = documentRef.createElement('details');
+  details.className = 'msg-thinking';
+  details.open = row.streaming && !row.content;
+  const summary = documentRef.createElement('summary');
+  summary.textContent = row.streaming && !row.content ? 'What she is thinking' : thoughtLabel(row.thinking);
+  const text = documentRef.createElement('div');
+  text.className = 'msg-thinking-text';
+  text.textContent = row.thinking.text.trim();
+  details.append(summary, text);
+  return details;
+}
+
+function waitingHtml(waiting, escapeHtmlFn) {
+  const text = waitingText(waiting);
+  return text
+    ? `<span class="turn-waiting" role="status"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span class="turn-waiting-text">${escapeHtmlFn(text)}</span></span>`
+    : '<span class="stream-caret" aria-hidden="true"></span>';
+}
+
+// Moves the seconds along without rebuilding the conversation.
+export function updateWaitingLine(chatEl, waiting) {
+  const line = chatEl?.querySelector('.turn-waiting-text');
+  if (line) line.textContent = waitingText(waiting);
+  return Boolean(line);
+}
+
+export function updateThinkingText(chatEl, text = '') {
+  const boxes = chatEl?.querySelectorAll('.msg-thinking-text') || [];
+  const box = boxes[boxes.length - 1];
+  if (!box) return false;
+  const atEnd = box.scrollHeight - box.clientHeight - box.scrollTop < 30;
+  box.textContent = text.trim();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+  return true;
 }
 
 // What Penny did on the way to this answer: open while she works, folded after.
@@ -317,11 +359,16 @@ export function renderTranscriptMessages({
   formatBytesFn = defaultFormatBytes,
   escapeHtmlFn = escapeHtml,
   forceStickToLatest = false,
+  showThinking = false,
 } = {}) {
   if (!chatEl) return [];
   const scrollHost = chatWrapEl || chatEl.parentElement;
   const scrollState = captureTranscriptScrollState(scrollHost, { forceStickToLatest });
-  const rows = buildTranscriptMessageViewModels(messages, { loading, stateMood, formatBytesFn });
+  const rows = buildTranscriptMessageViewModels(messages, { loading, stateMood, formatBytesFn, showThinking });
+
+  // Only a message that was not on screen before fades in; a redraw is not news.
+  const seen = chatEl.pennySeenRows || new Set();
+  chatEl.pennySeenRows = new Set(rows.map((row) => row.decorKey));
 
   chatEl.innerHTML = '';
   if (introEl) introEl.hidden = true;
@@ -332,7 +379,7 @@ export function renderTranscriptMessages({
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
     const item = chatEl.ownerDocument.createElement('div');
-    item.className = `msg-row ${row.role}${row.streaming ? ' streaming' : ''}`;
+    item.className = `msg-row ${row.role}${row.streaming ? ' streaming' : ''}${seen.has(row.decorKey) ? ' settled' : ''}`;
 
     if (row.role === 'assistant') {
       const header = chatEl.ownerDocument.createElement('div');
@@ -375,6 +422,7 @@ export function renderTranscriptMessages({
       item.appendChild(fileWrap);
     }
 
+    if (row.thinking) item.appendChild(renderThinking(chatEl.ownerDocument, row));
     if (row.steps?.length) item.appendChild(renderSteps(chatEl.ownerDocument, row));
 
     const bubble = chatEl.ownerDocument.createElement('div');
@@ -383,7 +431,7 @@ export function renderTranscriptMessages({
       ? '<span></span><span></span><span></span>'
       : (row.content
         ? renderTranscriptContentHtml(row.content, { escapeHtmlFn, streaming: row.streaming })
-        : (row.streaming ? '<span class="stream-caret" aria-hidden="true"></span>' : ''));
+        : (row.streaming ? waitingHtml(row.waiting, escapeHtmlFn) : ''));
     item.appendChild(bubble);
 
     if (row.toolMeta) {
@@ -408,6 +456,7 @@ export function updateStreamingAssistantBubble({
   chatWrapEl = null,
   stripDraftMoodFn = stripDraftMood,
   escapeHtmlFn = escapeHtml,
+  waiting = null,
 } = {}) {
   if (!chatEl) return false;
   const scrollHost = chatWrapEl || chatEl.parentElement;
@@ -422,7 +471,7 @@ export function updateStreamingAssistantBubble({
   row.classList.add('streaming');
   bubble.innerHTML = visible
     ? renderTranscriptContentHtml(visible, { escapeHtmlFn, streaming: true })
-    : '<span class="stream-caret" aria-hidden="true"></span>';
+    : waitingHtml(waiting, escapeHtmlFn);
   restoreTranscriptScrollState(scrollHost, scrollState);
   return true;
 }

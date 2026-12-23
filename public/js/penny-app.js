@@ -62,7 +62,10 @@ import {
   renderTranscriptMessages as renderTranscriptMessagesUi,
   updateStreamingAssistantBubble as updateStreamingAssistantBubbleUi,
   readPennyEventStream as readPennyEventStreamUi,
+  updateThinkingText,
+  updateWaitingLine,
 } from './penny-transcript-ui.mjs';
+import { createThinkingControl, createThinkingPreference, waitingLabel } from './penny-thinking-ui.mjs';
 import {
   createAmbientChromeRuntime,
 } from './penny-ambient-chrome.mjs';
@@ -122,6 +125,8 @@ import {
   createSettingsNav,
   createVoicePicker,
 } from './penny-home.mjs';
+import { createMiniLink, miniMessage, MINI_KEEPS, notificationText } from './penny-mini-link.mjs';
+import { createShellSettings, shellCall } from './penny-shell.mjs';
 import {
   renderWorkspaceWritesPanel,
   buildWorkspaceWritesBadgeState,
@@ -344,6 +349,7 @@ async function apiFetch(url, options = {}) {
   return await renewingPass ? send() : response;
 }
 
+const thinkingPreference = createThinkingPreference();
 const sharedSessionClient = createSharedSessionClient({ apiFetch, storageRef: localStorage, locationRef: window.location });
 
 function renderApiTokenControls() {
@@ -364,12 +370,15 @@ const pennyPerformance = createPennyPerformance({
   canMove: () => avatarMotionMode !== 'off' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 });
 let composerEngaged = false;
+// The small window beside the clock, once it is listening.
+let miniLink = null;
 const runtimeVoice = createRuntimeVoiceController({
   els,
   apiFetch,
   audioAlignedVisemesEnabled: isAudioAlignedVisemesFeatureEnabled(window),
   onPlaybackEvent(event) {
     pennyPerformance.voice(event, runtimeVoice.getLayeredMotionPlaybackBridge()?.start);
+    miniLink?.voice(event);
     desktopStage?.voice(event);
     forwardVoicePlaybackToLayeredMotion(event);
   },
@@ -1021,6 +1030,7 @@ function queueStaticCyberDecorBoundsSync() {
 }
 
 function renderMessages({ forceStickToLatest = false } = {}) {
+  miniLink?.publish();
   renderTranscriptMessagesUi({
     chatEl: els.chat,
     introEl: els.intro,
@@ -1035,14 +1045,33 @@ function renderMessages({ forceStickToLatest = false } = {}) {
     formatBytesFn: formatBytes,
     escapeHtmlFn: escapeHtml,
     forceStickToLatest,
+    showThinking: thinkingPreference.shown(),
   });
   applyCompanionArtFallback(els.chat);
   queueStaticCyberDecorBoundsSync();
 }
 
+// Says what she is doing until the first words arrive.
+let waitingTimer = 0;
+function setWaiting(message, status) {
+  const label = waitingLabel(status);
+  if (message.waiting?.label !== label) {
+    message.waiting = { label, since: Date.now() };
+    miniLink?.publish();
+    void shellCall('shell_busy', { label });
+  }
+  window.clearInterval(waitingTimer);
+  waitingTimer = window.setInterval(() => {
+    if (!message.streaming) { window.clearInterval(waitingTimer); return; }
+    updateWaitingLine(els.chat, message.waiting);
+  }, 1000);
+}
+
 function updateStreamingAssistantBubble(text = '') {
+  miniLink?.publish();
   updateStreamingAssistantBubbleUi({
     chatEl: els.chat,
+    waiting: state.messages.at(-1)?.waiting,
     text,
     chatWrapEl: els.chatWrap || els.chat?.parentElement,
     stripDraftMoodFn: stripDraftMood,
@@ -1149,6 +1178,7 @@ async function initializeSharedSessions() {
       content: message.content,
       ...(message.mood ? { mood: message.mood } : {}),
       ...(Array.isArray(message.toolsUsed) ? { toolsUsed: message.toolsUsed } : {}),
+      ...(message.thinking?.text ? { thinking: { text: message.thinking.text } } : {}),
       ...(message.attachment?.imageCount ? { hadImage: true, imageCount: message.attachment.imageCount } : {}),
       ...(message.attachment?.hadTextFile ? { fileMeta: { name: message.attachment.fileName || 'attached text file' } } : {}),
     }));
@@ -1958,10 +1988,12 @@ function settleSteps(message) {
   for (const step of message.steps || []) if (step.state === 'running') step.state = 'failed';
 }
 
-async function sendMessage() {
-  const userText = els.composer.value.trim();
-  const pendingImages = attachmentUi.getPendingImages();
-  const pendingFile = attachmentUi.getPendingFile();
+// `request.text` is a message from the small window. What is half written here stays here.
+async function sendMessage(request) {
+  const fromMini = typeof request?.text === 'string';
+  const userText = fromMini ? request.text : els.composer.value.trim();
+  const pendingImages = fromMini ? [] : attachmentUi.getPendingImages();
+  const pendingFile = fromMini ? null : attachmentUi.getPendingFile();
   if (!userText) {
     if (pendingImages.length || pendingFile) setComposerNotice('Add a short prompt so Penny knows what to do with the attachment.', 'warn');
     return;
@@ -1969,7 +2001,7 @@ async function sendMessage() {
   const connection = summarizeShellModelConnection(state.backendStatus);
   if (!connection.ready && !connection.checking && !enginePanel?.canServe()) {
     await loadBackendStatus();
-    if (!summarizeShellModelConnection(state.backendStatus).ready || els.composer.value.trim() !== userText) return;
+    if (!summarizeShellModelConnection(state.backendStatus).ready || (!fromMini && els.composer.value.trim() !== userText)) return;
   }
   runtimeVoice.stop();
   if (state.memory.voiceOn === true && runtimeVoice.isEnabled()) void runtimeVoice.primePlayback();
@@ -1987,12 +2019,17 @@ async function sendMessage() {
   if (fileData) msgObj.file = { name: fileData.name, size: fileData.size, lineCount: fileData.lineCount, type: fileData.type };
   state.messages.push(msgObj);
   const assistantDraft = { id: createMessageId('assistant'), role: 'assistant', content: '', streaming: true, toolsUsed: [], mood: 'thinking' };
+  setWaiting(assistantDraft, { stage: 'accepted' });
   state.messages.push(assistantDraft);
-  els.composer.value = '';
-  els.composer.dispatchEvent(new Event('input', { bubbles: true }));
-  attachmentUi.clearPendingAttachments(); state.loading = true; state.presence = 'thinking'; renderMessages({ forceStickToLatest: true }); updateTheme(); saveState();
+  if (fromMini) request.accepted?.();
+  else {
+    els.composer.value = '';
+    els.composer.dispatchEvent(new Event('input', { bubbles: true }));
+    attachmentUi.clearPendingAttachments();
+  }
+  state.loading = true; state.presence = 'thinking'; renderMessages({ forceStickToLatest: true }); updateTheme(); saveState();
   try {
-    const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true, capabilities: { shellApproval: true } };
+    const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true, thinking: thinkingPreference.level(), showThinking: thinkingPreference.shown(), capabilities: { shellApproval: true } };
     if (imageData.length) body.images = imageData;
     if (fileData) body.file = fileData;
     const sharedTurn = state.sharedSessionReady
@@ -2048,14 +2085,28 @@ async function sendMessage() {
           if (data?.stage === 'narration' && data.label && last?.streaming) {
             (last.steps ||= []).push({ kind: 'note', text: String(data.label) });
             renderMessages();
+          } else if (last?.streaming && !last.content) {
+            setWaiting(last, data);
+            updateWaitingLine(els.chat, last.waiting);
           }
           state.presence = data?.label || state.presence;
           updateTheme();
           return;
         }
+        if (event === 'thinking.delta') {
+          const last = state.messages[state.messages.length - 1];
+          if (!last?.streaming) return;
+          const thinking = (last.thinking ||= { text: '', startedAt: Date.now(), ms: 0 });
+          thinking.text += String(data?.content || '');
+          thinking.ms = Date.now() - thinking.startedAt;
+          if (!updateThinkingText(els.chat, thinking.text)) renderMessages();
+          return;
+        }
         if (event === 'message.delta') {
+          const firstWords = !streamedText;
           streamedText = transition.text;
           const last = state.messages[state.messages.length - 1];
+          if (firstWords && last?.streaming && last.thinking) { last.content = stripDraftMood(streamedText); renderMessages(); }
           if (last?.role === 'assistant' && last?.streaming) last.content = stripDraftMood(streamedText);
           updateStreamingAssistantBubble(streamedText);
           return;
@@ -2103,6 +2154,7 @@ async function sendMessage() {
       last.mood = parsed.mood;
       last.toolsUsed = Array.isArray(finalData.meta?.toolsUsed) ? finalData.meta.toolsUsed : [];
       delete last.toolStatus;
+      delete last.waiting;
       delete last.streaming;
       settleSteps(last);
     } else {
@@ -2114,6 +2166,8 @@ async function sendMessage() {
       decisionReason: `Reply mood resolved to ${parsed.mood} from Penny's latest response.`,
     });
     desktopStage?.reply(userText);
+    miniLink?.act(userText);
+    void shellCall('shell_notify', { title: 'Penny', body: notificationText(parsed.text) });
     const shouldSpeakAfterReply = state.memory.voiceOn === true && runtimeVoice.isEnabled();
     state.presence = 'present';
     state.turns = finalData.meta?.turns || state.turns + 1;
@@ -2158,10 +2212,12 @@ async function sendMessage() {
       state.messages.push({ id: createMessageId('assistant'), role: 'assistant', content: failure });
     }
     state.presence = 'error';
+    void shellCall('shell_notify', { title: 'Penny could not finish', body: notificationText(failure) });
   } finally {
     if (!chatRequestGuard.finish(requestId)) return;
+    void shellCall('shell_busy', { label: '' });
     approvalDock?.clear();
-    state.loading = false; renderMessages(); renderMemory(); updateTheme(); saveState(); els.composer.focus();
+    state.loading = false; renderMessages(); renderMemory(); updateTheme(); saveState(); if (!fromMini) els.composer.focus();
     loadBackendStatus();
   }
 }
@@ -2517,9 +2573,19 @@ const folderControl = createFolderControl({
 const approvalDock = createApprovalDock({
   apiFetch,
   sessionId: () => state.memory.sessionId,
-  onAsk: () => { switchPanel('chat'); state.presence = 'waiting for you'; updateTheme(); },
+  onAsk: (request) => {
+    miniLink?.publish();
+    if (!request) return;
+    switchPanel('chat'); state.presence = 'waiting for you'; updateTheme();
+    void shellCall('shell_notify', { title: 'Penny needs your OK', body: `To run: ${request.command || 'a command'}` });
+  },
 });
-const enginePanel = createEnginePanel({ apiFetch, onModelChanged: () => { void loadBackendStatus(); } });
+const enginePanel = createEnginePanel({ apiFetch, onModelChanged: () => { void loadBackendStatus(); thinkingControl?.render(); } });
+const thinkingControl = createThinkingControl({
+  preference: thinkingPreference,
+  modelThinks: () => enginePanel?.summary()?.thinks ?? null,
+  onChange: () => renderMessages(),
+});
 const settingsNav = createSettingsNav({
   onSection: (key) => enginePanel?.setVisible(state.panel === 'settings' && key === 'models'),
 });
@@ -2538,6 +2604,42 @@ async function openSavedChat(id) {
   await initializeSharedSessions();
   renderMessages({ forceStickToLatest: true });
 }
+
+miniLink = createMiniLink({
+  snapshot() {
+    const connection = summarizeShellModelConnection(state.backendStatus);
+    const request = approvalDock?.pending();
+    return {
+      messages: state.messages.slice(-MINI_KEEPS).map((message) => miniMessage(message, stripDraftMood)),
+      loading: state.loading, mood: els.shell?.dataset.mood || state.mood || 'calm',
+      reaction: els.shell?.dataset.pennyReaction || 'idle', speaking: els.shell?.dataset.pennySpeaking === '1', work: els.shell?.dataset.pennyWork || '',
+      motion: avatarMotionMode,
+      ready: connection.ready || connection.checking || enginePanel?.canServe() === true,
+      voiceOn: state.memory.voiceOn === true, voiceReady: els.voiceToggle?.disabled === false,
+      approval: request ? { id: request.id, command: String(request.command || ''), detail: [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ') } : null,
+    };
+  },
+  actions: {
+    async send(text, accepted) {
+      if (state.loading) return 'She is still answering.';
+      let taken = false;
+      await sendMessage({ text, accepted: () => { taken = true; accepted(); } });
+      return taken ? '' : 'Pick a model in PennyOS first.';
+    },
+    stop: () => document.getElementById('stopTurn')?.click(),
+    fresh: () => els.newChat?.click(),
+    voice(on) { if (els.voiceToggle && !els.voiceToggle.disabled && els.voiceToggle.checked !== on) els.railVoice?.click(); miniLink.publish(); },
+    typing() { runtimeVoice.stop(); pennyPerformance.attention(); },
+    answer: (id, decision) => approvalDock?.answer(id, decision),
+    hello() {
+      const playback = runtimeVoice.getLayeredMotionPlaybackBridge?.();
+      if (playback?.start?.audio) miniLink.voice(playback.start);
+      if (playback?.timelineReady) miniLink.voice(playback.timelineReady);
+    },
+  },
+});
+if (els.shell) new MutationObserver(() => miniLink.publish()).observe(els.shell, { attributes: true, attributeFilter: ['data-penny-reaction', 'data-penny-speaking', 'data-penny-work', 'data-mood'] });
+createShellSettings();
 
 document.getElementById('modelChip')?.addEventListener('click', () => switchPanel('settings', { section: 'models' }));
 els.railVoice?.addEventListener('click', () => {

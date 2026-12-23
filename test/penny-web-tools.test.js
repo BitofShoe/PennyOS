@@ -41,3 +41,8 @@ test('page reads return article content ahead of layout noise and fail on empty 
   const shell = makeWeb(async () => ({ text: '<html><title>MSN</title></html>' }));
   await assert.rejects(shell.readWebPageTool({ url: 'https://example.com' }), /readable article/);
 });
+
+test('a search site that asks for a human check is reported as such, not as an empty search', async () => {
+  const web = makeWeb(async () => ({ text: '<div>Unfortunately, bots use DuckDuckGo too. Please complete the following challenge</div>' }));
+  await assert.rejects(web.searchWebTool({ query: 'x' }), /human check[\s\S]*Do not guess/);
+});

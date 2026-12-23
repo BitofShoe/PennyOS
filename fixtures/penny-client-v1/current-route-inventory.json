@@ -21,7 +21,7 @@
       "imageMimeTypes": ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"],
       "rawRetention": false
     },
-    "streamEvents": ["status", "tool", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"],
+    "streamEvents": ["status", "tool", "thinking.delta", "message.delta", "stream.reset", "keepalive", "done", "error", "cancelled"],
     "routes": [
       { "method": "GET", "path": "/api/penny/capabilities", "browserUsed": false, "mutation": false, "token": "not-required-loopback-default", "request": "none", "response": "penny.client.v1 capabilities and limits", "failureCodes": ["host_rejected", "origin_rejected"] },
       { "method": "GET", "path": "/api/penny/runtime/manifest", "browserUsed": false, "mutation": false, "token": "strong-route", "request": "none", "response": "sanitized verified runtime identity; client token requires status scope", "failureCodes": ["client_token_invalid", "client_token_revoked", "insufficient_scope"] },

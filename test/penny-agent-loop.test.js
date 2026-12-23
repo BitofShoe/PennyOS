@@ -7,13 +7,13 @@ const {
   fitMessages, normalizeArguments, renderToolResult, resolveToolName,
 } = require('../lib/penny-agent-loop');
 const { buildAgentToolDefinitions } = require('../lib/penny-agent-tools');
-const { buildAgentSystemPrompt } = require('../lib/penny-agent-prompt');
+const { buildAgentPrompt, withNotes } = require('../lib/penny-agent-prompt');
 
 const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
 const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
 
 // A scripted model: each entry is what it "says" on one step.
-function harness(script, { execute, definitions, getThinkingBudget, checkFileSyntax, window = 32768 } = {}) {
+function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, checkFileSyntax, window = 32768 } = {}) {
   const requests = [];
   const ran = [];
   const events = [];
@@ -42,12 +42,13 @@ function harness(script, { execute, definitions, getThinkingBudget, checkFileSyn
     parseToolArguments(raw) {
       try { return { ok: true, value: JSON.parse(raw || '{}') }; } catch { return { ok: false, error: 'Arguments were not valid JSON.' }; }
     },
-    buildAgentSystemPrompt: (options) => buildAgentSystemPrompt({ ...options, voice: 'VOICE' }),
+    buildAgentPrompt: (options) => buildAgentPrompt({ ...options, voice: 'VOICE' }),
     buildUserContent: ({ userText }) => userText,
     getToolDefinitions: () => definitions || buildAgentToolDefinitions(),
     getContextWindow: async () => window,
     bindAbortSignal: (controller, signal) => signal?.addEventListener('abort', () => controller.abort()),
-    getThinkingBudget,
+    getThinkingFields,
+    getThinkingCutoff,
     log: () => {},
   });
   const turn = (userText, options = {}) => api.runAgentTurn({ userText, onEvent: (event) => events.push(event), ...options });
@@ -61,7 +62,7 @@ test('every request offers the same tools, whatever the user typed', async () =>
     const h = harness([say('ok')]);
     await h.turn(words);
     names.push(h.requests[0].tools.map((tool) => tool.function.name).join());
-    assert.equal(h.requests[0].messages.at(-1).content, words);
+    assert.ok(h.requests[0].messages.at(-1).content.endsWith(words));
     assert.equal(h.ran.length, 0, 'nothing may run before the model asks for it');
   }
   assert.equal(new Set(names).size, 1);
@@ -153,7 +154,33 @@ test('announcing work without doing it, or claiming work that never ran, is sent
   assert.equal((await claimed.turn('make notes.md')).text, 'made it.');
   assert.equal(claimed.ran.length, 1);
   for (const chat of ['want me to look it up?', "i'll be here.", 'let me know how it goes.', "i'm going to miss you."]) assert.equal(announcesUnfinishedWork(chat), false, chat);
-  for (const chat of ['i just fixed my hair.', 'i ran into the kitchen.']) assert.equal(claimsWorkWithoutTools(chat), false, chat);
+  for (const claim of ["consider it gone. i'm scrubbing it right now.", 'Consider it done!']) assert.equal(claimsWorkWithoutTools(claim), true, claim);
+  for (const chat of ['i just fixed my hair.', 'consider it a gift.', "i'm removing my jacket.", 'i ran into the kitchen.']) assert.equal(claimsWorkWithoutTools(chat), false, chat);
+});
+
+test('a model that cannot pick up from cut thinking is asked again without a limit', async () => {
+  const refused = Object.assign(new Error('cannot continue an assistant message'), { upstreamStatus: 400 });
+  const long = Array.from({ length: 160 }, (_, index) => `hmm ${index}`).join(' ');
+  const carriesOn = harness([say('', { reasoning: long }), say('hello.')], { getThinkingCutoff: () => 100 });
+  assert.equal((await carriesOn.turn('hey')).text, 'hello.');
+  assert.match(carriesOn.requests[1].messages.at(-1).reasoning_content, /^hmm /);
+  assert.match(carriesOn.requests[1].messages.at(-1).reasoning_content, /enough planning/);
+  const circling = harness([say('', { reasoning: `First I look.\n${'Is it 4.3? I will search again.\n'.repeat(9)}` }), say('i could not find it.')], { getThinkingCutoff: () => Infinity });
+  assert.equal((await circling.turn('hey')).text, 'i could not find it.');
+  const kept = circling.requests[1].messages.at(-1).reasoning_content;
+  assert.match(kept, /going in circles/);
+  assert.equal(kept.match(/search again/g).length, 1);
+  const cannot = harness([say('', { reasoning: long }), { error: refused }, say('hello.', { reasoning: long })], { getThinkingCutoff: () => 100 });
+  assert.equal((await cannot.turn('hey')).text, 'hello.');
+  assert.equal(cannot.requests[2].messages.at(-1).role, 'user');
+});
+
+test('a no from the user is taken as an answer, not as unfinished work', async () => {
+  const h = harness([call('run_shell', { command: 'rm x' }), say('okay, let me look for another way then.')],
+    { execute: () => ({ ok: false, data: { denied: true, exitCode: null, stderr: 'x', approval: { outcome: 'deny' } } }) });
+  assert.equal((await h.turn('delete x')).text, 'okay, let me look for another way then.');
+  assert.equal(h.requests.length, 2);
+  assert.match(h.requests[1].messages.at(-1).content, /chose "Don't run"/);
 });
 
 test('a tool call cut off by the length limit never runs half-finished', async () => {
@@ -208,13 +235,20 @@ test('a context overflow from the server is retried smaller', async () => {
   assert.equal((await h.turn('hi')).text, 'ok');
 });
 
-test('conversation skips thinking; working through results gets some', async () => {
-  const h = harness([call('search_web', { query: 'x' }), say('ok')], { getThinkingBudget: ({ usedTools }) => (usedTools ? 1200 : 0) });
-  await h.turn('x');
-  assert.deepEqual(h.requests.map((request) => request.thinking_budget_tokens), [0, 1200]);
+test('the chosen thinking level reaches every request, and knows when there is work', async () => {
+  const h = harness([call('search_web', { query: 'x' }), say('ok')], { getThinkingFields: ({ level, working }) => ({ thinking_budget_tokens: working ? 6000 : 0, reasoning_effort: level }) });
+  await h.turn('x', { thinkingLevel: 'high' });
+  assert.deepEqual(h.requests.map((request) => [request.thinking_budget_tokens, request.reasoning_effort]), [[0, 'high'], [6000, 'high']]);
   const plain = harness([say('ok')]);
   await plain.turn('x');
   assert.equal('thinking_budget_tokens' in plain.requests[0], false);
+});
+
+test('a server that refuses thinking levels still gets to answer', async () => {
+  const refused = Object.assign(new Error('unknown field'), { upstreamStatus: 400 });
+  const h = harness([{ error: refused }, say('ok')], { getThinkingFields: () => ({ reasoning_effort: 'high' }) });
+  assert.equal((await h.turn('hi')).text, 'ok');
+  assert.deepEqual(h.requests.map((request) => 'reasoning_effort' in request), [true, false]);
 });
 
 test('stopping a turn ends it as an abort', async () => {
@@ -229,15 +263,45 @@ test('shell output, denials and pending changes read clearly', () => {
   assert.match(renderToolResult('write_project_file', { ok: true, data: { path: 'a', pendingApproval: true } }), /NOT on disk/);
 });
 
-test('the prompt keeps its fixed part first so the engine can reuse it', () => {
-  const base = { voice: 'V', access: 'a', workingFolder: 'w', moodInstructions: 'M' };
-  const first = buildAgentSystemPrompt({ ...base, memoryBlock: 'likes tea', now: new Date(2026, 0, 1, 9) });
-  const second = buildAgentSystemPrompt({ ...base, memoryBlock: 'likes coffee', now: new Date(2026, 5, 1, 20) });
-  let same = 0;
-  while (first[same] === second[same]) same += 1;
-  assert.ok(same / first.length > 0.75, `only ${same} of ${first.length} characters are shared`);
-  assert.match(buildAgentSystemPrompt({ ...base, webSearch: false }), /Web search is switched off/);
+test('what changes between messages stays out of the part the engine can reuse', async () => {
+  const base = { voice: 'V', access: 'a', workingFolder: 'w', moodInstructions: 'M', now: new Date(2026, 0, 1, 9) };
+  const first = buildAgentPrompt({ ...base, memoryBlock: 'likes tea' });
+  const second = buildAgentPrompt({ ...base, memoryBlock: 'likes coffee', wordingRecall: true, epistemic: 'Careful.' });
+  assert.equal(first.system, second.system);
+  assert.match(first.notes, /likes tea/);
+  assert.match(second.notes, /likes coffee[\s\S]*Careful\./);
+  assert.match(buildAgentPrompt({ ...base, webSearch: false }).system, /Web search is switched off/);
   assert.ok(!buildAgentToolDefinitions({ webSearch: false }).some((tool) => tool.function.name === 'search_web'));
+
+  const run = harness([{ content: 'Hi.' }]);
+  await run.turn('hello there', { messages: [] });
+  const sent = run.requests[0].messages;
+  assert.doesNotMatch(sent[0].content, /know about this person/);
+  assert.match(sent.at(-1).content, /know about this person[\s\S]*The user says:\]\n\nhello there$/);
+});
+
+test('a model that thinks past its limit is brought to its answer without losing the thought', async () => {
+  const run = harness([{ reasoning: `counting words ${Array.from({ length: 200 }, (_, index) => index).join(' ')}` }, { content: 'Rain, mostly.' }], { getThinkingCutoff: () => 100 });
+  const result = await run.turn('tell me about rain', { messages: [], showThinking: true });
+  assert.match(result.text, /Rain, mostly\./);
+  assert.equal(run.requests.length, 2);
+  const carried = run.requests[1].messages.at(-1);
+  assert.equal(carried.role, 'assistant');
+  assert.match(carried.reasoning_content, /^counting words[\s\S]*I will answer now\.$/);
+  assert.deepEqual(run.requests[1].messages.slice(0, -1), run.requests[0].messages);
+  assert.deepEqual(run.requests[1].tools, run.requests[0].tools);
+
+  const short = harness([{ reasoning: 'hm', content: 'Hi.' }], { getThinkingCutoff: () => 100 });
+  await short.turn('hi', { messages: [] });
+  assert.equal(short.requests.length, 1);
+});
+
+test('notes go before the words of a message that also has a picture', () => {
+  const picture = { type: 'image_url', image_url: { url: 'data:,' } };
+  assert.equal(withNotes('hey', ''), 'hey');
+  const parts = withNotes([picture, { type: 'text', text: 'what is this' }], 'N');
+  assert.deepEqual(parts[0], picture);
+  assert.match(parts[1].text, /^\[Your own notes[\s\S]*N[\s\S]*what is this$/);
 });
 
 const saved = (name, args) => (name === 'run_shell' ? { ok: true, label: 'ran', data: { exitCode: 0, stdout: 'all good' } } : { ok: true, label: 'saved', data: { action: 'updated', path: args.path } });

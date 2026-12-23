@@ -241,8 +241,9 @@ export function createFolderControl({ apiFetch, getSession, setRevision, recentF
 export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {} }) {
   const dock = byId('approvalDock');
   if (!dock) return null;
+  let open = null;
 
-  function clear() { dock.hidden = true; dock.replaceChildren(); }
+  function clear() { open = null; dock.hidden = true; dock.replaceChildren(); onAsk(null); }
 
   function ask(request = {}) {
     const answer = async (decision, buttons) => {
@@ -271,11 +272,17 @@ export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {} }) {
     dock.replaceChildren(make('strong', '', 'Penny wants to run a command'), make('code', '', request.command || ''),
       make('p', '', [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ')), actions);
     dock.hidden = false;
+    open = { request, answer: (decision) => answer(decision, nodes) };
     nodes[0].focus({ preventScroll: true });
     onAsk(request);
   }
 
-  return { ask, clear };
+  return {
+    ask, clear,
+    pending: () => open?.request || null,
+    // The small window answers the question that is on screen, never an older one.
+    answer(id, decision) { if (open && open.request.id === id) void open.answer(decision); },
+  };
 }
 
 export function createVoicePicker({ apiFetch, onStatus, preview }) {

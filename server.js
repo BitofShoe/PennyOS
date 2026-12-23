@@ -150,12 +150,13 @@ const {
   createLmStudioToolLoopApi,
 } = require('./lib/penny-tool-loop');
 const { createAgentLoopApi } = require('./lib/penny-agent-loop');
-const { buildAgentSystemPrompt } = require('./lib/penny-agent-prompt');
+const { buildAgentPrompt } = require('./lib/penny-agent-prompt');
 const { createEndpointSwitch } = require('./lib/penny-endpoint-switch');
 const { createFolderRoutes } = require('./lib/penny-folder-routes');
 const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
 const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
-const { createLocalEngineApi, thinkingBudgetFor } = require('./lib/penny-local-engine');
+const { createLocalEngineApi } = require('./lib/penny-local-engine');
+const { thinkingCutoff, thinkingRequestFields } = require('./lib/penny-thinking');
 const { createEngineController, createLocalEngineRoutes } = require('./lib/penny-local-engine-routes');
 const { createModelMetadataFetch, withServedContext } = require('./lib/penny-model-metadata-fetch');
 const {
@@ -3621,13 +3622,17 @@ const agentLoopApi = createAgentLoopApi({
   checkFileSyntax: checkFileSyntaxTool,
   getToolCapabilityDescriptor,
   parseToolArguments,
-  buildAgentSystemPrompt: buildAgentSystemPromptText,
+  buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
   getToolDefinitions: () => buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }),
-  getThinkingBudget: ({ usedTools }) => {
-    if (endpointSwitch.active()?.source !== 'engine') return null;
-    const mode = engineController.engine.getRunning().settings?.thinking || 'auto';
-    return thinkingBudgetFor(mode, usedTools);
+  getThinkingFields: ({ level, working }) => {
+    const ownEngine = endpointSwitch.active()?.source === 'engine';
+    const running = ownEngine ? engineController.engine.getRunning() : {};
+    return thinkingRequestFields({ level: level || running.settings?.thinking || 'auto', working, ownEngine, supportedLevels: running.thinkingLevels || [] });
+  },
+  getThinkingCutoff: ({ level, working }) => {
+    const running = endpointSwitch.active()?.source === 'engine' ? engineController.engine.getRunning() : null;
+    return thinkingCutoff({ level: level || running?.settings?.thinking || 'auto', working, ownEngine: Boolean(running) });
   },
   getContextWindow: async (model) => (await pennyContextWindow.resolve({ modelId: model })).windowTokens,
   clearLmStudioThread,
@@ -3775,7 +3780,7 @@ function buildAgentUserContent({ userText = '', image = null, file = null, messa
   ];
 }
 
-function buildAgentSystemPromptText({ memories, userText = '', latencyBudget = null, readOnly = false, hasTools = true } = {}) {
+function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, readOnly = false, hasTools = true } = {}) {
   const budget = latencyBudget && typeof latencyBudget === 'object' ? latencyBudget : resolveLatencyBudget({ userText, lane: 'chat' });
   const context = buildPennyPromptContextBlocks({
     memories,
@@ -3791,7 +3796,7 @@ function buildAgentSystemPromptText({ memories, userText = '', latencyBudget = n
   const access = readOnly || authority.accessMode === 'read-only'
     ? 'read-only: you may look at anything but change nothing'
     : (authority.accessMode === 'workspace' ? 'your own folder and folders the user added' : 'anywhere on this PC the user points you');
-  return buildAgentSystemPrompt({
+  return buildAgentPrompt({
     voice: context.stack,
     epistemic: buildEpistemicPromptBlock(memories?.epistemicCaution),
     checkpoint: buildConversationCheckpointBlock(memories),
@@ -3809,7 +3814,7 @@ function buildAgentSystemPromptText({ memories, userText = '', latencyBudget = n
   });
 }
 
-async function runAgentLocalTurn({ userText, sessionId = '', messages, memories, image, file, abortSignal, onEvent = null, laneSelection = null, latencyBudget = null }) {
+async function runAgentLocalTurn({ userText, sessionId = '', messages, memories, image, file, abortSignal, onEvent = null, laneSelection = null, latencyBudget = null, thinkingLevel = '', showThinking = false }) {
   const laneRuntime = createLaneRuntime('chat');
   laneRuntime.performance = { latencyClass: latencyBudget?.latencyClass || 'casual-companion' };
   const memoryLimit = latencyBudget?.memoryPromptLimit || MEMORY_PROMPT_LIMIT;
@@ -3824,10 +3829,11 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
   const inOwnFolder = authority && !authority.cwd && authority.accessMode === 'full'
     ? (run) => runWithAuthority({ ...authority, cwd: PENNY_FILES_FOLDER, ownFolder: true }, run)
     : (run) => run();
+  const turnOver = engineController.beginTurn();
   const result = await inOwnFolder(() => agentLoopApi.runAgentTurn({
-    userText, sessionId, messages, memories, image, file, abortSignal, laneRuntime, latencyBudget, onEvent,
+    userText, sessionId, messages, memories, image, file, abortSignal, laneRuntime, latencyBudget, onEvent, thinkingLevel, showThinking,
     allowTools: laneSelection?.reason !== 'stateless-read-only-consult',
-  }));
+  })).finally(turnOver);
   const usedTools = result.toolRecords.length > 0;
   return {
     ...result,
@@ -4047,8 +4053,8 @@ async function runLmStudioLocalSmart({ userText, sessionId = '', messages, memor
   };
 }
 
-async function streamLmStudioLocalSmart({ userText, sessionId = '', messages, memories, image, file, onEvent, abortSignal, laneSelection = null, latencyBudget = null }) {
-  if (PENNY_HARNESS === 'agent') return runAgentLocalTurn({ userText, sessionId, messages, memories, image, file, abortSignal, onEvent, laneSelection, latencyBudget });
+async function streamLmStudioLocalSmart({ userText, sessionId = '', messages, memories, image, file, onEvent, abortSignal, laneSelection = null, latencyBudget = null, thinkingLevel = '', showThinking = false }) {
+  if (PENNY_HARNESS === 'agent') return runAgentLocalTurn({ userText, sessionId, messages, memories, image, file, abortSignal, onEvent, laneSelection, latencyBudget, thinkingLevel, showThinking });
   const toolUserText = buildToolUserText(userText, file);
   const resolvedLaneSelection = laneSelection || selectLocalLane({ userText, image, file });
   const budget = latencyBudget && typeof latencyBudget === 'object'
@@ -4202,7 +4208,9 @@ const engineController = createEngineController({
   configuredEmbedModel: PENNY_LMSTUDIO_EMBED_MODEL,
   warmUp: async (service) => {
     const startedAt = Date.now();
-    await agentLoopApi.warmUp({ model: service.modelId, signal: AbortSignal.timeout(120000) });
+    // As a new chat would start: her own folder, nothing picked yet.
+    await runWithAuthority({ accessMode: 'full', cwd: PENNY_FILES_FOLDER, ownFolder: true },
+      () => agentLoopApi.warmUp({ model: service.modelId, signal: AbortSignal.timeout(120000) }));
     console.log(`[penny:engine] prompt ready (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
   },
   resetModelCache: () => resetLmStudioStatusCacheApi(),
@@ -4477,6 +4485,7 @@ if (require.main === module) {
   process.once('SIGINT', shutdown);
   startServer();
   if (process.env.PENNY_LOCAL_ENGINE_AUTOSTART !== '0') {
+    setInterval(() => engineController.restIfQuiet().catch(() => {}), 30_000).unref();
     engineController.boot().catch((error) => console.log(`[penny:engine] start-up skipped: ${error.message}`));
   }
 }

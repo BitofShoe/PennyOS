@@ -34,6 +34,18 @@ function hasConfirmedResult(meta) {
     && !receipt.failureReason && !receipt.interrupted && !meta?.responseLimit?.hit;
 }
 
+// What sort of work a tool is, so she can be seen doing that and not just "something".
+const WORK_KINDS = [
+  ['web', /web|browse|browser|fetch|url|http/],
+  ['command', /command|terminal|shell|bash|exec|process|script/],
+  ['memory', /memor|recall|remember|journal|conversation/],
+  ['code', /file|write|edit|patch|read|list|grep|search|code|dir|glob|note|doc/],
+];
+export function workKindFor(name) {
+  const text = String(name || '').toLowerCase();
+  return WORK_KINDS.find(([, pattern]) => pattern.test(text))?.[0] || 'tool';
+}
+
 export function createPennyPerformance({ shell, windowRef, canMove }) {
   let turn = null;
   let cue = '';
@@ -119,6 +131,7 @@ export function createPennyPerformance({ shell, windowRef, canMove }) {
       const key = data.callId ? `call:${data.callId}` : `name:${data.name || ''}`;
       if (data.state === 'running') {
         turn.tools.add(key);
+        shell.dataset.pennyWork = workKindFor(data.name);
         clearWorkPulse();
         // Back-to-back start/done events can otherwise disappear between paints.
         workPulse = windowRef.setTimeout(() => { workPulse = 0; publish(); }, 280);
