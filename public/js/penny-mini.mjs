@@ -118,12 +118,28 @@ function say(message, ms = 6000) {
 let asking = '';
 function drawAsk() {
   const request = connected() ? state.approval : null;
-  if ((request?.id || '') === asking) return;
-  asking = request?.id || '';
-  askBox.hidden = !request;
-  if (!request) { askBox.replaceChildren(); return; }
+  const nudge = connected() && !request ? state.nudge : null;
+  if ((request?.id || nudge?.id || '') === asking) return;
+  asking = request?.id || nudge?.id || '';
+  askBox.hidden = !asking;
+  askBox.classList.toggle('nudge', Boolean(nudge));
+  if (!asking) { askBox.replaceChildren(); return; }
   const make = (tag, value, className = '') => Object.assign(document.createElement(tag), { textContent: value, className });
   const buttons = document.createElement('div');
+  if (nudge) {
+    for (const [choice, label] of nudge.answers) {
+      const button = make('button', label, buttons.children.length ? '' : 'yes');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        // Chats and gifts open in the main window.
+        if (choice === 'reply' || choice === 'open') openMain();
+        post({ type: 'nudge', id: nudge.id, choice });
+      });
+      buttons.append(button);
+    }
+    askBox.replaceChildren(make('strong', nudge.heading), make('p', nudge.say), buttons);
+    return;
+  }
   for (const [decision, label, className] of [['once', 'Run it', 'yes'], ['deny', 'Don’t run', '']]) {
     const button = make('button', label, className);
     button.type = 'button';

@@ -1,3 +1,4 @@
+import { NUDGE_ANSWERS, createShelf, nudgeHeading } from './penny-shelf.mjs';
 import { createHearing, createHearingSettings, paintMicButton } from './penny-hearing.mjs';
 import {
   fillModelSelectOptions as fillModelSelectOptionsUi,
@@ -374,6 +375,7 @@ let composerEngaged = false;
 // The small window beside the clock, once it is listening.
 let miniLink = null;
 let miniHearing = 'off';
+let shelf = null;
 const runtimeVoice = createRuntimeVoiceController({
   els,
   apiFetch,
@@ -1266,7 +1268,7 @@ function applyDebugSpriteOverrides() {
   } catch {}
 }
 
-const VIEW_TITLES = { chat: 'Chat', chats: 'History', memory: 'Memory', settings: 'Settings' };
+const VIEW_TITLES = { chat: 'Chat', chats: 'History', memory: 'Memory', shelf: 'Shelf', settings: 'Settings' };
 
 function switchPanel(panel, { section = '' } = {}) {
   state.panel = panel;
@@ -1279,6 +1281,7 @@ function switchPanel(panel, { section = '' } = {}) {
   if (els.viewTitle) els.viewTitle.textContent = VIEW_TITLES[panel] || 'Penny';
   desktopStage?.showView(panel);
   if (panel === 'chats') void chatHistory?.refresh();
+  if (panel === 'shelf') void shelf?.refresh();
   if (section) settingsNav?.show(section);
   enginePanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'models');
   for (const view of els.views) view.classList.toggle('active', view.dataset.view === panel);
@@ -2678,6 +2681,20 @@ const hearing = createHearing({
 });
 micButton?.addEventListener('click', () => hearing.press());
 
+// What she brings up by herself: a bubble, a Windows notification, and her voice if it is on.
+shelf = createShelf({
+  apiFetch,
+  openChat: openSavedChat,
+  onError: (error) => setComposerNotice(error?.message || 'That did not work.', 'warn', 'shelf'),
+  onNudges: () => miniLink?.publish(),
+  onNew(nudge) {
+    void shellCall('shell_notify', { title: nudgeHeading(nudge), body: notificationText(nudge.say) });
+    pennyPerformance.attention();
+    const quiet = !state.loading && ['off', 'listening'].includes(miniHearing) && els.shell?.dataset.pennySpeaking !== '1';
+    if (quiet && state.memory.voiceOn === true && runtimeVoice.isEnabled()) void runtimeVoice.speak(nudge.say);
+  },
+});
+
 miniLink = createMiniLink({
   snapshot() {
     const connection = summarizeShellModelConnection(state.backendStatus);
@@ -2688,6 +2705,7 @@ miniLink = createMiniLink({
       reaction: els.shell?.dataset.pennyReaction || 'idle', speaking: els.shell?.dataset.pennySpeaking === '1', work: els.shell?.dataset.pennyWork || '',
       motion: avatarMotionMode,
       ready: connection.ready || connection.checking || enginePanel?.canServe() === true,
+      nudge: (([first]) => (first ? { id: first.id, heading: nudgeHeading(first), say: first.say, answers: NUDGE_ANSWERS[first.kind] || NUDGE_ANSWERS.missed } : null))(shelf?.nudges() || []),
       hearing: miniHearing, voiceOn: state.memory.voiceOn === true, voiceReady: els.voiceToggle?.disabled === false,
       approval: request ? { id: request.id, command: String(request.command || ''), detail: [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ') } : null,
     };
@@ -2702,6 +2720,7 @@ miniLink = createMiniLink({
     stop: () => document.getElementById('stopTurn')?.click(),
     fresh: () => els.newChat?.click(),
     voice(on) { if (els.voiceToggle && !els.voiceToggle.disabled && els.voiceToggle.checked !== on) els.railVoice?.click(); miniLink.publish(); },
+    nudge: (id, choice) => shelf?.answer(id, choice),
     listen() { void hearing.press(); },
     typing() { runtimeVoice.stop(); pennyPerformance.attention(); },
     answer: (id, decision) => approvalDock?.answer(id, decision),

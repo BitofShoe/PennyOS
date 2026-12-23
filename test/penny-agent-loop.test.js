@@ -13,7 +13,7 @@ const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
 const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
 
 // A scripted model: each entry is what it "says" on one step.
-function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, checkFileSyntax, window = 32768 } = {}) {
+function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, checkFileSyntax, ownTools, window = 32768 } = {}) {
   const requests = [];
   const ran = [];
   const events = [];
@@ -39,6 +39,7 @@ function harness(script, { execute, definitions, getThinkingFields, getThinkingC
       return execute ? execute(name, args, ran.length) : { ok: true, label: `${name} ok`, data: { query: args.query, results: [{ title: 'T', url: 'https://e.test', snippet: 'S' }] } };
     },
     checkFileSyntax,
+    ownTools,
     parseToolArguments(raw) {
       try { return { ok: true, value: JSON.parse(raw || '{}') }; } catch { return { ok: false, error: 'Arguments were not valid JSON.' }; }
     },
@@ -67,6 +68,17 @@ test('every request offers the same tools, whatever the user typed', async () =>
   }
   assert.equal(new Set(names).size, 1);
   assert.match(names[0], /search_web/);
+});
+
+test('a promise for later without a reminder gets a second look, small talk about later does not', async () => {
+  const set = [];
+  const ownTools = [{ names: new Set(['set_reminder']), run: async (_name, args) => { set.push(args); return { ok: true, label: 'planned', data: { modelText: 'Set for today at 20:00.' } }; } }];
+  const h = harness([say("I'll have a few ready by then."), call('set_reminder', { what: 'find a pancake recipe', do_it: true, say: 'Here.', in_minutes: 60 }), say('It is set for eight.')], { ownTools });
+  const result = await h.turn('In an hour, can you find me a good pancake recipe?');
+  assert.deepEqual([set.length, h.left.length, result.text], [1, 0, 'It is set for eight.']);
+  const chat = harness([say("I'll keep my claws crossed for you.")], { ownTools });
+  await chat.turn('I have an exam tomorrow and I am scared');
+  assert.equal(chat.left.length, 0);
 });
 
 test('a tool result goes back to the model as readable text and the answer streams', async () => {

@@ -157,6 +157,12 @@ const { createFolderRoutes } = require('./lib/penny-folder-routes');
 const { createHearing, createHearingRoutes } = require('./lib/penny-hearing');
 const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
 const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
+const { createGifts } = require('./lib/penny-gifts');
+const { createLookingAhead } = require('./lib/penny-looking-ahead');
+const { createPlans } = require('./lib/penny-plans');
+const { namesLater } = require('./lib/penny-when');
+const { createShelfRoutes } = require('./lib/penny-shelf-routes');
+const { createSkills } = require('./lib/penny-skills');
 const { createMemoryReview } = require('./lib/penny-memory-review');
 const { createMemoryTools } = require('./lib/penny-memory-tools');
 const { FACT_LIMIT, createSharedFacts } = require('./lib/penny-shared-facts');
@@ -1627,6 +1633,7 @@ const {
   recallPastChats: recallPastChatsApi,
   searchPastChats: searchPastChatsApi,
   forgetPastChats: forgetPastChatsApi,
+  latestStatements: latestStatementsApi,
   setConfiguredEmbedModel: setConfiguredEmbedModelApi,
 } = memoryArchiveApi;
 function setRuntimePreferredEmbedModelPersisted(model = '') {
@@ -3685,13 +3692,73 @@ const memoryTools = createMemoryTools({
     return forgetPastChatsApi(topic);
   },
 });
+// Only with the model Penny runs herself, and only while it is up: a quiet moment is no
+// reason to load a model or to send anything to a paid service.
+const ownModelIsUp = () => endpointSwitch.active()?.source === 'engine' && engineController.engine.getRunning()?.state === 'ready';
+const PENNY_IN_SHORT = 'Penny is vivid, sharp, warm and playful: bratty-sweet, claws out, warmth underneath, a little wicked. Never generic, never corporate, never gushing.';
+let userTurns = 0;
+const plans = createPlans({
+  file: path.join(DATA_DIR, 'penny-plans.json'),
+  isBusy: () => userTurns > 0,
+  runJob: (item, options) => runPlannedJob(item, options),
+  log: (line) => console.log(line),
+});
+const skills = createSkills({
+  folder: path.join(DATA_DIR, 'penny-skills'),
+  ask: (request) => agentLoopApi.askOnce(request),
+  enabled: () => plans.preferences().learnSkills,
+  log: (line) => console.log(line),
+});
+const gifts = createGifts({
+  folder: path.join(DATA_DIR, 'penny-gifts'),
+  ask: (request) => agentLoopApi.askOnce(request),
+  knownAbout() {
+    const { memory } = getStoredMemory('default');
+    return { name: memory.userName, facts: (memory.memories || []).map((item) => item.text), said: latestStatementsApi(12) };
+  },
+  plans,
+  canMake: ownModelIsUp,
+  isBusy: () => userTurns > 0,
+  voice: PENNY_IN_SHORT,
+  log: (line) => console.log(line),
+});
+const lookAhead = createLookingAhead({ ask: (request) => agentLoopApi.askOnce(request), plans, voice: PENNY_IN_SHORT });
+let saidAhead = '';
+
+// What a job may use while nobody is there to be asked: look things up, read, and write in
+// her own folder. No commands.
+const UNATTENDED_TOOLS = new Set(['search_web', 'read_web_page', 'list_project_files', 'read_project_file', 'search_project_text',
+  'write_project_file', 'replace_in_project_file', 'insert_in_project_file', 'search_past_chats', 'use_skill']);
+
+async function runPlannedJob(item, { signal }) {
+  let session = null;
+  try { session = item.sessionId ? pennySessionStore.getSession(item.sessionId) : null; } catch { /* its chat was deleted */ }
+  if (!session || session.deletedAt) session = pennySessionStore.createSession({ title: item.what.slice(0, 80), source: 'planned' });
+  const { memory } = getStoredMemory(session.id);
+  const messages = session.messages.slice(-6).map(({ role, content }) => ({ role, content }));
+  const result = await runWithAuthority({ accessMode: 'workspace', approvalMode: 'always', cwd: PENNY_FILES_FOLDER, ownFolder: true, workspaces: [] }, () => runAgentLocalTurn({
+    userText: item.what, sessionId: session.id, messages: [...messages, { role: 'user', content: item.what }], memories: { ...memory, unattended: true }, abortSignal: signal, unattended: true,
+  }));
+  if (signal.aborted) throw new Error('stopped');
+  const text = stripReplyMoodTags(String(result.text || '')).trim();
+  if (!text) throw new Error('The model gave no answer.');
+  const begun = pennySessionStore.beginTurn({ sessionId: session.id, expectedRevision: pennySessionStore.getSession(session.id).revision, userMessage: { content: item.what } });
+  pennySessionStore.completeTurn({ sessionId: session.id, turnId: begun.turn.id, expectedRevision: begun.session.revision, assistantMessage: { content: text, toolsUsed: result.toolsUsed } });
+  return { text, sessionId: session.id };
+}
+
 const memoryReview = createMemoryReview({
+  more: () => Boolean(saidAhead) || skills.pending(),
+  async afterwards(said, signal) {
+    saidAhead = [saidAhead, said].filter(Boolean).join('\n').slice(-4000);
+    if (saidAhead) await lookAhead(saidAhead, signal);
+    saidAhead = '';
+    await skills.learn(signal);
+  },
   ask: (request) => agentLoopApi.askOnce(request),
   remember: (args, context) => memoryTools.run('remember', args, context),
   readFacts: (sessionId) => getStoredMemory(sessionId).memory,
-  // Only with the model Penny runs herself, and only while it is up: a pause is no reason
-  // to load a model or to send anything to a paid service.
-  canRun: () => endpointSwitch.active()?.source === 'engine' && engineController.engine.getRunning()?.state === 'ready',
+  canRun: ownModelIsUp,
   log: (line) => console.log(line),
 });
 const agentLoopApi = createAgentLoopApi({
@@ -3703,6 +3770,7 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
+  ownTools: [plans.tools, skills.tools, gifts.tools],
   getToolCapabilityDescriptor,
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
@@ -3902,10 +3970,14 @@ function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, r
     workingFolderIsHome: !authority.cwd || authority.ownFolder === true,
     access,
     moodInstructions: buildMoodTagInstructions({ opening: 'End your final reply' }),
+    skills: hasTools ? skills.promptBlock() : '',
+    namesLater: namesLater(userText),
+    planned: memories?.unattended === true ? '' : plans.promptBlock(),
+    unattended: memories?.unattended === true,
   });
 }
 
-async function runAgentLocalTurn({ userText, sessionId = '', messages, memories, image, file, abortSignal, onEvent = null, laneSelection = null, latencyBudget = null, thinkingLevel = '', showThinking = false }) {
+async function runAgentLocalTurn({ userText, sessionId = '', messages, memories, image, file, abortSignal, onEvent = null, laneSelection = null, latencyBudget = null, thinkingLevel = '', showThinking = false, unattended = false }) {
   const laneRuntime = createLaneRuntime('chat');
   laneRuntime.performance = { latencyClass: latencyBudget?.latencyClass || 'casual-companion' };
   const memoryLimit = latencyBudget?.memoryPromptLimit || MEMORY_PROMPT_LIMIT;
@@ -3922,14 +3994,25 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
     : (run) => run();
   const turnOver = engineController.beginTurn();
   memoryReview.turnStarted();
+  if (!unattended) {
+    userTurns += 1;
+    plans.userTurnStarted();
+    gifts.userTurnStarted();
+  }
   const result = await inOwnFolder(() => agentLoopApi.runAgentTurn({
     userText, sessionId, messages, memories, image, file, abortSignal, laneRuntime, latencyBudget, onEvent, thinkingLevel, showThinking,
     allowTools: laneSelection?.reason !== 'stateless-read-only-consult',
+    onlyTools: unattended ? UNATTENDED_TOOLS : null,
   })).finally(() => {
     turnOver();
     memoryReview.turnEnded();
+    if (unattended) return;
+    userTurns -= 1;
+    plans.userTurnEnded();
+    gifts.userTurnEnded();
   });
   const usedTools = result.toolRecords.length > 0;
+  if (!unattended) skills.sawWork({ userText, toolRecords: result.toolRecords, answer: result.text });
   return {
     ...result,
     epistemics: usedTools ? buildPostToolEpistemicCaution({
@@ -4411,6 +4494,11 @@ const routeHandlers = createPennyRouteHandlers({
   handleRuntimeRoutes,
   handleIntegrationRoutes,
   handleClientRoutes,
+  handleShelfRoutes: createShelfRoutes({
+    plans, skills, gifts, sendJson,
+    parseJsonBody: async (req) => JSON.parse(await safeReadBody(req) || '{}'),
+    startChat: (nudge) => pennySessionStore.createSession({ title: nudge.what.slice(0, 80), source: 'penny', messages: [{ role: 'assistant', content: nudge.say }] }).id,
+  }),
   handleHearingRoutes: createHearingRoutes({ hearing, sendJson, warmVoice: () => (pocketVoiceEngine.getStatus().ready ? pocketVoiceEngine.warm() : null) }),
   handleSessionRoutes,
   logObservabilityReceipt: (receipt) => console.log(JSON.stringify(receipt)),
@@ -4581,6 +4669,8 @@ if (require.main === module) {
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
   startServer();
+  plans.start();
+  gifts.start();
   if (process.env.PENNY_LOCAL_ENGINE_AUTOSTART !== '0') {
     setInterval(() => engineController.restIfQuiet().catch(() => {}), 30_000).unref();
     engineController.boot().catch((error) => console.log(`[penny:engine] start-up skipped: ${error.message}`));

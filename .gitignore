@@ -39,3 +39,8 @@ USER.md
 Personality *.md
 Penny's Playground/
 qa-*.png
+
+# Reminders, skills and gifts are personal
+data/penny-plans.json*
+data/penny-skills/
+data/penny-gifts/

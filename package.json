@@ -117,6 +117,8 @@
   },
   "scripts": {
     "start": "node server.js",
+    "app:update": "node scripts/penny-app-update.js",
+    "app:check": "node scripts/penny-app-update.js --check",
     "start:durable": "powershell -ExecutionPolicy Bypass -File .\\start-penny.ps1",
     "stop": "powershell -ExecutionPolicy Bypass -File .\\stop-penny.ps1",
     "start:durable:legacy": "powershell -ExecutionPolicy Bypass -File .\\start-lyra.ps1",
