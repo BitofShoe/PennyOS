@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=22';
+import * as T from './engine.mjs?v=23';
 
 // The little drawn marks from her sprites: a heart, stars, a drop of sweat, "!", "Zzz".
 // They pop up beside her head for a moment and drift off.
@@ -6,7 +6,7 @@ import * as T from './engine.mjs?v=22';
 const ART = {
   heart: [['.PP.PP.', 'PWPPPPP', 'PPPPPPP', '.PPPPP.', '..PPP..', '...P...'], { P: '#ff5f9e', W: '#ffd9ea' }],
   star: [['...Y...', '...Y...', '..YWY..', 'YYWWWYY', '..YWY..', '...Y...', '...Y...'], { Y: '#ffc94d', W: '#fff6d6' }],
-  drop: [['...B...', '...B...', '..BBB..', '..BWB..', '.BBWBB.', '.BBBBB.', '..BBB..'], { B: '#6fd0ff', W: '#e8faff' }],
+  drop: [['...B...', '..BB...', '..BBB..', '.BBBBB.', '.BWBBB.', '.BWBBB.', '..BBB..'], { B: '#8fd8ff', W: '#ffffff' }],
   bang: [['..OOO..', '..OWO..', '..OWO..', '..OOO..', '...O...', '.......', '..OOO..'], { O: '#ff8a3c', W: '#ffe2c4' }],
   ask: [['.CCCC..', 'CC..CC.', '....CC.', '..CCC..', '..CC...', '.......', '..CC...'], { C: '#8fd8ff' }],
   sleep: [['LLLLLL.', '...LL..', '..LL...', '.LL....', 'LLLLLL.', '.......', '.......'], { L: '#b9b2ff' }],
@@ -18,7 +18,7 @@ const NAMES = Object.keys(ART);
 
 // What each mood or beat puts in the air: [mark, how many].
 export const MARKS = Object.freeze({
-  happy: ['note', 2], excited: ['star', 4], surprised: ['bang', 1], flirty: ['heart', 3], annoyed: ['flame', 1], thinking: ['ask', 1],
+  happy: ['note', 2], excited: ['star', 4], surprised: ['bang', 1, 'drop', 2], flirty: ['heart', 3], annoyed: ['flame', 1], thinking: ['ask', 1],
   verified: ['star', 3], blocked: ['drop', 2], yawn: ['sleep', 3], chu: ['heart', 1], wink: ['star', 1], fluster: ['drop', 2], hum: ['note', 1], sparkle: ['star', 2], beam: ['star', 2], love: ['heart', 2], hmph: ['vein', 1],
 });
 
@@ -66,8 +66,7 @@ export function createMarks(scene) {
     pop(name) {
       const mark = MARKS[name];
       if (!mark) return;
-      const [kind, count] = mark;
-      for (let i = 0; i < count; i++) {
+      for (let pair = 0; pair < mark.length; pair += 2) for (let i = 0, kind = mark[pair], count = mark[pair + 1]; i < count; i++) {
         const slot = slots[next++ % COUNT];
         side = count === 1 ? 1 : -side;
         Object.assign(slot, { born: clock + i * .16, life: 1.5 + i * .12, kind: NAMES.indexOf(kind), size: .046 + (kind === 'bang' || kind === 'vein' || kind === 'flame' ? .018 : 0) - i * .004, sway: i * 1.7,

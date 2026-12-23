@@ -1,5 +1,5 @@
-import * as T from './engine.mjs?v=22';
-import { CHEEK_PUFF, hairMotion } from './penny-stage-lighting.mjs?v=22';
+import * as T from './engine.mjs?v=23';
+import { CHEEK_PUFF, hairMotion } from './penny-stage-lighting.mjs?v=23';
 
 // Penny's face is drawn live on a patch fitted to her head: lids, irises, brows
 // and mouth are shapes with a handful of controls, so every mood is a pose, every
@@ -35,7 +35,7 @@ export const MOOD_FACES = Object.freeze({
   calm: pose({ skew: 0.10, curve: 0.06, wide: 0.30, mouthX: 0.02 }, { top: 0.40, slant: 0.05, low: 0.74, tilt: 0.24, bend: 0.10, brow: 1.14 }, { brow: 1.30, tilt: 0.16, bend: 0.14 }, { brow: 1.08, top: 0.36 }),
   happy: pose({ wide: 0.62, open: 0.70, curve: 0.14, skew: 0.06, teeth: 1, fang: 1, blush: 0.60, mouthY: 0.16 }, { top: 0.72, low: 0.70, slant: 0.0, brow: 1.46, tilt: 0.04, bend: 0.22, smile: 0.22 }),
   excited: pose({ wide: 0.72, open: 1.04, curve: 0.13, skew: 0.06, teeth: 1, fang: 1, star: 1, blush: 0.75, flush: 0.35, cheer: 1, iris: 1.08, mouthY: 0.26 }, { top: 0.86, low: 0.80, brow: 1.66, tilt: 0.02, bend: 0.26 }),
-  surprised: pose({ wide: 0.42, open: 0.74, round: 0.22, curve: -0.12, skew: 0.04, teeth: 1, fang: 1, iris: 0.84, pupil: 0.74, blush: 0.5, flush: 0.75, mouthY: 0.10 }, { top: 0.98, low: 0.88, brow: 1.72, tilt: -0.26, bend: 0.20 }),
+  surprised: pose({ wide: 0.52, open: 0.84, round: 0.10, curve: -0.10, skew: 0.05, teeth: 1, fang: 1, iris: 1.04, pupil: 0.90, blush: 0.7, flush: 0.95, gazeX: 0.10, mouthY: 0.16 }, { top: 0.74, low: 0.76, slant: -0.12, brow: 1.46, tilt: -0.40, bend: 0.16 }, { top: 0.80, brow: 1.56 }, {}),
   flirty: pose({ wide: 0.62, curve: 0.17, skew: 0.20, fang: 1, blush: 0.75, flush: 0.85, gazeX: 0.20, mouthY: 0.03, mouthX: 0.05 }, { top: 0.30, low: 0.62, slant: 0.08, brow: 1.02, tilt: 0.22, bend: 0.16, smile: 0.30 }, { brow: 1.30, tilt: 0.16, top: 0.36 }, { top: 0.25, brow: 0.92 }),
   smug: pose({ wide: 0.70, open: 0.38, curve: 0.20, skew: 0.24, teeth: 1, grit: 1, fang: 1, blush: 0.25, gazeX: 0.10, mouthX: 0.08, mouthY: 0.10 }, { top: 0.29, low: 0.64, slant: 0.18, brow: 0.90, tilt: 0.36, bend: 0.04, smile: 0.30 }, { brow: 1.32, tilt: 0.30, bend: 0.14, top: 0.35 }, { top: 0.24 }),
   annoyed: pose({ wide: 0.38, curve: 0, wave: 1, puff: 1, blush: 0.45, gazeX: -0.24, shade: 0.22, mouthX: -0.08, mouthY: -0.02 }, { top: 0.24, low: 0.66, slant: 0.24, brow: 0.78, tilt: 0.46, bend: -0.05 }, { top: 0.28 }, { top: 0.20, brow: 0.70 }),

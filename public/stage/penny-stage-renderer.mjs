@@ -1,15 +1,16 @@
-import * as T from './engine.mjs?v=22';
+import * as T from './engine.mjs?v=23';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=22';
-import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=22';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=22';
-import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=22';
-import { furnishBay } from './penny-stage-room.mjs?v=22';
-import { createMarks } from './penny-stage-marks.mjs?v=22';
-import { createGlasses } from './penny-stage-glasses.mjs?v=22';
-import { createHands } from './penny-stage-hands.mjs?v=22';
-import { createProps } from './penny-stage-props.mjs?v=22';
-import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=22';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=23';
+import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=23';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=23';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=23';
+import { furnishBay } from './penny-stage-room.mjs?v=23';
+import { createMarks } from './penny-stage-marks.mjs?v=23';
+import { createGlasses } from './penny-stage-glasses.mjs?v=23';
+import { createHeadphones } from './penny-stage-headphones.mjs?v=23';
+import { createHands } from './penny-stage-hands.mjs?v=23';
+import { createProps } from './penny-stage-props.mjs?v=23';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=23';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
@@ -63,11 +64,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
   let lighting;
   try {
-    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=22');
+    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=23');
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=22', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=23', root);
 
     let head;
     let patch;
@@ -215,6 +216,8 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     const headIndex = outlined[0].skeleton.bones.indexOf(head);
     const headInverse = outlined[0].skeleton.boneInverses[headIndex];
     const glasses = createGlasses(head, headInverse);
+    const chest = outlined[0].skeleton.bones.findIndex(bone => bone.name === 'Headset');
+    const headphones = createHeadphones(outlined[0].skeleton.bones[chest], outlined[0].skeleton.boneInverses[chest], outlined.find(mesh => /body/i.test(mesh.name)), head, headInverse);
     let thinkingFor = 0;
     let glassesUntil = -1;
     const carried = new T.Matrix4();
@@ -532,6 +535,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       animatedHead.copy(head.quaternion);
       head.quaternion.multiply(overlayTurn);
       steadyHead(dt);
+      headphones.update(dt);
       headOverlay = true;
       // Thinking for more than a moment, she puts her glasses on.
       thinkingFor = shown === 'thinking' ? thinkingFor + dt : 0;
@@ -698,6 +702,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       follow = 0;
       face.update(0, { still: true });
       steady.ready = false;
+      headphones.update(0);
       glasses.put(face.current === 'thinking');
       aim(0, true);
     }
@@ -768,7 +773,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       },
       resume() { lastTime = 0; dirty = true; director.settle(seconds); renderer.setAnimationLoop(draw); },
       pause() { renderer.setAnimationLoop(null); voice = null; coffeeOffered = false; onCoffeeAvailability?.(false); },
-      inspect: () => ({ hands, face, glasses, posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
+      inspect: () => ({ hands, face, glasses, headphones, posture, spot, queue, props, work, company: companyUntil - seconds, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, sharpness, clip: currentName, place: { ...place }, THREE: T, scene, camera, renderer, mixer, play, step: draw }),
     };
   } catch (error) {
     lighting?.reflection.dispose();

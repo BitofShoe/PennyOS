@@ -169,3 +169,31 @@ test('the face can always be held still, whatever look she had just started, and
   for (const mood of Object.keys(MOOD_FACES)) { face.mood(mood); face.update(0, { still: true }); finite(`${mood} still`); assert.equal(face.bearing.length, 3); }
   for (const beat of Object.keys(FACE_BEATS)) { face.beat(beat, .5); for (let i = 0; i < 60; i++) face.update(1 / 60); finite(beat); }
 });
+
+test('nothing is fused to her jaw: it moves with her head alone and the headphones are their own object', async () => {
+  const file = fs.readFileSync(path.join(stage, 'penny-demo.glb'));
+  const size = file.readUInt32LE(12);
+  const gltf = JSON.parse(file.subarray(20, 20 + size).toString());
+  const data = file.subarray(28 + size);
+  const read = index => {
+    const a = gltf.accessors[index], v = gltf.bufferViews[a.bufferView], width = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type];
+    const [bytes, get] = { 5121: [1, 'readUInt8'], 5123: [2, 'readUInt16LE'], 5125: [4, 'readUInt32LE'], 5126: [4, 'readFloatLE'] }[a.componentType];
+    const from = (v.byteOffset || 0) + (a.byteOffset || 0);
+    return (i, k = 0) => data[get](from + (i * width + k) * bytes);
+  };
+  const body = gltf.meshes[gltf.nodes.find(node => /skinned body/.test(node.name) && node.mesh !== undefined).mesh].primitives[0];
+  const at = read(body.attributes.POSITION), bones = read(body.attributes.JOINTS_0), weights = read(body.attributes.WEIGHTS_0), finish = read(body.attributes._PENNY_FINISH), index = read(body.indices);
+  const head = gltf.skins[0].joints.findIndex(joint => /:?Head$/.test(gltf.nodes[joint].name));
+  let jaw = 0;
+  for (const i of new Set(Array.from({ length: gltf.accessors[body.indices].count }, (_, n) => index(n)))) {
+    const x = Math.abs(at(i, 0)), y = at(i, 1), z = at(i, 2);
+    if (x < .035 || x > .090 || y < .655 || y > .695 || z < .045 || z > .115 || finish(i) > .4) continue;
+    jaw++;
+    let own = 0;
+    for (let k = 0; k < 4; k++) if (bones(i, k) === head) own += weights(i, k);
+    assert.ok(own > .98, `jaw point ${i} follows something else (${own.toFixed(2)})`);
+  }
+  assert.ok(jaw > 200, `only ${jaw} jaw points found`);
+  const { cupDistance } = await import('../public/stage/penny-stage-headphones.mjs');
+  assert.ok(cupDistance(0, 0, 0) < 0 && cupDistance(.05, 0, 0) > 0 && cupDistance(0, .03, 0) > 0);
+});

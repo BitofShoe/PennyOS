@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=22';
+import * as T from './engine.mjs?v=23';
 
 function studioReflection(renderer) {
   const studio = new T.Scene();
@@ -64,7 +64,7 @@ export function lightPennyStage(scene, renderer) {
   return { reflection, coolBay, follow };
 }
 
-// Her rear hair parts at the bottom centre, showing the headphones and jacket.
+// Her rear hair parts at the bottom centre, showing the jacket.
 // Loose hair trails her head: the renderer feeds these from a small spring.
 export const hairMotion = { pennyTip: { value: new T.Vector3() }, pennyCrown: { value: new T.Vector3() }, pennyTime: { value: 0 }, pennyPuff: { value: 0 } };
 // Puffed cheeks push the skin itself out, a little more on her left, as in her annoyed sprite.
