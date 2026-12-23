@@ -853,3 +853,66 @@ test('spoken text leaves out what only makes sense on screen', async () => {
   assert.deepEqual(speechParts('```\ncode only\n```'), []);
   assert.ok(speechParts('word '.repeat(400)).every((part) => part.length <= 380));
 });
+
+test('she reads a reply aloud while it is still being written', async () => {
+  const { createRuntimeVoiceController } = await helpersPromise;
+  const els = buildEls();
+  const audio = createAudioHarness();
+  const asked = [];
+  const controller = createRuntimeVoiceController({
+    els, AudioCtor: audio.FakeAudio, AudioContextCtor: null, URLApi: { createObjectURL: () => `blob:${asked.length}`, revokeObjectURL() {} },
+    apiFetch: async (_path, options) => { asked.push(JSON.parse(options.body).text); return { ok: true, status: 200, blob: async () => new Blob(['x']) }; },
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const ended = async () => { audio.instances.at(-1).events.ended(); await settle(); };
+  controller.setStatus({ ready: true, reachable: true, config: { voice: 'eve' } });
+  controller.setEnabled(true);
+  const [one, two, three] = ['This is the first sentence of the reply.', 'Here comes a second one that goes on for a while, so that it easily stands on its own feet.', 'And that was it.'];
+
+  controller.follow(1, one.slice(0, -5));
+  assert.equal(controller.isFollowing(), false);
+  controller.follow(1, `${one} Here`);
+  await settle();
+  assert.deepEqual(asked, [one]);
+  await ended();
+  assert.equal(audio.instances.length, 1, 'she waits for the next sentence');
+  controller.follow(1, `${one} ${two} And`);
+  await settle();
+  assert.equal(audio.instances.length, 2);
+  controller.lower(true);
+  assert.ok(audio.instances[1].volume < 0.3);
+  controller.lower(false);
+  assert.equal(audio.instances[1].volume, 1);
+  controller.follow(1, `${one} ${two} ${three}`, { done: true });
+  await settle();
+  await ended();
+  await ended();
+  assert.deepEqual(asked, [one, two, three]);
+  assert.equal(els.voiceStop.disabled, true);
+
+  // A withdrawn draft: what was said stays said, the new answer follows it.
+  asked.length = 0;
+  controller.follow(2, `${one} `);
+  await settle();
+  controller.followAgain(2);
+  controller.follow(2, `${two} `);
+  controller.follow(2, `${two} ${three}`, { done: true });
+  await settle();
+  await ended();
+  await ended();
+  await ended();
+  assert.deepEqual(asked, [one, two, three]);
+
+  // Interrupted: the rest of that reply stays silent, the next one does not.
+  asked.length = 0;
+  controller.follow(3, `${one} `);
+  await settle();
+  controller.stop();
+  controller.follow(3, `${one} ${two} ${three}`, { done: true });
+  await settle();
+  assert.deepEqual(asked, [one]);
+  controller.follow(4, 'Fine.', { done: true });
+  await settle();
+  assert.deepEqual(asked, [one, 'Fine.']);
+  controller.stop();
+});

@@ -113,7 +113,7 @@ The browser currently uses these domains:
 | Workspace writes | list, approve, deny | all token protected; approve/deny are distinct operations |
 | Provider/model | provider status/connect/reset and LM Studio status/model preference | mutations token protected; no implicit model lifecycle operation |
 | Web | `GET/POST /api/penny/web-settings` | settings mutation explicit; free/local reading path remains available |
-| Voice | status, config, speech, diagnostics | config/speech/diagnostics token protected; no ambient microphone |
+| Voice | status, config, speech, diagnostics; `/api/penny/hearing` turns sound sent by the client into text | config/speech/diagnostics/hearing token protected; no ambient microphone |
 
 All API mutations require `Content-Type: application/json`. Host and Origin are validated. LAN mode requires a token for every API route. Loopback static bootstrap uses an HttpOnly, SameSite=Strict cookie. The default bind remains loopback.
 

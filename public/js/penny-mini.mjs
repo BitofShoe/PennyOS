@@ -1,6 +1,7 @@
 // The small window: a view of the main window's conversation, with Penny in it.
 import { MINI_CHANNEL } from './penny-mini-link.mjs';
 import { renderTranscriptContentHtml } from './penny-transcript-ui.mjs';
+import { paintMicButton } from './penny-hearing.mjs';
 import { waitingText } from './penny-thinking-ui.mjs';
 import { inDesktopApp, shellCall } from './penny-shell.mjs';
 
@@ -101,6 +102,8 @@ function drawStatus() {
   el('miniStop').hidden = !busy;
   el('miniSend').hidden = busy;
   el('miniSend').disabled = !text.value.trim() || !connected() || Boolean(sending);
+  paintMicButton(el('miniMic'), { state: (connected() && state.hearing) || 'off' });
+  el('miniMic').disabled = !connected();
   el('miniVoice').setAttribute('aria-pressed', String(state?.voiceOn === true));
   el('miniVoice').hidden = state?.voiceReady !== true;
 }
@@ -232,6 +235,12 @@ text.addEventListener('keydown', (event) => {
 el('miniForm').addEventListener('submit', (event) => { event.preventDefault(); send(); });
 el('miniStop').addEventListener('click', () => { post({ type: 'stop' }); text.focus(); });
 el('miniNew').addEventListener('click', () => { post({ type: 'new' }); text.focus(); });
+// The main window does the listening. It comes forward when Windows still has to ask you.
+el('miniMic').addEventListener('click', async () => {
+  const allowed = await navigator.permissions?.query({ name: 'microphone' }).catch(() => null);
+  if (allowed && allowed.state !== 'granted') openMain();
+  post({ type: 'listen' });
+});
 el('miniVoice').addEventListener('click', () => post({ type: 'voice', on: state?.voiceOn !== true }));
 const openMain = () => { if (inDesktopApp) void shellCall('main_show'); else window.open('/', 'penny-main'); };
 const hide = () => { if (inDesktopApp) void shellCall('mini_hide'); else window.close(); };

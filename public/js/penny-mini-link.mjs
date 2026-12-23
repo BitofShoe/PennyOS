@@ -52,6 +52,7 @@ export function createMiniLink({ channel = new BroadcastChannel(MINI_CHANNEL), s
     if (data.type === 'stop') actions.stop?.();
     if (data.type === 'new') actions.fresh?.();
     if (data.type === 'voice') actions.voice?.(data.on === true);
+    if (data.type === 'listen') actions.listen?.();
     if (data.type === 'typing') actions.typing?.();
     if (data.type === 'answer' && ['once', 'session', 'deny'].includes(data.decision)) actions.answer?.(data.id, data.decision);
   };

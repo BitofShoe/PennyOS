@@ -154,6 +154,7 @@ const { createAgentLoopApi } = require('./lib/penny-agent-loop');
 const { buildAgentPrompt } = require('./lib/penny-agent-prompt');
 const { createEndpointSwitch } = require('./lib/penny-endpoint-switch');
 const { createFolderRoutes } = require('./lib/penny-folder-routes');
+const { createHearing, createHearingRoutes } = require('./lib/penny-hearing');
 const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
 const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
 const { createMemoryReview } = require('./lib/penny-memory-review');
@@ -3788,6 +3789,13 @@ const pocketVoiceEngine = createPocketVoiceEngine({
   searchPaths: [path.join(__dirname, 'voice')],
 });
 process.once('exit', () => pocketVoiceEngine.stop());
+const hearing = createHearing({
+  configFile: path.join(DATA_DIR, 'penny-hearing.json'),
+  searchPaths: [path.join(__dirname, 'hearing')],
+  // Large files go beside the models the user already keeps somewhere of their choosing.
+  suggestFolder: () => engineController.engine.ownModelFolders()[0] || '',
+});
+process.once('exit', () => hearing.stop());
 const runtimeVoiceApi = createRuntimeVoiceApi({
   fetchImpl: fetch,
   config: RUNTIME_VOICE_PREFERENCES,
@@ -4403,6 +4411,7 @@ const routeHandlers = createPennyRouteHandlers({
   handleRuntimeRoutes,
   handleIntegrationRoutes,
   handleClientRoutes,
+  handleHearingRoutes: createHearingRoutes({ hearing, sendJson, warmVoice: () => (pocketVoiceEngine.getStatus().ready ? pocketVoiceEngine.warm() : null) }),
   handleSessionRoutes,
   logObservabilityReceipt: (receipt) => console.log(JSON.stringify(receipt)),
   sessionStore: pennySessionStore,
@@ -4557,6 +4566,7 @@ if (require.main === module) {
     runtimeLifecycle.cleanup();
     engineController.engine.killNow();
     pocketVoiceEngine.stop();
+    hearing.stop();
     setTimeout(() => process.exit(0), 1500).unref();
   });
   // The model server is a child of this process and must never outlive it.

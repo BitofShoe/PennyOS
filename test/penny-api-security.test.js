@@ -63,6 +63,10 @@ test('API mutations require JSON content type', () => {
   const chatUrl = new URL('http://localhost:4317/api/penny/chat');
   const result = security.validateApiRequest(req({ method: 'POST', contentType: 'text/plain' }), chatUrl);
   assert.equal(result.code, 'json_required');
+  const sound = (pathname, contentType) => security.validateApiRequest(req({ method: 'POST', contentType }), new URL(pathname, 'http://localhost:4317')).code;
+  assert.equal(sound('/api/penny/hearing/text', 'audio/wav'), 'token_required');
+  assert.equal(sound('/api/penny/hearing/text', 'text/plain'), 'json_required');
+  assert.equal(sound('/api/penny/chat', 'audio/wav'), 'json_required');
 });
 
 test('LAN mode requires token on every API route and admits configured LAN host', () => {

@@ -373,3 +373,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hair-1); }
 .settings-group { align-content: start; }
 .bubble a { color: #a9b8ff; text-underline-offset: 3px; text-decoration-color: #a9b8ff80; }
 .bubble a:hover { color: #cfd8ff; text-decoration-color: currentColor; }
+
+/* The microphone */
+.composer-tools .mic-btn { position: relative; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.composer-tools .mic-btn:hover { background: var(--pane-raised); color: var(--text); }
+.composer-tools .mic-btn:not([data-hearing="off"])[data-hearing] { background: var(--hair); color: #23101a; box-shadow: 0 0 0 calc(var(--loud, 0) * 7px) color-mix(in srgb, var(--hair-1) 35%, transparent); }
+.composer-tools .mic-btn:is([data-hearing="opening"], [data-hearing="understanding"]) { opacity: .65; }
+#hearingPanel { display: grid; gap: 10px; }
+#hearingPanel > small { color: var(--muted); }
+#hearingPanel progress { width: 100%; accent-color: var(--hair-1); }
+#hearingSetup { justify-self: start; }

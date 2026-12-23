@@ -175,6 +175,7 @@
                     <label class="check-row compact"><input type="checkbox" data-show-thinking /><span>Show her thinking in the chat</span></label>
                   </div>
                 </div>
+                <button id="micBtn" class="mic-btn" type="button" aria-pressed="false" title="Talk to Penny" aria-label="Talk to Penny"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg></button>
                 <button id="stopTurn" class="secondary-btn tiny stop-turn" type="button" hidden>Stop</button>
                 <button id="send" class="send-btn" type="button">Send</button>
               </div>
@@ -220,7 +221,7 @@
                 <div class="settings-links" role="tablist" aria-orientation="vertical">
                 <button type="button" role="tab" class="settings-link" data-settings-link="models"><strong>Models</strong><small>What thinks, and where it runs</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="penny"><strong>Penny</strong><small>Name, motion, expression</small></button>
-                <button type="button" role="tab" class="settings-link" data-settings-link="voice"><strong>Voice</strong><small>How she sounds</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="voice"><strong>Voice</strong><small>How she sounds, talking to her</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="web"><strong>Web access</strong><small>Search and reading pages</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="cloud"><strong>OpenAI cloud</strong><small>Paid fallback</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="tools"><strong>Terminal and tools</strong><small>CLI, other apps</small></button>
@@ -495,6 +496,22 @@
                   <button id="voiceTest" class="secondary-btn" type="button" disabled>Preview voice</button>
                   <button id="voiceReplay" class="secondary-btn" type="button" disabled>Replay last line</button>
                   <button id="voiceStop" class="secondary-btn" type="button" disabled>Stop</button>
+                </div>
+
+                <div class="setup-card" id="hearingPanel">
+                  <strong>Talk to her</strong>
+                  <small id="hearingStatus" role="status">Checking the speech recogniser…</small>
+                  <progress id="hearingProgress" aria-label="Download" hidden></progress>
+                  <button id="hearingSetup" class="secondary-btn" type="button" hidden>Download</button>
+                  <label class="switch-row" for="hearingSendAtOnce">
+                    <span><strong>Send when I stop talking</strong><small>Off puts your words in the message box first.</small></span>
+                    <input id="hearingSendAtOnce" type="checkbox" role="switch" checked disabled />
+                  </label>
+                  <label class="switch-row" for="hearingHandsFree">
+                    <span><strong>Hands-free</strong><small>The microphone stays open between messages until you press it again. Talk over her and she stops.</small></span>
+                    <input id="hearingHandsFree" type="checkbox" role="switch" disabled />
+                  </label>
+                  <small>Your voice is turned into text on this PC, in English for now. The sound is not saved or sent anywhere.</small>
                 </div>
 
                 <details class="settings-details" id="voiceServerDetails">

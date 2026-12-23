@@ -5,7 +5,7 @@ import {
   estimateNativeVisemeDurationMs,
   rebindNativeVisemeTimelineGeneration,
 } from './penny-viseme-timeline.mjs';
-import { joinRecordings, speechParts } from './penny-speech-parts.mjs';
+import { closedParts, joinRecordings, settledText, speechParts } from './penny-speech-parts.mjs';
 
 function text(value = '') {
   return String(value || '').trim();
@@ -107,6 +107,8 @@ export function createRuntimeVoiceController({
   let lastVoice = '';
   let speech = null; // the reply being read: its parts, and what has been recorded so far
   let pendingSpeech = null;
+  let followed = null; // the reply being read while it is written
+  let quieter = false;
   let speaking = false;
   let statusMessage = '';
   let activeMeter = null;
@@ -416,6 +418,8 @@ export function createRuntimeVoiceController({
     pendingSpeech?.abort();
     pendingSpeech = null;
     if (speech) speech.over = true;
+    if (followed) followed.off = true;
+    quieter = false;
     if (activeAudio) {
       stopMeter('stop', activeAudio, stoppedGeneration);
       try {
@@ -441,23 +445,30 @@ export function createRuntimeVoiceController({
     updateControls();
   }
 
+  function finishPlayback(audio, generationId) {
+    const more = speech?.hungry === true;
+    stopMeter('ended', audio, generationId);
+    if (activeUrl !== lastAudioUrl) revokeUrl(activeUrl);
+    if (!more) pendingSpeech = null;
+    activeAudio = null;
+    activeUrl = '';
+    speaking = false;
+    invalidateGeneration();
+    updateControls();
+  }
+
   function attachAudio(url, generationId) {
     if (typeof AudioCtor !== 'function') {
       throw new Error('Browser audio playback is not available.');
     }
     const audio = new AudioCtor(url);
-    audio.volume = 1;
+    audio.volume = quieter ? 0.12 : 1;
     audio.addEventListener?.('ended', () => {
       if (activeAudio === audio && activeGeneration === generationId) {
         if (speech && !speech.over && speech.at + 1 < speech.parts.length) { void continueSpeech(speech); return; }
-        stopMeter('ended', audio, generationId);
-        if (activeUrl !== lastAudioUrl) revokeUrl(activeUrl);
-        pendingSpeech = null;
-        activeAudio = null;
-        activeUrl = '';
-        speaking = false;
-        invalidateGeneration();
-        updateControls();
+        // She has read everything that is written so far. The next sentence carries on.
+        if (speech && !speech.over && speech.done === false) speech.hungry = true;
+        finishPlayback(audio, generationId);
       }
     });
     audio.addEventListener?.('error', () => {
@@ -596,7 +607,7 @@ export function createRuntimeVoiceController({
   // Records the part after the one that is playing, so there is no gap between them.
   function recordAhead(current) {
     const next = current.at + 1;
-    if (next >= current.parts.length) return;
+    if (next >= current.parts.length || current.ahead) return;
     current.ahead = record(current.parts[next], current.signal);
     current.ahead.catch(() => { /* reported when its turn comes */ });
   }
@@ -607,6 +618,7 @@ export function createRuntimeVoiceController({
     try {
       const blob = await current.ahead;
       if (current.over || speech !== current) return;
+      current.ahead = null;
       current.at += 1;
       current.blobs.push(blob);
       const url = URLApi.createObjectURL(blob);
@@ -635,14 +647,19 @@ export function createRuntimeVoiceController({
 
   async function speak(value = '', { force = false, test = false } = {}) {
     if ((!enabled && !force) || status.ready !== true) return { ok: false, skipped: true };
-    const parts = speechParts(value);
+    return begin({ parts: speechParts(value), done: true }, { test });
+  }
+
+  async function begin(current, { test = false, follow = null } = {}) {
+    const { parts } = current;
     const phrase = parts[0];
     if (!phrase) return { ok: false, skipped: true };
     stop({ revoke: true });
+    if (follow) { follow.off = false; followed = follow; }
     const generationId = startGeneration();
     const generation = new AbortController();
     pendingSpeech = generation;
-    const current = { parts, at: 0, blobs: [], signal: generation.signal, ahead: null, over: false };
+    Object.assign(current, { at: 0, blobs: [], signal: generation.signal, ahead: null, over: false, started: false, hungry: false });
     speech = current;
     speaking = true;
     statusMessage = test ? 'Generating test voice...' : 'Generating voice...';
@@ -662,6 +679,7 @@ export function createRuntimeVoiceController({
       lastPlaybackRate = status.provider === 'pocket' ? readSpeedFromEls(els) : 1;
       const audio = attachAudio(url, generationId);
       audio.playbackRate = lastPlaybackRate;
+      current.started = true;
       recordAhead(current);
       await playAudio(audio);
       publishPlayback('start', { generationId, energy: 0, analyser: false }, { audio });
@@ -689,11 +707,60 @@ export function createRuntimeVoiceController({
       updateControls();
       return { ok: false, error };
     } finally {
-      if (pendingSpeech === generation && (current.over || parts.length === 1)) {
+      if (pendingSpeech === generation && (current.over || (current.done && current.parts.length === 1))) {
         pendingSpeech = null;
         updateControls();
       }
     }
+  }
+
+  // Reads a reply while it is still being written. `id` is the turn: once she was stopped
+  // or interrupted, the rest of that turn stays silent.
+  function follow(id, value = '', { done = false } = {}) {
+    if (!enabled || status.ready !== true) return;
+    if (followed?.id !== id) followed = { id, off: false, before: [], current: null };
+    const mine = followed;
+    if (mine.off) return;
+    let parts = null;
+    if (value !== null) {
+      const { parts: closed, rest } = closedParts(done ? value : settledText(value));
+      const taken = mine.current ? mine.current.at + 1 + (mine.current.ahead ? 1 : 0) - mine.before.length : 0;
+      parts = [...mine.before, ...(mine.current?.parts.slice(mine.before.length, mine.before.length + Math.max(0, taken)) || []), ...closed.slice(Math.max(0, taken))];
+      if (done && rest) {
+        const free = closed.length > Math.max(0, taken);
+        if (free && rest.length < 24) parts[parts.length - 1] += ` ${rest}`;
+        else parts.push(rest);
+      }
+    }
+    if (!mine.current) {
+      if (!parts?.length) return;
+      mine.current = { parts, done };
+      void begin(mine.current, { follow: mine });
+      return;
+    }
+    const { current } = mine;
+    if (current.over) return;
+    if (parts) current.parts = parts;
+    current.done = done;
+    if (!current.started) return;
+    recordAhead(current);
+    if (!current.hungry) return;
+    if (current.at + 1 < current.parts.length) { current.hungry = false; void continueSpeech(current); } else if (done) { current.hungry = false; pendingSpeech = null; updateControls(); }
+  }
+
+  // The draft was withdrawn for another step. What she already said stays said.
+  function followAgain(id) {
+    if (followed?.id !== id || !followed.current) return;
+    const { current } = followed;
+    if (!current.started && !current.over) { current.parts = current.parts.slice(0, 1); followed.before = [...current.parts]; return; }
+    current.parts = current.parts.slice(0, current.at + 1 + (current.ahead ? 1 : 0));
+    followed.before = [...current.parts];
+  }
+
+  // Someone may be talking: she lowers her voice until that is certain.
+  function lower(on) {
+    quieter = on === true;
+    if (activeAudio) activeAudio.volume = quieter ? 0.12 : 1;
   }
 
   function testSpeak(value = 'Testing the selected Penny voice.') {
@@ -752,6 +819,10 @@ export function createRuntimeVoiceController({
     setStatus,
     setEnabled,
     speak,
+    follow,
+    followAgain,
+    isFollowing: () => Boolean(followed?.current && !followed.off),
+    lower,
     testSpeak,
     stop,
     replay,

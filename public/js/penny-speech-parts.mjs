@@ -58,7 +58,9 @@ function pieces(text) {
   });
 }
 
-export function speechParts(value = '') {
+// The parts that are long enough to be read, and what is left over. More text after `value`
+// only ever adds to this, so a reply can be read while it is still being written.
+export function closedParts(value = '') {
   const parts = [];
   let part = '';
   for (const sentence of pieces(spokenText(value))) {
@@ -66,6 +68,20 @@ export function speechParts(value = '') {
     part = part ? `${part} ${sentence}` : sentence;
     if (part.length >= LEAST[Math.min(parts.length, LEAST.length - 1)]) { parts.push(part); part = ''; }
   }
+  return { parts, rest: part };
+}
+
+// As much of an unfinished reply as is certain: whole sentences, outside a code block.
+export function settledText(value = '') {
+  const text = String(value || '');
+  const fences = [...text.matchAll(/```/g)];
+  const open = fences.length % 2 ? text.slice(0, fences.at(-1).index) : text;
+  const ends = [...open.matchAll(/[.!?…]["'”’)\]*_]*(?=\s)|\n/g)];
+  return ends.length ? open.slice(0, ends.at(-1).index + ends.at(-1)[0].length) : '';
+}
+
+export function speechParts(value = '') {
+  const { parts, rest: part } = closedParts(value);
   if (part) {
     // A last word on its own sounds clipped.
     if (parts.length > 1 && part.length < 24) parts[parts.length - 1] += ` ${part}`;

@@ -1,3 +1,4 @@
+import { createHearing, createHearingSettings, paintMicButton } from './penny-hearing.mjs';
 import {
   fillModelSelectOptions as fillModelSelectOptionsUi,
   updateBackendStatusUi as updateBackendStatusUiHelper,
@@ -372,6 +373,7 @@ const pennyPerformance = createPennyPerformance({
 let composerEngaged = false;
 // The small window beside the clock, once it is listening.
 let miniLink = null;
+let miniHearing = 'off';
 const runtimeVoice = createRuntimeVoiceController({
   els,
   apiFetch,
@@ -475,7 +477,7 @@ function applyExpressionDecision({
   const finalReason = manualOverride
     ? `Manual override pinned Penny to ${manualOverride}.`
     : (decisionReason || `Auto mood resolved to ${normalizedAutoMood}.`);
-  if (state.mood !== finalMood) runtimeVoice.stop();
+  if (state.mood !== finalMood && !runtimeVoice.isFollowing()) runtimeVoice.stop();
   state.lastAutoMood = normalizedAutoMood;
   state.mood = finalMood;
   state.expressionDecision = buildExpressionDecisionRecord({
@@ -2104,6 +2106,7 @@ async function sendMessage(request) {
         if (!transition.changed) return;
         if (event === 'stream.reset') {
           pennyPerformance.reset(requestId);
+          runtimeVoice.followAgain(requestId);
           streamedText = '';
           const last = state.messages[state.messages.length - 1];
           if (last?.role === 'assistant' && last?.streaming) {
@@ -2149,6 +2152,7 @@ async function sendMessage(request) {
           if (firstWords && last?.streaming && last.thinking) { last.content = stripDraftMood(streamedText); renderMessages(); }
           if (last?.role === 'assistant' && last?.streaming) last.content = stripDraftMood(streamedText);
           updateStreamingAssistantBubble(streamedText);
+          if (state.memory.voiceOn === true) runtimeVoice.follow(requestId, stripDraftMood(streamedText));
           return;
         }
         if (event === 'tool') {
@@ -2222,7 +2226,7 @@ async function sendMessage(request) {
     } else if (els.composerNotice?.dataset.source === 'response-limit') {
       setComposerNotice('', 'muted', 'response-limit');
     }
-    if (shouldSpeakAfterReply) runtimeVoice.speak(parsed.text);
+    if (shouldSpeakAfterReply) runtimeVoice.follow(requestId, parsed.text, { done: true });
     else maybeSpeak(parsed.text);
     updateBrainModeUi(finalData.meta || null);
     window.setTimeout(() => { loadMemoryInspector({ quiet: true }); }, 150);
@@ -2235,6 +2239,7 @@ async function sendMessage(request) {
       return;
     }
     pennyPerformance.fail(requestId);
+    runtimeVoice.follow(requestId, null, { done: true });
     const modelSummary = summarizeShellModelConnection(state.backendStatus);
     if (!modelSummary.ready && !modelSummary.checking) {
       setComposerNotice(modelSummary.noticeText, 'warn', 'model-connection');
@@ -2646,6 +2651,33 @@ async function openSavedChat(id) {
   renderMessages({ forceStickToLatest: true });
 }
 
+const hearingSettings = createHearingSettings({ apiFetch, onReady: () => setComposerNotice('Penny can hear you now. Press the microphone and talk.', 'muted', 'hearing') });
+const micButton = document.getElementById('micBtn');
+function writeDown(text) {
+  els.composer.value = [els.composer.value.trimEnd(), text].filter(Boolean).join(' ');
+  els.composer.dispatchEvent(new Event('input', { bubbles: true }));
+  els.composer.focus();
+}
+const hearing = createHearing({
+  apiFetch,
+  isSpeaking: () => els.shell?.dataset.pennySpeaking === '1',
+  isVoiceOn: () => state.memory.voiceOn === true,
+  onMaybe: (on) => runtimeVoice.lower(on),
+  onStart() { runtimeVoice.stop(); pennyPerformance.attention(); if (els.composerNotice?.dataset.source === 'hearing') setComposerNotice(); },
+  onSaid(text, { send }) {
+    if (send) {
+      let taken = false;
+      void sendMessage({ text, accepted: () => { taken = true; } }).finally(() => { if (!taken) writeDown(text); });
+      return;
+    }
+    writeDown(text);
+  },
+  notify: (text, tone = 'muted') => setComposerNotice(text, tone, 'hearing'),
+  onMissing() { void hearingSettings.refresh(); switchPanel('settings', { section: 'voice' }); document.getElementById('hearingPanel')?.scrollIntoView({ block: 'center' }); },
+  onState(now) { paintMicButton(micButton, now); if (now.state !== miniHearing) { miniHearing = now.state; miniLink?.publish(); } },
+});
+micButton?.addEventListener('click', () => hearing.press());
+
 miniLink = createMiniLink({
   snapshot() {
     const connection = summarizeShellModelConnection(state.backendStatus);
@@ -2656,7 +2688,7 @@ miniLink = createMiniLink({
       reaction: els.shell?.dataset.pennyReaction || 'idle', speaking: els.shell?.dataset.pennySpeaking === '1', work: els.shell?.dataset.pennyWork || '',
       motion: avatarMotionMode,
       ready: connection.ready || connection.checking || enginePanel?.canServe() === true,
-      voiceOn: state.memory.voiceOn === true, voiceReady: els.voiceToggle?.disabled === false,
+      hearing: miniHearing, voiceOn: state.memory.voiceOn === true, voiceReady: els.voiceToggle?.disabled === false,
       approval: request ? { id: request.id, command: String(request.command || ''), detail: [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ') } : null,
     };
   },
@@ -2670,6 +2702,7 @@ miniLink = createMiniLink({
     stop: () => document.getElementById('stopTurn')?.click(),
     fresh: () => els.newChat?.click(),
     voice(on) { if (els.voiceToggle && !els.voiceToggle.disabled && els.voiceToggle.checked !== on) els.railVoice?.click(); miniLink.publish(); },
+    listen() { void hearing.press(); },
     typing() { runtimeVoice.stop(); pennyPerformance.attention(); },
     answer: (id, decision) => approvalDock?.answer(id, decision),
     hello() {

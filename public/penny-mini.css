@@ -82,3 +82,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .write .stop svg { fill: currentColor; }
 @media (max-height: 520px) { .mini { grid-template-rows: minmax(150px, 38%) minmax(0, 1fr) auto auto; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.write .mic { background: none; color: var(--text); }
+.write .mic:not([data-hearing="off"])[data-hearing] { background: var(--hair); color: #23101a; }
+.write .mic:is([data-hearing="opening"], [data-hearing="understanding"]) { opacity: .65; }
