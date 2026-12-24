@@ -140,7 +140,7 @@ function drawAsk() {
     askBox.replaceChildren(make('strong', nudge.heading), make('p', nudge.say), buttons);
     return;
   }
-  for (const [decision, label, className] of [['once', 'Run it', 'yes'], ['deny', 'Don’t run', '']]) {
+  for (const [decision, label, className] of [['once', request.app ? 'Allow it' : 'Run it', 'yes'], ['deny', request.app ? 'Don’t allow' : 'Don’t run', '']]) {
     const button = make('button', label, className);
     button.type = 'button';
     button.addEventListener('click', () => {
@@ -149,7 +149,7 @@ function drawAsk() {
     });
     buttons.append(button);
   }
-  askBox.replaceChildren(make('strong', 'Penny wants to run a command'), make('code', request.command),
+  askBox.replaceChildren(make('strong', request.title || 'Penny wants to run a command'), make('code', request.command),
     ...(request.detail ? [make('p', request.detail)] : []), buttons);
 }
 

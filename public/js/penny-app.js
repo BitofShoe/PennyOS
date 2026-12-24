@@ -119,6 +119,7 @@ import {
   renderMemoryInspector as renderMemoryInspectorUi,
   buildBrainModeNote,
 } from './penny-memory-panel.mjs';
+import { createAppsPanel } from './penny-apps-panel.mjs';
 import { createEnginePanel } from './penny-engine-panel.mjs';
 import {
   createApprovalDock,
@@ -1284,6 +1285,7 @@ function switchPanel(panel, { section = '' } = {}) {
   if (panel === 'shelf') void shelf?.refresh();
   if (section) settingsNav?.show(section);
   enginePanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'models');
+  appsPanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'apps');
   for (const view of els.views) view.classList.toggle('active', view.dataset.view === panel);
   if (panel === 'memory') {
     loadMemoryInspector({ quiet: true });
@@ -2628,6 +2630,7 @@ const approvalDock = createApprovalDock({
     void shellCall('shell_notify', { title: 'Penny needs your OK', body: `To run: ${request.command || 'a command'}` });
   },
 });
+const appsPanel = createAppsPanel({ apiFetch });
 const enginePanel = createEnginePanel({ apiFetch, onModelChanged: () => { void loadBackendStatus(); thinkingControl?.render(); } });
 const thinkingControl = createThinkingControl({
   preference: thinkingPreference,
@@ -2636,7 +2639,10 @@ const thinkingControl = createThinkingControl({
   onChange: () => renderMessages(),
 });
 const settingsNav = createSettingsNav({
-  onSection: (key) => enginePanel?.setVisible(state.panel === 'settings' && key === 'models'),
+  onSection: (key) => {
+    enginePanel?.setVisible(state.panel === 'settings' && key === 'models');
+    appsPanel?.setVisible(state.panel === 'settings' && key === 'apps');
+  },
 });
 const voicePicker = createVoicePicker({
   apiFetch,
@@ -2707,7 +2713,7 @@ miniLink = createMiniLink({
       ready: connection.ready || connection.checking || enginePanel?.canServe() === true,
       nudge: (([first]) => (first ? { id: first.id, heading: nudgeHeading(first), say: first.say, answers: NUDGE_ANSWERS[first.kind] || NUDGE_ANSWERS.missed } : null))(shelf?.nudges() || []),
       hearing: miniHearing, voiceOn: state.memory.voiceOn === true, voiceReady: els.voiceToggle?.disabled === false,
-      approval: request ? { id: request.id, command: String(request.command || ''), detail: [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ') } : null,
+      approval: request ? { id: request.id, app: request.kind === 'app', title: request.title || '', command: String(request.command || ''), detail: [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ') } : null,
     };
   },
   actions: {

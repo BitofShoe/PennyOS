@@ -162,6 +162,8 @@ const { createLookingAhead } = require('./lib/penny-looking-ahead');
 const { createPlans } = require('./lib/penny-plans');
 const { namesLater } = require('./lib/penny-when');
 const { createShelfRoutes } = require('./lib/penny-shelf-routes');
+const { createConnections } = require('./lib/penny-connections');
+const { createConnectionRoutes } = require('./lib/penny-connection-routes');
 const { createSkills } = require('./lib/penny-skills');
 const { createMemoryReview } = require('./lib/penny-memory-review');
 const { createMemoryTools } = require('./lib/penny-memory-tools');
@@ -3728,6 +3730,15 @@ const gifts = createGifts({
   voice: PENNY_IN_SHORT,
   log: (line) => console.log(line),
 });
+const connections = createConnections({
+  file: path.join(DATA_DIR, 'penny-connections.json'),
+  secretsFile: path.join(DATA_DIR, 'penny-connections-keys.json'),
+  picturesFolder: path.join(PENNY_FILES_FOLDER, 'pictures'),
+  version: PRODUCT_VERSION,
+  requestApproval: shellApprovalBridge ? (request) => shellApprovalBridge.requestApproval(request) : null,
+  getAuthority: getActiveSessionAuthority,
+  log: (line) => console.log(line),
+});
 const lookAhead = createLookingAhead({ ask: (request) => askQuietly(request), plans, voice: PENNY_IN_SHORT });
 let saidAhead = '';
 
@@ -3776,12 +3787,12 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
-  ownTools: [plans.tools, skills.tools, gifts.tools],
+  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools],
   getToolCapabilityDescriptor,
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
-  getToolDefinitions: () => buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }),
+  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...connections.definitions()],
   getThinkingFields: ({ level, working, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
@@ -4508,6 +4519,11 @@ const routeHandlers = createPennyRouteHandlers({
   handleRuntimeRoutes,
   handleIntegrationRoutes,
   handleClientRoutes,
+  handleConnectionRoutes: createConnectionRoutes({
+    connections,
+    sendJson,
+    parseJsonBody: async (req) => { const raw = await safeReadBody(req); return raw ? JSON.parse(raw) : {}; },
+  }),
   handleShelfRoutes: createShelfRoutes({
     plans, skills, gifts, sendJson,
     parseJsonBody: async (req) => JSON.parse(await safeReadBody(req) || '{}'),
@@ -4674,6 +4690,7 @@ if (require.main === module) {
   // The model server is a child of this process and must never outlive it.
   process.once('exit', () => engineController.engine.killNow());
   process.once('exit', killRunningCommands);
+  process.once('exit', () => connections.stopNow());
   const shutdown = () => {
     engineController.engine.killNow();
     server.close(() => {

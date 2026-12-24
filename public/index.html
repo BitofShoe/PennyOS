@@ -229,8 +229,9 @@
                 <button type="button" role="tab" class="settings-link" data-settings-link="penny"><strong>Penny</strong><small>Name, motion, expression</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="voice"><strong>Voice</strong><small>How she sounds, talking to her</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="web"><strong>Web access</strong><small>Search and reading pages</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="apps"><strong>Connected apps</strong><small>Other programs she can use</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="cloud"><strong>OpenAI cloud</strong><small>Paid fallback</small></button>
-                <button type="button" role="tab" class="settings-link" data-settings-link="tools"><strong>Terminal and tools</strong><small>CLI, other apps</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="tools"><strong>Terminal and tools</strong><small>Use Penny from other programs</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="privacy"><strong>Privacy and storage</strong><small>Chats, memory, access</small></button>
                 </div>
                 <div class="settings-results" id="settingsResults" hidden></div>
@@ -649,6 +650,28 @@
                     OpenAI cloud setup writes Penny's app config and takes effect after you close and reopen PennyOS.
                   </div>
                 </div>
+              </section>
+              </div>
+              <div class="settings-group" data-settings-group="apps" id="settings-apps" aria-label="Connected apps" role="tabpanel" hidden>
+              <section class="settings-block" id="appsSection">
+                <div class="section-label">Connected apps</div>
+                <div class="settings-title">Other programs Penny can use for you.</div>
+                <p class="setup-hint">Ask her in the chat, like “is my graphics driver up to date?”. She asks you before she changes anything.</p>
+                <div class="engine-list" id="appsList"></div>
+                <div id="appsNearbyPart" hidden>
+                  <div class="section-label">Found on this PC</div>
+                  <div class="engine-list" id="appsNearby"></div>
+                </div>
+                <details class="settings-details">
+                  <summary>Add another app</summary>
+                  <div class="settings-details-body">
+                    <label class="field"><span>Paste what the app’s MCP instructions give you: a web address, a command, or the setup text</span>
+                      <textarea id="appsAddText" class="input-lite" rows="4" spellcheck="false" placeholder="uvx blender-mcp"></textarea></label>
+                    <div class="settings-action-row"><button id="appsAdd" class="secondary-btn" type="button">Add and connect</button></div>
+                    <p class="card-note">Only add apps you trust. A command runs a program on this PC, with the same rights as you.</p>
+                  </div>
+                </details>
+                <p class="card-note" id="appsNote" role="status"></p>
               </section>
               </div>
               <div class="settings-group" data-settings-group="tools" id="settings-tools" aria-label="Terminal and tools" role="tabpanel" hidden>

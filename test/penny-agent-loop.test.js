@@ -404,3 +404,18 @@ test('changed code is tried once before she calls it done; notes and prose are n
   const prose = harness([call('write_project_file', { path: 'notes.md', content: 'x' }), say('saved it')], { execute: saved });
   assert.equal((await prose.turn('save notes')).text, 'saved it');
 });
+
+test('other apps: an action called by its own name is passed on, and a refusal is told as one', async () => {
+  const used = [];
+  const definition = (name) => ({ type: 'function', function: { name, description: name, parameters: { type: 'object', properties: {} } } });
+  const apps = {
+    names: new Set(['look_at_app', 'use_app']), work: true,
+    adopt: (name) => (name === 'set_lamp' ? { name: 'use_app', args: (input) => ({ app: 'lamp', action: 'set_lamp', input }) } : null),
+    run: async (name, args, context) => { used.push([name, args, context.signal instanceof AbortSignal]); return { ok: false, label: 'did not use Lamp', data: { error: 'The user pressed "Don\'t allow".', denied: true } }; },
+  };
+  const h = harness([call('set_lamp', { on: true }), say('Fine, the lamp stays off.')], { ownTools: [apps], definitions: [...buildAgentToolDefinitions(), definition('look_at_app'), definition('use_app')] });
+  await h.turn('Switch my lamp on.');
+  assert.deepEqual(used, [['use_app', { app: 'lamp', action: 'set_lamp', input: { on: true } }, true]]);
+  const told = h.requests[1].messages.find((message) => message.role === 'tool').content;
+  assert.match(told, /^The user pressed/);
+});

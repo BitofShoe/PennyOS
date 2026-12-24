@@ -257,9 +257,10 @@ export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {} }) {
         for (const button of buttons) button.disabled = false;
       }
     };
-    const buttons = [['once', 'Run it', 'secondary-btn primary']];
+    const app = request.kind === 'app';
+    const buttons = [['once', app ? 'Allow it' : 'Run it', 'secondary-btn primary']];
     if (request.suggestedPrefix) buttons.push(['session', `Always allow “${request.suggestedPrefix}” in this chat`, 'secondary-btn']);
-    buttons.push(['deny', 'Don’t run', 'secondary-btn']);
+    buttons.push(['deny', app ? 'Don’t allow' : 'Don’t run', 'secondary-btn']);
     const nodes = buttons.map(([decision, text, className]) => {
       const button = make('button', className, text);
       button.type = 'button';
@@ -269,7 +270,7 @@ export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {} }) {
     const actions = make('div', 'settings-action-row');
     actions.append(...nodes);
     dock.dataset.risk = request.risk || 'plain';
-    dock.replaceChildren(make('strong', '', 'Penny wants to run a command'), make('code', '', request.command || ''),
+    dock.replaceChildren(make('strong', '', request.title || 'Penny wants to run a command'), make('code', '', request.command || ''),
       make('p', '', [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ')), actions);
     dock.hidden = false;
     open = { request, answer: (decision) => answer(decision, nodes) };
