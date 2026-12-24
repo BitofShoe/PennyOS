@@ -156,7 +156,7 @@ function drawAsk() {
 // ---- Penny herself ----
 async function openRoom() {
   if (renderer || opening) return;
-  opening = import('/stage/penny-stage-renderer.mjs?v=24').then((module) => module.createPennyStageRenderer({
+  opening = import('/stage/penny-stage-renderer.mjs?v=25').then((module) => module.createPennyStageRenderer({
     host: el('miniCanvas'), stage, getMotionMode: () => (calm.matches ? 'off' : state?.motion || 'full') }));
   try {
     renderer = await opening;

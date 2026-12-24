@@ -1,5 +1,5 @@
-import * as T from './engine.mjs?v=24';
-import { CHEEK_PUFF, hairMotion } from './penny-stage-lighting.mjs?v=24';
+import * as T from './engine.mjs?v=25';
+import { CHEEK_PUFF, hairMotion } from './penny-stage-lighting.mjs?v=25';
 
 // Penny's face is drawn live on a patch fitted to her head: lids, irises, brows
 // and mouth are shapes with a handful of controls, so every mood is a pose, every

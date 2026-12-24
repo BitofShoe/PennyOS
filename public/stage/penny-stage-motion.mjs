@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=24';
+import * as T from './engine.mjs?v=25';
 
 // Body clips live in one compact file: rotations for each bone plus the hips'
 // travel, all in the rig's own proportions.

@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=24';
+import * as T from './engine.mjs?v=25';
 
 // The things Penny picks up, sits on and works with. Every prop knows where it rests
 // and how it gets to her, so the renderer only says what it wants to be out.

@@ -1,17 +1,17 @@
-import * as T from './engine.mjs?v=24';
+import * as T from './engine.mjs?v=25';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=24';
-import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=24';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=24';
-import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=24';
-import { furnishBay } from './penny-stage-room.mjs?v=24';
-import { createMarks } from './penny-stage-marks.mjs?v=24';
-import { createGlasses } from './penny-stage-glasses.mjs?v=24';
-import { createHeadphones } from './penny-stage-headphones.mjs?v=24';
-import { SPOTS, wayBetween } from './penny-stage-route.mjs?v=24';
-import { createHands } from './penny-stage-hands.mjs?v=24';
-import { createProps } from './penny-stage-props.mjs?v=24';
-import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=24';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=25';
+import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=25';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=25';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=25';
+import { furnishBay } from './penny-stage-room.mjs?v=25';
+import { createMarks } from './penny-stage-marks.mjs?v=25';
+import { createGlasses } from './penny-stage-glasses.mjs?v=25';
+import { createHeadphones } from './penny-stage-headphones.mjs?v=25';
+import { SPOTS, wayBetween } from './penny-stage-route.mjs?v=25';
+import { createHands } from './penny-stage-hands.mjs?v=25';
+import { createProps } from './penny-stage-props.mjs?v=25';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=25';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
@@ -52,11 +52,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
   let lighting;
   try {
-    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=24');
+    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=25');
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=24', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=25', root);
 
     let head;
     let patch;

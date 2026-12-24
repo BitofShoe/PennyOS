@@ -1,8 +1,9 @@
-import * as T from './engine.mjs?v=24';
+import * as T from './engine.mjs?v=25';
 
 // The thin glasses her sprites put on when she is thinking something through. They slide
 // down from her fringe and go back up when she is done.
-const EYE = { x: .0545, y: .7300, wide: .0440, tall: .0215 };
+// The top rim runs just under her lashes, also seen from a little below, as when she sits.
+const EYE = { x: .0545, y: .7225, wide: .0440, tall: .0215 };
 
 export function createGlasses(head, headInverse) {
   const group = new T.Group();
@@ -49,9 +50,12 @@ export function createGlasses(head, headInverse) {
   return {
     get worn() { return worn; },
     update(dt, on) {
-      const step = Math.min(dt, .05);
-      speed += ((on ? 1 : 0) - worn) * 90 * step - speed * 16 * step;
-      worn = Math.min(1.08, Math.max(0, worn + speed * step));
+      // In small steps, so a slow picture never leaves them hanging halfway.
+      for (let left = Math.min(dt, 1); left > 0; left -= .02) {
+        const step = Math.min(left, .02);
+        speed += ((on ? 1 : 0) - worn) * 90 * step - speed * 16 * step;
+        worn = Math.min(1.08, Math.max(0, worn + speed * step));
+      }
       since = on && worn > .8 ? since + dt : 0;
       shine.value = (since * .8) % 7;
       group.visible = worn > .03;
