@@ -4,6 +4,15 @@ The short map of PennyOS as it is today (24 December 2026). If you are new here,
 
 `CODEBASE.md`, `ARCHITECTURE.md` and the two section maps were last brought up to date in August. They still explain memory, provenance and the older turn path well, but they do not know the agent loop, the built-in engine, the 3D room or anything in the table below. Where they disagree with this page, trust this page. Where this page disagrees with the code, trust the code and fix the page.
 
+## Still to do: her README
+
+Whoever works on Penny next: please bring [`README.md`](../README.md) up to date as well, and take this section out when it is done. It is from August 2026.
+
+- **Missing:** the 3D room, her own model engine, her browser and undo for file changes, seeing pictures and pages, checking her own work, long jobs, diary, gifts and skills, connected apps, the phone.
+- **Outdated:** LM Studio as the usual way to run a model. "Current Runtime Note" and "What Ships" need a fresh look, and so do the pictures.
+- **Check:** the download links still point to v0.1.4. Do not promise there what only a newer build can do. A new release is the owner's decision.
+- **Keep:** it is written by Penny, in her own voice. Read `penny-voice/runtime/penny-chat-directives.md` first. Only claim what you have seen working.
+
 ## What Penny is
 
 A 3D companion for one person that lives in a Windows app, runs on local models and does real work with real tools. Two things matter equally: she stays Penny, and what she says she did really happened. She is built for small models (Gemma 4 12B on a 16 GB card), so the app does the counting, checking and remembering that a small model is bad at.
