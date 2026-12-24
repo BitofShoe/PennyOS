@@ -611,3 +611,16 @@ test('the time limit is for a step that hangs, not for a job that goes on for lo
   const hangs = harness([call('read_project_file', { path: '1.txt' }), { endless: (i) => ({ content: `word${i} ` }) }], { execute: slow, timeoutMs: 40 });
   await assert.rejects(hangs.turn('read it'), (error) => /timeout/.test(`${error.code} ${error.message}`));
 });
+
+test('empty thoughts without end are stopped by the engine, and she goes on with the job', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-loop-empty-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const jobs = createJobs({ folder });
+  const h = harness([call('keep_notes', { todo: ['[>] write a.txt'] }), say(''), call('write_project_file', { path: 'a.txt', content: 'x' }), call('keep_notes', { todo: ['[x] write a.txt'] }), say('there it is.')],
+    { jobs, ownTools: [jobs.tools], definitions: [...buildAgentToolDefinitions(), ...jobs.definitions()], execute: async (_name, args) => ({ ok: true, label: 'saved', data: { path: args.path } }) });
+  assert.equal((await h.turn('make a.txt', { sessionId: 's' })).text, 'there it is.');
+  assert.match(h.requests[2].messages.at(-1).content, /Nothing came out of your last step/);
+  assert.equal(h.requests[0].stop, undefined, 'only for the models that do this');
+  const { stopFields } = require('../lib/penny-thinking');
+  assert.match(stopFields('gemma-4-12b-it').stop[0], /^(<\|channel>thought<channel\|>){4}$/);
+});

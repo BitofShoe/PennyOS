@@ -38,7 +38,7 @@ When they ask for something long and in depth, or name a number of words, the ap
 
 The time limit of 30 minutes (`PENNY_LMSTUDIO_TIMEOUT_MS`) is for one step, not for the job.
 
-A step in which she writes the same thing over and over is stopped after a while, and she makes it again.
+A step in which she writes the same thing over and over is stopped after a while, and she makes it again. Gemma can also get stuck in empty thoughts that the engine hides; the engine ends that itself (`stopFields` in `lib/penny-thinking.js`).
 
 ## Where
 
