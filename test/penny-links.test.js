@@ -24,3 +24,10 @@ test('what was seen is still known after a restart', () => {
   assert.match(again.before('insert_in_project_file', { path: 'a.md', text: 'https://a.test/two' }), /a\.test\/two/);
   assert.deepEqual(addressesIn('(https://a.test/x). **https://b.test/y**'), ['https://a.test/x', 'https://b.test/y']);
 });
+
+test('she is handed the addresses that belong to what she wrote', () => {
+  const links = createLinks();
+  links.saw('https://github.com/voyager/physika https://github.com/nem/gamedev-craft https://a.test/other-thing https://x.test/LICENSE.txt https://b.test/status/2134961438733005021');
+  links.wrote('GameDev Craft has an audit. The license.txt is short. Physika: https://github.com/voyager/physika');
+  assert.equal(links.fitting(), 'gamedev-craft: https://github.com/nem/gamedev-craft');
+});

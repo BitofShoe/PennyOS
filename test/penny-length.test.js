@@ -61,3 +61,10 @@ test('when there is nothing more to say she may stop', () => {
   assert.match(length.beforeAnswer(), /about 1500 words/);
   assert.equal(length.beforeAnswer(), '');
 });
+
+test('links from one article to the next are not the web addresses they asked for', () => {
+  const length = createLength({ asked: 'write articles with tips and links', fitting: () => 'tool: https://real.test/tool' });
+  length.changed('write_project_file', { path: 'a.md', content: 'see [b](b.md)' });
+  assert.match(length.changed('write_project_file', { path: 'b.md', content: 'see [a](a.md)' }), /none of your texts has a web address[\s\S]+tool: https:\/\/real\.test\/tool/);
+  assert.match(length.beforeAnswer(), /not one web address[\s\S]+real\.test/);
+});

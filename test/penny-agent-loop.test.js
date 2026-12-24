@@ -633,3 +633,23 @@ test('a made-up address does not get into a text, one she has read does', async 
   assert.match(h.requests[2].messages.at(-1).content, /NOT saved[\s\S]+you have seen is https:\/\/real\.test\/toolbox/);
   assert.deepEqual(h.ran.filter((item) => item.name === 'write_project_file').map((item) => item.args), [good]);
 });
+
+test('a long text without a file name is kept, and only the name is asked for', async () => {
+  const content = 'word '.repeat(200);
+  const h = harness([call('write_project_file', { content }), call('write_project_file', { path: 'a.md' }), say('saved.')],
+    { execute: async (_name, args) => ({ ok: true, label: 'saved', data: { path: args.path } }) });
+  await h.turn('write it down');
+  assert.match(h.requests[1].messages.at(-1).content, /has kept your text/);
+  assert.deepEqual(h.ran.filter((item) => item.name === 'write_project_file').map((item) => item.args), [{ path: 'a.md', content }]);
+});
+
+test('a job that goes well may take more steps than usual, also without a to-do list', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-loop-steps-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const jobs = createJobs({ folder });
+  const write = (n) => call('write_project_file', { path: `${n}.txt`, content: `x${n}` });
+  const h = harness([1, 2, 3, 4, 5, 6].map(write).concat([say('all six.')]),
+    { jobs, maxSteps: 3, ownTools: [jobs.tools], definitions: [...buildAgentToolDefinitions(), ...jobs.definitions()], execute: async (_name, args) => ({ ok: true, label: 'saved', data: { path: args.path } }) });
+  assert.equal((await h.turn('make six files', { sessionId: 's' })).text, 'all six.');
+  assert.equal(h.ran.filter((item) => item.name === 'write_project_file').length, 6);
+});
