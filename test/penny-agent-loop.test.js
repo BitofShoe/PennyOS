@@ -624,3 +624,12 @@ test('empty thoughts without end are stopped by the engine, and she goes on with
   const { stopFields } = require('../lib/penny-thinking');
   assert.match(stopFields('gemma-4-12b-it').stop[0], /^(<\|channel>thought<channel\|>){4}$/);
 });
+
+test('a made-up address does not get into a text, one she has read does', async () => {
+  const good = { path: 'a.md', content: 'see https://real.test/toolbox' };
+  const h = harness([call('read_project_file', { path: 'notes.txt' }), call('write_project_file', { path: 'a.md', content: 'see https://made-up.test/toolbox' }), call('write_project_file', good), say('there.')],
+    { execute: async (_name, args) => ({ ok: true, label: 'ok', data: { path: args.path, startLine: 1, endLine: 1, totalLines: 1, excerpt: 'the tool: https://real.test/toolbox' } }) });
+  await h.turn('write down where the tool is');
+  assert.match(h.requests[2].messages.at(-1).content, /NOT saved[\s\S]+you have seen is https:\/\/real\.test\/toolbox/);
+  assert.deepEqual(h.ran.filter((item) => item.name === 'write_project_file').map((item) => item.args), [good]);
+});

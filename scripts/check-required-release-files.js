@@ -71,6 +71,7 @@ const REQUIRED = [
   'lib/penny-proof.js',
   'lib/penny-jobs.js',
   'lib/penny-length.js',
+  'lib/penny-links.js',
   'lib/penny-diary.js',
   'lib/penny-room.js',
   'lib/penny-phone.js',

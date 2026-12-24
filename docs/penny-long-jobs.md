@@ -34,7 +34,7 @@ This covers the same call, letter for letter. For a step that is worded differen
 
 Before she says a long job is finished, the app looks at three facts: open points on her list, files in a folder she went through that she never opened, and files she wrote piece by piece and never read in one go. If there are any she is told, and goes on or says plainly what is missing. "I'll keep going with the rest" without doing it counts as not finished too.
 
-When they ask for something long and in depth, or name a number of words, the app counts the words of the texts she writes and tells her when they come out short. She then adds sections while the sources are in view, as long as there is something true to add. Rewriting her own text from memory into a shorter one is held back once. `lib/penny-length.js`. Links that were asked for are checked too. She is told to take only what the sources say; a small model still smooths over a gap with a sentence of its own now and then, so read important texts yourself.
+When they ask for something long and in depth, or name a number of words, the app counts the words of the texts she writes and tells her when they come out short. She then adds sections while the sources are in view, as long as there is something true to add. Rewriting her own text from memory into a shorter one is held back once. `lib/penny-length.js`. Links that were asked for are checked too, and an address that was in nothing she opened is held back before it gets into a text (`lib/penny-links.js`). She is told to take only what the sources say; a small model still smooths over a gap with a sentence of its own now and then, so read important texts yourself.
 
 The time limit of 30 minutes (`PENNY_LMSTUDIO_TIMEOUT_MS`) is for one step, not for the job.
 
