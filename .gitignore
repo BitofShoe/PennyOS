@@ -44,3 +44,8 @@ qa-*.png
 data/penny-plans.json*
 data/penny-skills/
 data/penny-gifts/
+data/penny-connections*.json*
+data/penny-browser.json
+data/browser/
+data/browser-downloads/
+data/file-history/
