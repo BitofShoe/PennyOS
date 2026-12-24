@@ -120,6 +120,7 @@ import {
   buildBrainModeNote,
 } from './penny-memory-panel.mjs';
 import { createAppsPanel, createBrowserPanel } from './penny-apps-panel.mjs';
+import { changeCard, createChanges } from './penny-changes.mjs';
 import { createEnginePanel } from './penny-engine-panel.mjs';
 import {
   createApprovalDock,
@@ -1034,6 +1035,14 @@ function queueStaticCyberDecorBoundsSync() {
   syncStaticCyberDecorBounds();
 }
 
+const fileChanges = createChanges({
+  apiFetch,
+  getSession: () => state.memory?.sessionId || '',
+  getMessages: () => state.messages,
+  redraw: () => { if (!state.loading) renderMessages(); },
+  say: (text, tone) => setComposerNotice(text, tone, 'changes'),
+});
+
 function renderMessages({ forceStickToLatest = false } = {}) {
   miniLink?.publish();
   renderTranscriptMessagesUi({
@@ -1051,7 +1060,9 @@ function renderMessages({ forceStickToLatest = false } = {}) {
     escapeHtmlFn: escapeHtml,
     forceStickToLatest,
     showThinking: thinkingPreference.shown(),
+    changeCardFor: (doc, set) => changeCard(doc, set, fileChanges.move),
   });
+  fileChanges.follow(state.loading);
   applyCompanionArtFallback(els.chat);
   queueStaticCyberDecorBoundsSync();
 }
@@ -2693,6 +2704,7 @@ micButton?.addEventListener('click', () => hearing.press());
 // What she brings up by herself: a bubble, a Windows notification, and her voice if it is on.
 shelf = createShelf({
   apiFetch,
+  changes: fileChanges,
   openChat: openSavedChat,
   onError: (error) => setComposerNotice(error?.message || 'That did not work.', 'warn', 'shelf'),
   onNudges: () => miniLink?.publish(),

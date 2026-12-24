@@ -1,5 +1,7 @@
 // What Penny brings up by herself (the bubble next to her) and where her things are kept:
 // reminders and jobs, gifts, skills.
+import { changeCard } from './penny-changes.mjs';
+
 const SHELF = '/api/penny/shelf';
 const LOOK_MS = 5000;
 
@@ -32,7 +34,7 @@ export function nudgeHeading(nudge = {}) {
   return kicker;
 }
 
-export function createShelf({ apiFetch, onNew = () => {}, openChat = () => {}, onError = () => {}, onNudges = () => {}, doc = document } = {}) {
+export function createShelf({ apiFetch, onNew = () => {}, openChat = () => {}, onError = () => {}, onNudges = () => {}, changes = null, doc = document } = {}) {
   const bubble = doc.getElementById('nudges');
   const view = doc.getElementById('shelfView');
   const dialog = doc.getElementById('giftDialog');
@@ -120,7 +122,9 @@ export function createShelf({ apiFetch, onNew = () => {}, openChat = () => {}, o
     draw(await ask(path, 'DELETE'));
   }));
 
-  function draw(data) {
+  let lastChanges = [];
+  function draw(answer) {
+    const data = { ...answer, changes: lastChanges };
     const plans = data.items.map((item) => {
       const row = make('li');
       const text = make('div');
@@ -144,6 +148,14 @@ export function createShelf({ apiFetch, onNew = () => {}, openChat = () => {}, o
       row.append(more, removal('Delete', `Delete the skill “${skill.name}”?`, `/skills/${skill.id}`));
       return row;
     });
+    const files = (data.changes || []).map((set) => {
+      const row = make('li');
+      const card = changeCard(doc, set, async (one, way) => { await changes.move(one, way); void refresh(); });
+      const asked = make('small', '', `${new Date(set.at).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}${set.asked ? ` · “${set.asked.replace(/\s+/g, ' ').trim().replace(/^(.{80}).{4,}$/, '$1…')}”` : ''}`);
+      card.firstChild.append(asked);
+      row.append(card);
+      return row;
+    });
     const choices = make('section', 'shelf-part');
     choices.append(make('h3', '', 'What she may do by herself'));
     for (const [key, label] of [['asks', 'Ask how things went, like an interview you mentioned'], ['gifts', 'Surprise me with a gift now and then'], ['learnSkills', 'Keep a skill when she worked out how to do something']]) {
@@ -159,10 +171,11 @@ export function createShelf({ apiFetch, onNew = () => {}, openChat = () => {}, o
       section('Coming up', 'Ask her: “remind me at six to call Sam”, or “every morning, look up the weather and tell me”. It works while PennyOS is open or in the tray.', plans, 'Nothing is planned.'),
       section('Gifts', 'Little things she made for you.', gifts, data.making ? 'She is making something right now.' : 'Nothing yet. She makes one now and then, or ask her for one.'),
       section('Skills', 'How-tos she keeps and reuses. Ask her to remember how to do something, and it ends up here.', skills, 'None yet.'),
+      ...(changes ? [section('Files she changed', 'From the last 30 days. Undo puts a file back exactly as it was, unless it was changed again since.', files, 'Nothing yet.')] : []),
       choices,
     );
   }
-  async function refresh() { try { draw(await ask()); } catch (error) { view.replaceChildren(make('p', 'shelf-empty', error.message)); } }
+  async function refresh() { try { lastChanges = await changes?.list().catch(() => []) || []; draw(await ask()); } catch (error) { view.replaceChildren(make('p', 'shelf-empty', error.message)); } }
 
   const timer = window.setInterval(look, LOOK_MS);
   doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') void look(); });

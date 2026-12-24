@@ -427,3 +427,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hair-1); }
 .app-actions b { font: 600 .84rem/1.35 var(--body); }
 .app-actions small { color: var(--muted); font-size: .8rem; }
 .app-runs { overflow-wrap: anywhere; }
+
+/* Files she changed */
+.msg-changes { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%; margin-top: 8px; padding: 6px 8px 6px 12px; border: 1px solid var(--line-soft); border-radius: 10px; color: var(--muted); font-size: .84rem; }
+.msg-changes span { min-width: 0; overflow-wrap: anywhere; }
+.msg-changes button { flex: none; white-space: nowrap; }
+.shelf-list .msg-changes { flex: 1; width: auto; justify-content: space-between; margin: 0; padding: 0; border: 0; color: var(--text); font-size: .92rem; }

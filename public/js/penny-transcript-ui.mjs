@@ -222,6 +222,7 @@ export function buildTranscriptMessageViewModels(messages = [], {
       images,
       file,
       steps: Array.isArray(message?.steps) ? message.steps : [],
+      changes: role === 'assistant' && !message?.streaming && message?.changes?.files?.length ? message.changes : null,
       thinking: showThinking && role === 'assistant' && message?.thinking?.text ? message.thinking : null,
       waiting: message?.streaming && !content ? message.waiting || null : null,
       toolMeta: message?.steps?.length ? '' : message?.toolStatus || (toolLabels.length ? `checked ${toolLabels.join(' • ')}` : ''),
@@ -360,6 +361,7 @@ export function renderTranscriptMessages({
   escapeHtmlFn = escapeHtml,
   forceStickToLatest = false,
   showThinking = false,
+  changeCardFor = null,
 } = {}) {
   if (!chatEl) return [];
   const scrollHost = chatWrapEl || chatEl.parentElement;
@@ -440,6 +442,8 @@ export function renderTranscriptMessages({
       meta.textContent = row.toolMeta;
       item.appendChild(meta);
     }
+
+    if (row.changes && changeCardFor) item.appendChild(changeCardFor(chatEl.ownerDocument, row.changes));
 
     appendMessageDecor?.(item, row.decorSeed ?? index, row.role, row);
     chatEl.appendChild(item);

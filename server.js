@@ -164,6 +164,7 @@ const { namesLater } = require('./lib/penny-when');
 const { createShelfRoutes } = require('./lib/penny-shelf-routes');
 const { createConnections } = require('./lib/penny-connections');
 const { createBrowser } = require('./lib/penny-browser');
+const { createFileHistory, createFileHistoryRoutes } = require('./lib/penny-file-history');
 const { createBrowserRoutes, createConnectionRoutes } = require('./lib/penny-connection-routes');
 const { createSkills } = require('./lib/penny-skills');
 const { createMemoryReview } = require('./lib/penny-memory-review');
@@ -1707,7 +1708,9 @@ const {
   clearActiveSessionAuthority,
 } = require('./lib/penny-authority-context');
 
+const fileHistory = createFileHistory({ folder: path.join(DATA_DIR, 'file-history'), log: (line) => console.log(line) });
 const projectToolsApi = createProjectToolsApi({
+  aroundWrite: fileHistory.around,
   projectRoot: __dirname,
   getAuthority: getActiveSessionAuthority,
   pathAliases: {
@@ -1806,6 +1809,7 @@ const {
 // AsyncLocalStorage context the route handlers install. No context = deny.
 const shellApprovalBridge = SHELL_TOOLS_ENABLED ? createShellApprovalBridge() : null;
 const shellToolsApi = SHELL_TOOLS_ENABLED ? createShellToolsApi({
+  aroundCommand: fileHistory.aroundCommand,
   requestApproval: (request) => shellApprovalBridge.requestApproval(request),
   workspaceRoot: __dirname,
   getAuthority: getActiveSessionAuthority,
@@ -3798,12 +3802,13 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
-  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools],
+  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, fileHistory.tools],
+  fileHistory,
   getToolCapabilityDescriptor,
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
-  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...connections.definitions(), ...browser.definitions()],
+  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions()],
   getThinkingFields: ({ level, working, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
@@ -3973,7 +3978,7 @@ function buildAgentUserContent({ userText = '', image = null, file = null, messa
   ];
 }
 
-function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, readOnly = false, hasTools = true } = {}) {
+function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, readOnly = false, hasTools = true, takenBack = '' } = {}) {
   const budget = latencyBudget && typeof latencyBudget === 'object' ? latencyBudget : resolveLatencyBudget({ userText, lane: 'chat' });
   const context = buildPennyPromptContextBlocks({
     memories,
@@ -4003,6 +4008,7 @@ function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, r
     shell: SHELL_TOOLS_ENABLED,
     workingFolder: authority.cwd || __dirname,
     inFolder: authority.cwd ? namesIn(authority.cwd) : '',
+    takenBack,
     workingFolderIsHome: !authority.cwd || authority.ownFolder === true,
     access,
     moodInstructions: buildMoodTagInstructions({ opening: 'End your final reply' }),
@@ -4530,6 +4536,7 @@ const routeHandlers = createPennyRouteHandlers({
   handleRuntimeRoutes,
   handleIntegrationRoutes,
   handleClientRoutes,
+  handleFileHistoryRoutes: createFileHistoryRoutes({ fileHistory, sendJson }),
   handleBrowserRoutes: createBrowserRoutes({
     browser,
     sendJson,
