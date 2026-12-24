@@ -223,6 +223,7 @@ export function buildTranscriptMessageViewModels(messages = [], {
       file,
       steps: Array.isArray(message?.steps) ? message.steps : [],
       changes: role === 'assistant' && !message?.streaming && message?.changes?.files?.length ? message.changes : null,
+      job: message?.job || null,
       thinking: showThinking && role === 'assistant' && message?.thinking?.text ? message.thinking : null,
       waiting: message?.streaming && !content ? message.waiting || null : null,
       toolMeta: message?.steps?.length ? '' : message?.toolStatus || (toolLabels.length ? `checked ${toolLabels.join(' • ')}` : ''),
@@ -362,6 +363,7 @@ export function renderTranscriptMessages({
   forceStickToLatest = false,
   showThinking = false,
   changeCardFor = null,
+  jobCardFor = null,
 } = {}) {
   if (!chatEl) return [];
   const scrollHost = chatWrapEl || chatEl.parentElement;
@@ -443,6 +445,7 @@ export function renderTranscriptMessages({
       item.appendChild(meta);
     }
 
+    if (row.job && jobCardFor) item.appendChild(jobCardFor(chatEl.ownerDocument, row.job));
     if (row.changes && changeCardFor) item.appendChild(changeCardFor(chatEl.ownerDocument, row.changes));
 
     appendMessageDecor?.(item, row.decorSeed ?? index, row.role, row);

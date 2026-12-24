@@ -25,8 +25,9 @@ export const NUDGE_ANSWERS = Object.freeze({
   ask: [['reply', 'Tell her'], ['done', 'Not now']],
   gift: [['open', 'Open it'], ['done', 'Later']],
   missed: [['done', 'OK'], ['reply', 'Reply']],
+  unfinished: [['reply', 'Show me'], ['done', 'Later']],
 });
-const KICKERS = { remind: 'Reminder', job: 'Done for you', ask: 'Penny wonders', gift: 'A gift from Penny', missed: 'Did not work out' };
+const KICKERS = { remind: 'Reminder', job: 'Done for you', ask: 'Penny wonders', gift: 'A gift from Penny', missed: 'Did not work out', unfinished: 'Not finished' };
 
 export function nudgeHeading(nudge = {}) {
   const kicker = KICKERS[nudge.kind] || 'Penny';

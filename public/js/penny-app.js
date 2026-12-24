@@ -121,6 +121,7 @@ import {
 } from './penny-memory-panel.mjs';
 import { createAppsPanel, createBrowserPanel } from './penny-apps-panel.mjs';
 import { changeCard, createChanges } from './penny-changes.mjs';
+import { createJobsUi, jobCard } from './penny-jobs.mjs';
 import { createEnginePanel } from './penny-engine-panel.mjs';
 import {
   createApprovalDock,
@@ -1043,6 +1044,15 @@ const fileChanges = createChanges({
   say: (text, tone) => setComposerNotice(text, tone, 'changes'),
 });
 
+const jobsUi = createJobsUi({
+  apiFetch,
+  getSession: () => state.memory?.sessionId || '',
+  getMessages: () => state.messages,
+  redraw: () => { if (!state.loading) renderMessages(); },
+  say: (text, tone) => setComposerNotice(text, tone, 'jobs'),
+  send: (text) => sendMessage({ text }),
+});
+
 function renderMessages({ forceStickToLatest = false } = {}) {
   miniLink?.publish();
   renderTranscriptMessagesUi({
@@ -1061,8 +1071,10 @@ function renderMessages({ forceStickToLatest = false } = {}) {
     forceStickToLatest,
     showThinking: thinkingPreference.shown(),
     changeCardFor: (doc, set) => changeCard(doc, set, fileChanges.move),
+    jobCardFor: (doc, job) => jobCard(doc, job, state.loading ? {} : jobsUi),
   });
   fileChanges.follow(state.loading);
+  jobsUi.follow(state.loading);
   applyCompanionArtFallback(els.chat);
   queueStaticCyberDecorBoundsSync();
 }
@@ -2134,6 +2146,11 @@ async function sendMessage(request) {
           state.presence = 'thinking';
           updateStreamingAssistantBubble('');
           updateTheme();
+          return;
+        }
+        if (event === 'job') {
+          const last = state.messages[state.messages.length - 1];
+          if (last?.streaming && data?.job) { last.job = data.job; renderMessages(); }
           return;
         }
         if (event === 'approval.shell') {

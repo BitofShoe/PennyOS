@@ -48,6 +48,7 @@ data/penny-connections*.json*
 data/penny-browser.json
 data/penny-sessions*.json*
 data/penny-eyes/
+data/penny-jobs/
 data/browser/
 data/browser-downloads/
 data/file-history/

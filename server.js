@@ -158,6 +158,7 @@ const { createHearing, createHearingRoutes } = require('./lib/penny-hearing');
 const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
 const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
 const { createGifts } = require('./lib/penny-gifts');
+const { createJobRoutes, createJobs } = require('./lib/penny-jobs');
 const { createLookingAhead } = require('./lib/penny-looking-ahead');
 const { createPlans } = require('./lib/penny-plans');
 const { namesLater } = require('./lib/penny-when');
@@ -255,6 +256,7 @@ const { preprocessImageDataUrls } = require('./lib/penny-image-preprocess');
   const { defaultContextTokenBudget, calculateRequestTokenBudget, estimateTokens, trimMessagesToTokenBudget, buildEmergencyTrimPayload, setAdaptiveBudgetDelegate } = require('./lib/penny-context-budget');
   const { createContextWindowProvider } = require('./lib/penny-context-window');
   const { compactTurns, getCheckpointedHistory, maybeJitCompactForChat } = require('./lib/penny-compaction');
+  const { createCompactionAhead } = require('./lib/penny-compaction-ahead');
 const PORT = process.env.PORT || 4317;
 const HOST = process.env.PENNY_HOST || process.env.HOST || '';
 const PRODUCT_VERSION = require('./package.json').version;
@@ -1046,7 +1048,7 @@ const { handleSessionRoutes } = createPennySessionRoutes({
   compactionBase: LMSTUDIO_BASE,
   providerBase: LMSTUDIO_BASE,
   providerApiKey: LMSTUDIO_API_KEY,
-  onChatDeleted: (sessionId) => purgeArchiveMemoryAfterConsolidation({ sessionId, clearSessionArchive: true }),
+  onChatDeleted: (sessionId) => { jobs.forget(sessionId); return purgeArchiveMemoryAfterConsolidation({ sessionId, clearSessionArchive: true }); },
 });
 const { handleClientRoutes } = createPennyClientRoutes({
   credentialStore: pennyClientCredentialStore,
@@ -1709,6 +1711,7 @@ const {
   clearActiveSessionAuthority,
 } = require('./lib/penny-authority-context');
 
+const jobs = createJobs({ folder: path.join(DATA_DIR, 'penny-jobs'), log: (line) => console.log(line) });
 const fileHistory = createFileHistory({ folder: path.join(DATA_DIR, 'file-history'), log: (line) => console.log(line) });
 const projectToolsApi = createProjectToolsApi({
   aroundWrite: fileHistory.around,
@@ -3709,6 +3712,15 @@ async function askQuietly(request) {
   const over = engineController.beginQuietWork();
   try { return await agentLoopApi.askOnce(request); } finally { over(); }
 }
+const chatAhead = createCompactionAhead({
+  compact: maybeJitCompactForChat,
+  compactTurns,
+  getSession: (sessionId) => pennySessionStore.getSession(sessionId),
+  contextWindowProvider: pennyContextWindow,
+  canPrepare: () => ownModelIsUp() && userTurns === 0,
+  quietly(work) { const over = engineController.beginQuietWork(); return Promise.resolve().then(work).finally(over); },
+  log: (line) => console.log(line),
+});
 const PENNY_IN_SHORT = 'Penny is vivid, sharp, warm and playful: bratty-sweet, claws out, warmth underneath, a little wicked. Never generic, never corporate, never gushing.';
 let userTurns = 0;
 const plans = createPlans({
@@ -3840,7 +3852,8 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
-  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, eyes.tools, fileHistory.tools],
+  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, eyes.tools, fileHistory.tools, jobs.tools],
+  jobs,
   eyes,
   sentWithPicture: (sessionId) => {
     try { return new Set(pennySessionStore.getSession(sessionId).messages.filter((message) => message.attachment?.imageCount > 0).map((message) => String(message.content).trim())); } catch { return new Set(); }
@@ -3851,7 +3864,7 @@ const agentLoopApi = createAgentLoopApi({
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
-  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...eyes.definitions(), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions()],
+  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...eyes.definitions(), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions(), ...jobs.definitions()],
   getThinkingFields: ({ level, working, seeing, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
@@ -4082,6 +4095,7 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
   if (!unattended) {
     userTurns += 1;
     plans.userTurnStarted();
+    chatAhead.turnStarted();
     gifts.userTurnStarted();
   }
   const result = await inOwnFolder(() => agentLoopApi.runAgentTurn({
@@ -4094,6 +4108,7 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
     if (unattended) return;
     userTurns -= 1;
     plans.userTurnEnded();
+    chatAhead.turnEnded(sessionId, { base: LMSTUDIO_BASE, apiKey: LMSTUDIO_API_KEY, compactAfterTurns: 8 });
     gifts.userTurnEnded();
   });
   const usedTools = result.toolRecords.length > 0;
@@ -4590,6 +4605,7 @@ const routeHandlers = createPennyRouteHandlers({
     sendJson,
     parseJsonBody: async (req) => { const raw = await safeReadBody(req); return raw ? JSON.parse(raw) : {}; },
   }),
+  handleJobRoutes: createJobRoutes({ jobs, sendJson }),
   handleShelfRoutes: createShelfRoutes({
     plans, skills, gifts, sendJson,
     parseJsonBody: async (req) => JSON.parse(await safeReadBody(req) || '{}'),
@@ -4600,7 +4616,7 @@ const routeHandlers = createPennyRouteHandlers({
   logObservabilityReceipt: (receipt) => console.log(JSON.stringify(receipt)),
   sessionStore: pennySessionStore,
   turnRegistry: pennyTurnRegistry,
-  maybeJitCompactForChat,
+  maybeJitCompactForChat: chatAhead.compact,
   contextWindowProvider: pennyContextWindow,
   getCheckpointedHistory,
   sessionState,
@@ -4767,6 +4783,12 @@ if (require.main === module) {
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
   startServer();
+  // What the app was closed in the middle of is not started again by itself; she asks.
+  for (const { sessionId, asked } of jobs.recover()) {
+    try { if (!pennySessionStore.getSession(sessionId)) continue; } catch { continue; }
+    const what = asked.replace(/\s+/g, ' ').trim();
+    plans.nudge({ kind: 'unfinished', sessionId, what, say: `I was in the middle of something when the app closed: “${what.length > 90 ? `${what.slice(0, 89)}…` : what}”. I wrote down how far I got. Shall I go on?` });
+  }
   plans.start();
   gifts.start();
   if (process.env.PENNY_LOCAL_ENGINE_AUTOSTART !== '0') {

@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createJobs } = require('../lib/penny-jobs');
 const {
   announcesUnfinishedWork, claimsUnsavedChange, claimsWorkWithoutTools, isPlanningNotes, createAgentLoopApi, extractTextToolCalls,
   fitMessages, normalizeArguments, renderToolResult, resolveToolName,
@@ -13,7 +17,7 @@ const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
 const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
 
 // A scripted model: each entry is what it "says" on one step.
-function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, canSeePictures, eyes, buildUserContent, sentWithPicture, window = 32768 } = {}) {
+function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, canSeePictures, eyes, buildUserContent, sentWithPicture, jobs, window = 32768 } = {}) {
   const requests = [];
   const ran = [];
   const events = [];
@@ -51,6 +55,7 @@ function harness(script, { execute, definitions, getThinkingFields, getThinkingC
     canSeePictures,
     eyes,
     sentWithPicture,
+    jobs,
     parseToolArguments(raw) {
       try { return { ok: true, value: JSON.parse(raw || '{}') }; } catch { return { ok: false, error: 'Arguments were not valid JSON.' }; }
     },
@@ -80,6 +85,14 @@ test('every request offers the same tools, whatever the user typed', async () =>
   }
   assert.equal(new Set(names).size, 1);
   assert.match(names[0], /search_web/);
+});
+
+test('promising to go on is taken at its word each time, as long as she gets on with it', async () => {
+  const more = say("I'll keep going with the rest.");
+  const h = harness([more, call('search_web', { query: 'one' }), more, call('search_web', { query: 'two' }), more, say('All of it is done.')]);
+  assert.equal((await h.turn('look up all three')).text, 'All of it is done.');
+  const stuck = harness([more, more]);
+  assert.match((await stuck.turn('look up all three')).text, /keep going/, 'asked once, not for ever');
 });
 
 test('a step that does not end itself is ended, and what was said counts', async () => {
@@ -202,7 +215,8 @@ test('announcing work without doing it, or claiming work that never ran, is sent
   const claimed = harness([say('i created the file notes.md for you.'), call('write_project_file', { path: 'notes.md', content: 'x' }), say('made it.')], { execute: () => ({ ok: true, data: { path: 'notes.md' } }) });
   assert.equal((await claimed.turn('make notes.md')).text, 'made it.');
   assert.equal(claimed.ran.length, 1);
-  for (const chat of ['want me to look it up?', "i'll be here.", 'let me know how it goes.', "i'm going to miss you."]) assert.equal(announcesUnfinishedWork(chat), false, chat);
+  for (const promise of ["I've got twelve in the table.\n\nI'll keep going with the rest.\n[MOOD:thinking]", 'Done with those. On to the next batch.', "i'll continue with 13-moss.txt now."]) assert.equal(announcesUnfinishedWork(promise), true, promise);
+  for (const chat of ["i'll keep going if you want.", "tell me and i'll continue tomorrow.", 'shall i go on with the rest?', 'want me to look it up?', "i'll be here.", 'let me know how it goes.', "i'm going to miss you."]) assert.equal(announcesUnfinishedWork(chat), false, chat);
   for (const claim of ["consider it gone. i'm scrubbing it right now.", 'Consider it done!']) assert.equal(claimsWorkWithoutTools(claim), true, claim);
   for (const chat of ['i just fixed my hair.', 'consider it a gift.', "i'm removing my jacket.", 'i ran into the kitchen.']) assert.equal(claimsWorkWithoutTools(chat), false, chat);
 });
@@ -542,4 +556,34 @@ test('one plain file is a small job, code is not', async () => {
   };
   assert.equal(await levels('list.md'), false);
   assert.equal(await levels('fees.py'), true);
+});
+
+test('a job bigger than her view goes on from what she wrote down', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-loop-jobs-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const jobs = createJobs({ folder });
+  const steps = [call('keep_notes', { todo: ['[>] read them', '[ ] add them up'], note: 'one.txt says 17' })];
+  for (let n = 1; n <= 4; n += 1) steps.push(call('read_project_file', { path: `${n}.txt` }));
+  // The app asks for this one by itself, when it is getting full.
+  steps.push(say('They want the sum. one.txt 17, two.txt 4. Left: the rest.'));
+  steps.push(call('read_project_file', { path: '1.txt' }), call('keep_notes', { todo: ['[x] read them', '[x] add them up'] }), say('It is 21.'));
+  const h = harness(steps, {
+    jobs, ownTools: [jobs.tools], definitions: [...buildAgentToolDefinitions(), ...jobs.definitions()], window: 32768,
+    execute: async (_name, args) => ({ ok: true, label: `read ${args.path}`, data: { path: args.path, startLine: 1, endLine: 1, totalLines: 1, excerpt: `text of ${args.path} ${'lorem ipsum '.repeat(1100)}` } }),
+  });
+  const result = await h.turn('Add up the numbers in my files.', { sessionId: 's' });
+  assert.equal(result.text, 'It is 21.');
+  const asking = h.requests.findIndex((request) => request.tool_choice === 'none');
+  assert.ok(asking > 0, 'she was asked to write it down');
+  assert.match(JSON.stringify(h.requests[asking].messages.at(-1)), /takes its place/);
+  const after = h.requests[asking + 1].messages;
+  const all = JSON.stringify(after);
+  assert.match(all, /They want the sum\. one\.txt 17/);
+  assert.match(all, /\[>\] read them/);
+  assert.match(all, /only looked, nothing changed: read 1\.txt; read 2\.txt/);
+  assert.match(all, /Add up the numbers in my files/);
+  assert.equal(after.filter((message) => message.role === 'tool').length, 1, 'only the newest result is still there');
+  assert.equal(after.some((message, index) => index && message.role === 'user' && after[index - 1].role === 'user'), false);
+  assert.ok(h.events.some((event) => event.type === 'job' && event.job.todo.length === 2));
+  assert.equal(jobs.list('s')[0].state, 'done');
 });

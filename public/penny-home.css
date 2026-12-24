@@ -428,6 +428,21 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hair-1); }
 .app-actions small { color: var(--muted); font-size: .8rem; }
 .app-runs { overflow-wrap: anywhere; }
 
+/* Her to-do list for a longer job */
+.msg-job { width: min(460px, 100%); margin-top: 8px; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 10px; color: var(--muted); font-size: .84rem; }
+.msg-job summary { cursor: pointer; }
+.msg-job > summary { color: var(--text); }
+.msg-job ul { margin: 8px 0 2px; padding: 0; list-style: none; }
+.msg-job .job-todo { max-height: 260px; overflow: auto; scrollbar-width: thin; }
+.msg-job .job-todo li { display: flex; gap: 8px; padding: 2px 0; }
+.msg-job .job-todo li.doing { color: var(--text); }
+.msg-job .job-todo li.done { opacity: .65; }
+.job-mark { flex: none; width: 1.1em; height: 1.1em; margin-top: .22em; border: 1px solid var(--line-soft); border-radius: 4px; font-size: .78rem; line-height: 1; text-align: center; }
+.msg-job li.done .job-mark, .msg-job li.doing .job-mark { border-color: currentColor; }
+.job-notes { margin-top: 6px; }
+.job-notes li { padding: 3px 0; overflow-wrap: anywhere; }
+.job-last { margin: 6px 0 0; }
+.job-buttons { display: flex; gap: 8px; margin: 10px 0 4px; }
 /* Files she changed */
 .msg-changes { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%; margin-top: 8px; padding: 6px 8px 6px 12px; border: 1px solid var(--line-soft); border-radius: 10px; color: var(--muted); font-size: .84rem; }
 .msg-changes span { min-width: 0; overflow-wrap: anywhere; }

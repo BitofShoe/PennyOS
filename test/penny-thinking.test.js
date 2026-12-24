@@ -45,10 +45,14 @@ test('other servers are left alone unless the user picks a level', () => {
 });
 
 test('thinking that repeats itself is noticed, ordinary lists are not', () => {
-  const { withoutCircles } = require('../lib/penny-thinking');
+  const { countingUp, withoutCircles } = require('../lib/penny-thinking');
   assert.equal(withoutCircles(`Start.\n${"I'll try searching again and see if it's out.\n".repeat(5)}`).match(/try searching/g).length, 1);
   assert.equal(withoutCircles('Check a.js for the bug.\nCheck b.js for the bug.\nCheck c.js for the bug.\nCheck d.js for the bug.\nCheck e.js for the bug.'), '');
   assert.equal(withoutCircles('-'.repeat(200)), '');
+  assert.ok(withoutCircles(`rows,${'0'.repeat(4000)}`, { rounds: 12, least: 1500 }));
+  const rows = (count) => Array.from({ length: count }, (_, i) => `Kelp,${i},Lena Fisk,a broken gate\\n`).join('');
+  assert.equal(countingUp(rows(60)), false);
+  assert.equal(countingUp(rows(400)), true);
 });
 
 test('Penny counts the thinking of every model on her own engine, unless it may think deep', () => {
