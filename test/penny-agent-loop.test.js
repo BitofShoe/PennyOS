@@ -515,3 +515,31 @@ test('she thinks for a moment only while a picture is what they talk about', asy
   await h.turn('good night', { sessionId: 's', messages: [...first, { role: 'user', content: 'what colour?' }, { role: 'assistant', content: 'Brown.' }] });
   assert.deepEqual(asked, [[false, false], [true, false], [true, false], [false, false]]);
 });
+
+test('a page she only wrote is opened for her before the answer goes out', async () => {
+  const write = (path, content) => call('write_project_file', { path, content });
+  const h = harness([write('menu.html', '<p>hi'), say('Done!'), say('Done, and it looks good.')], { ...lookTools(), execute: async (_name, args) => ({ ok: true, label: 'saved', data: { path: args.path, action: 'created', applied: true } }) });
+  const result = await h.turn('make me menu.html');
+  assert.equal(result.text, 'Done, and it looks good.');
+  assert.equal(h.requests.length, 3);
+  assert.equal(pictures(h.requests[2]), 1);
+  assert.match(JSON.stringify(h.requests[2].messages), /They have not seen your answer yet/);
+});
+
+test('writing the same text again is called what it is', async () => {
+  const write = call('write_project_file', { path: 'a.txt', content: 'x' });
+  const h = harness([write, say('It was right already.')], { execute: async () => ({ ok: true, label: 'saved', data: { path: 'a.txt', action: 'unchanged', unchanged: true, applied: true } }) });
+  await h.turn('fix a.txt');
+  assert.match(JSON.stringify(h.requests[1].messages), /already had exactly this text, letter for letter/);
+});
+
+test('one plain file is a small job, code is not', async () => {
+  const levels = async (path) => {
+    const asked = [];
+    const h = harness([call('write_project_file', { path, content: 'x' }), say('It is there, not tried.'), say('It is there, not tried.')], { getThinkingFields: (effort) => { asked.push(effort.working); return {}; }, execute: async (_name, args) => ({ ok: true, label: 'saved', data: { path: args.path, action: 'created', applied: true } }) });
+    await h.turn(`make ${path}`);
+    return asked[1];
+  };
+  assert.equal(await levels('list.md'), false);
+  assert.equal(await levels('fees.py'), true);
+});

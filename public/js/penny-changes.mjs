@@ -6,9 +6,11 @@ const names = (files) => { const all = files.map((file) => file.name); return al
 export function changeLine(set) {
   const { files } = set;
   if (set.undone) return `Taken back: ${names(files)}`;
+  const { failed = '', untried = [], tried = [] } = set.check || {};
+  const outcome = failed ? ` · ${failed} still fails` : untried.length ? ` · not tried${files.length > 1 ? `: ${untried.slice(0, 3).join(', ')}` : ''}` : tried.length ? ' · tried out' : '';
   const kinds = new Set(files.map((file) => file.what));
   const verb = kinds.size > 1 ? 'Changed' : { new: 'Made', deleted: 'Deleted', changed: 'Changed' }[files[0].what];
-  return `${verb} ${files.length === 1 ? files[0].name : `${files.length} files: ${names(files)}`}`;
+  return `${verb} ${files.length === 1 ? files[0].name : `${files.length} files: ${names(files)}`}${outcome}`;
 }
 
 // Which answer did it: the one after the message that asked for it, newest first.

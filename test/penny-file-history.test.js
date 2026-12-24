@@ -166,3 +166,13 @@ test('the answer that changed files gets the button, also when the same words we
   assert.equal(changeLine({ files: [file('a.py', 'new'), file('b.py', 'deleted')] }), 'Changed 2 files: a.py, b.py');
   assert.equal(changeLine({ undone: true, files: [file('a.py', 'new')] }), 'Taken back: a.py');
 });
+
+test('what became of it when she tried it is kept with the changes', (t) => {
+  const { history, write, make } = setup(t);
+  const mine = turn('Make a page');
+  write('page.html', '<p>hi</p>', mine);
+  history.checked(mine, { tried: [], untried: ['page.html'], failed: '' });
+  assert.deepEqual(make().list()[0].check.untried, ['page.html']);
+  history.checked({}, { tried: ['x'], untried: [], failed: '' });
+  assert.equal(history.list().length, 1);
+});

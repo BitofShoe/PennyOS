@@ -68,6 +68,7 @@ const REQUIRED = [
   'lib/penny-connections.js',
   'lib/penny-browser.js',
   'lib/penny-eyes.js',
+  'lib/penny-proof.js',
   'lib/penny-file-history.js',
   'lib/penny-browser-page.js',
   'lib/penny-connection-finder.js',

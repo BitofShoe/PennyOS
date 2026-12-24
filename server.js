@@ -3732,10 +3732,29 @@ const gifts = createGifts({
   },
   plans,
   canMake: ownModelIsUp,
+  tryOut: (html, options) => tryOutGift(html, options),
   isBusy: () => userTurns > 0,
   voice: PENNY_IN_SHORT,
   log: (line) => console.log(line),
 });
+// She looks at a gift before she hands it over: errors in it count, and so does how it looks.
+async function tryOutGift(html, { signal } = {}) {
+  if (!findBrowsers().length) return '';
+  const file = path.join(DATA_DIR, 'penny-eyes', 'gift.html');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, html);
+  try {
+    const { picture, errors } = await pageCamera.photograph(file, { signal });
+    if (errors.length) return `its code gave errors: ${errors.slice(0, 3).join('; ')}`;
+    if (canSeePictures() !== true) return '';
+    const { url } = await eyes.show(picture, { signal });
+    const said = await askQuietly({
+      system: 'You check a small page before it is given as a present. Only real faults count: something cut off, text on top of text, text that cannot be read, a drawing that is clearly broken, an empty area where something should be. Taste does not count.',
+      user: [{ type: 'image_url', image_url: { url } }, { type: 'text', text: 'Is something clearly broken? Answer with OK, or with BROKEN: and one sentence about what.' }], signal, maxTokens: 90,
+    });
+    return /^\W*BROKEN\W+(.{8,240})/is.exec(said)?.[1].replace(/\s+/g, ' ').trim() || '';
+  } finally { fs.rmSync(file, { force: true }); }
+}
 const connections = createConnections({
   file: path.join(DATA_DIR, 'penny-connections.json'),
   secretsFile: path.join(DATA_DIR, 'penny-connections-keys.json'),

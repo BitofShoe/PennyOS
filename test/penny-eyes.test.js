@@ -82,9 +82,18 @@ test('a page she made is shown as it looks, with the errors in its code', { skip
   const broken = await look(put('page.html', '<h1>Hi</h1>\n<script>\nconsole.log(1);\nmissingThing();\n</script>'));
   assert.match(broken.modelText, /missingThing is not defined \(page\.html line 4\)/);
   assert.equal(broken.pictures.length, 1);
-  const good = await look(put('fine.html', `<body style="margin:0"><div style="height:1500px;background:teal">Hi</div>`));
+  const good = await look(put('fine.html', `<body style="margin:0"><div style="height:1500px;background:teal">Hi</div></body>`));
   assert.match(good.modelText, /gave no errors/);
   assert.match(good.modelText, /x 1500 pixels/);
+  assert.match(good.modelText, /every tag in it is complete/);
+  const poor = await look(put('poor.html', `<style>body{margin:0;background:#fff}.box{background:#fff;color:#222}.price{color:#fefefe}.tight{width:60px;overflow:hidden;white-space:nowrap}.sky{background:linear-gradient(#fff,#eee);color:#fff}</style>
+<div class="box">Tea <span class="price">2.20</span><div class="tight">a very long name for a cake</div></div><div class="sky">on a gradient, nobody can tell</div><div style="width:3000px">wide</div></b>`));
+  assert.match(poor.modelText, /Nobody can read "2\.20" in span\.price: the words are rgb\(254, 254, 254\) on rgb\(255, 255, 255\)/);
+  assert.match(poor.modelText, /"a very long name for a cake" in div\.tight is cut off/);
+  assert.match(poor.modelText, /pixels wider than its window/);
+  assert.match(poor.modelText, /<\/b> closes nothing/);
+  assert.doesNotMatch(poor.modelText, /gradient/);
+  assert.doesNotMatch(good.modelText, /Measured/);
   const drawing = await look(put('cat.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><circle cx="50" cy="50" r="40"/></svg>'));
   assert.equal(drawing.pictures.length, 1, drawing.error);
 });
