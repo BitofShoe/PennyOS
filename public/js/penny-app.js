@@ -119,7 +119,7 @@ import {
   renderMemoryInspector as renderMemoryInspectorUi,
   buildBrainModeNote,
 } from './penny-memory-panel.mjs';
-import { createAppsPanel } from './penny-apps-panel.mjs';
+import { createAppsPanel, createBrowserPanel } from './penny-apps-panel.mjs';
 import { createEnginePanel } from './penny-engine-panel.mjs';
 import {
   createApprovalDock,
@@ -1286,6 +1286,7 @@ function switchPanel(panel, { section = '' } = {}) {
   if (section) settingsNav?.show(section);
   enginePanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'models');
   appsPanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'apps');
+  browserPanel?.setVisible(panel === 'settings' && settingsNav?.current() === 'web');
   for (const view of els.views) view.classList.toggle('active', view.dataset.view === panel);
   if (panel === 'memory') {
     loadMemoryInspector({ quiet: true });
@@ -2631,6 +2632,7 @@ const approvalDock = createApprovalDock({
   },
 });
 const appsPanel = createAppsPanel({ apiFetch });
+const browserPanel = createBrowserPanel({ apiFetch });
 const enginePanel = createEnginePanel({ apiFetch, onModelChanged: () => { void loadBackendStatus(); thinkingControl?.render(); } });
 const thinkingControl = createThinkingControl({
   preference: thinkingPreference,
@@ -2642,6 +2644,7 @@ const settingsNav = createSettingsNav({
   onSection: (key) => {
     enginePanel?.setVisible(state.panel === 'settings' && key === 'models');
     appsPanel?.setVisible(state.panel === 'settings' && key === 'apps');
+    browserPanel?.setVisible(state.panel === 'settings' && key === 'web');
   },
 });
 const voicePicker = createVoicePicker({

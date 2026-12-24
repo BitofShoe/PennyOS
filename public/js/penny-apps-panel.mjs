@@ -23,6 +23,48 @@ export function appLine(app = {}) {
   return ['Ready when she needs it', can].filter(Boolean).join(', ');
 }
 
+// Settings, Web access: the browser window of her own.
+export function createBrowserPanel({ apiFetch }) {
+  const byId = (id) => document.getElementById(id);
+  const on = byId('browserOn');
+  if (!on) return null;
+  const [which, asks, note, open, forget] = ['browserWhich', 'browserAsk', 'browserNote', 'browserOpen', 'browserForget'].map(byId);
+  const controls = [on, which, asks, open, forget];
+  let sure = 0;
+
+  function draw(data) {
+    on.checked = data.on;
+    asks.value = data.ask;
+    which.replaceChildren(...data.browsers.map((item) => { const option = make('option', '', item.name); option.value = item.id; return option; }));
+    which.value = data.browser;
+    byId('browserState').textContent = !data.browsers.length ? 'No Chrome, Edge or Brave was found on this PC.' : !data.webOn ? 'Needs web access, above.' : data.on ? 'She opens it when a page needs it.' : 'Switched off.';
+    for (const control of controls) control.disabled = !data.browsers.length;
+    forget.hidden = !data.signedIn;
+  }
+  async function ask(path = '', body, said = '') {
+    for (const control of controls) control.disabled = true;
+    note.textContent = body ? 'One moment…' : '';
+    try {
+      const response = await apiFetch(`/api/penny/browser${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok === false) throw new Error(data.error || 'That did not work.');
+      draw(data);
+      note.textContent = said;
+    } catch (error) { note.textContent = error.message; for (const control of controls) control.disabled = false; }
+  }
+  const calm = () => { clearTimeout(sure); sure = 0; forget.textContent = 'Forget its sign-ins'; };
+  on.addEventListener('change', () => ask('', { on: on.checked }, 'Saved.'));
+  which.addEventListener('change', () => ask('', { browser: which.value }, 'Saved. Each browser keeps its own sign-ins.'));
+  asks.addEventListener('change', () => ask('', { ask: asks.value }, 'Saved.'));
+  open.addEventListener('click', () => ask('/open', {}, 'Her window is open.'));
+  forget.addEventListener('click', () => {
+    if (!sure) { forget.textContent = 'Press again to sign out everywhere'; sure = setTimeout(calm, 5000); return; }
+    calm();
+    void ask('/forget', {}, 'All its sign-ins and history are gone.');
+  });
+  return { setVisible(shown) { if (shown) void ask(); else calm(); } };
+}
+
 export function createAppsPanel({ apiFetch }) {
   const byId = (id) => document.getElementById(id);
   const list = byId('appsList');

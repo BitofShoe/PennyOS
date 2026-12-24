@@ -66,6 +66,8 @@ const REQUIRED = [
   'scripts/penny-mcp-server.bundle.cjs',
   'lib/penny-mcp-client.bundle.cjs',
   'lib/penny-connections.js',
+  'lib/penny-browser.js',
+  'lib/penny-browser-page.js',
   'lib/penny-connection-finder.js',
   'lib/penny-connection-routes.js',
   'public/js/penny-apps-panel.mjs',

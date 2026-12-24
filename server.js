@@ -163,7 +163,8 @@ const { createPlans } = require('./lib/penny-plans');
 const { namesLater } = require('./lib/penny-when');
 const { createShelfRoutes } = require('./lib/penny-shelf-routes');
 const { createConnections } = require('./lib/penny-connections');
-const { createConnectionRoutes } = require('./lib/penny-connection-routes');
+const { createBrowser } = require('./lib/penny-browser');
+const { createBrowserRoutes, createConnectionRoutes } = require('./lib/penny-connection-routes');
 const { createSkills } = require('./lib/penny-skills');
 const { createMemoryReview } = require('./lib/penny-memory-review');
 const { createMemoryTools } = require('./lib/penny-memory-tools');
@@ -3739,6 +3740,16 @@ const connections = createConnections({
   getAuthority: getActiveSessionAuthority,
   log: (line) => console.log(line),
 });
+const browser = createBrowser({
+  dataDir: DATA_DIR,
+  filesFolder: PENNY_FILES_FOLDER,
+  ownPorts: () => { const engine = Number(process.env.PENNY_LOCAL_ENGINE_PORT) || 18090; return [PORT, engine, engine + 1]; },
+  requestApproval: shellApprovalBridge ? (request) => shellApprovalBridge.requestApproval(request) : null,
+  getAuthority: getActiveSessionAuthority,
+  resolveFile: (file) => resolveProjectPath(file),
+  isWebOn: webSearchIsOn,
+  log: (line) => console.log(line),
+});
 const lookAhead = createLookingAhead({ ask: (request) => askQuietly(request), plans, voice: PENNY_IN_SHORT });
 let saidAhead = '';
 
@@ -3787,12 +3798,12 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
-  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools],
+  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools],
   getToolCapabilityDescriptor,
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
-  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...connections.definitions()],
+  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...connections.definitions(), ...browser.definitions()],
   getThinkingFields: ({ level, working, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
@@ -4519,6 +4530,11 @@ const routeHandlers = createPennyRouteHandlers({
   handleRuntimeRoutes,
   handleIntegrationRoutes,
   handleClientRoutes,
+  handleBrowserRoutes: createBrowserRoutes({
+    browser,
+    sendJson,
+    parseJsonBody: async (req) => JSON.parse(await safeReadBody(req) || '{}'),
+  }),
   handleConnectionRoutes: createConnectionRoutes({
     connections,
     sendJson,
@@ -4690,7 +4706,7 @@ if (require.main === module) {
   // The model server is a child of this process and must never outlive it.
   process.once('exit', () => engineController.engine.killNow());
   process.once('exit', killRunningCommands);
-  process.once('exit', () => connections.stopNow());
+  process.once('exit', () => { connections.stopNow(); browser.stopNow(); });
   const shutdown = () => {
     engineController.engine.killNow();
     server.close(() => {

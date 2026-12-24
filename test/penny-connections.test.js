@@ -241,3 +241,18 @@ test('the settings page can add, change and remove, and hears what is wrong', as
   assert.deepEqual((await go('DELETE', '/lamp')).body.apps, []);
   assert.equal(await routes({ req: { method: 'GET' }, res: {}, url: new URL('http://x/api/penny/connectionsX') }), false);
 });
+
+test('the browser settings: read, change, open, and forgetting closes everything first', async () => {
+  const { createBrowserRoutes } = require('../lib/penny-connection-routes');
+  const did = [];
+  const browser = { describe: () => ({ on: true }), change: async (patch) => did.push(patch), show: async () => did.push('show'), forget: async () => did.push('forget') };
+  const routes = createBrowserRoutes({ browser, sendJson: (res, status, body) => Object.assign(res, { status, body }), parseJsonBody: async (req) => req.body || {} });
+  const go = async (method, where, body) => { const res = {}; res.taken = await routes({ req: { method, body }, res, url: new URL(`http://x${where}`) }); return res; };
+  assert.equal((await go('GET', '/api/penny/browser')).body.on, true);
+  await go('POST', '/api/penny/browser', { ask: 'always' });
+  await go('POST', '/api/penny/browser/open');
+  await go('POST', '/api/penny/browser/forget');
+  assert.deepEqual(did, [{ ask: 'always' }, 'show', 'forget']);
+  assert.equal((await go('GET', '/api/penny/browser/forget')).status, 405);
+  assert.equal((await go('GET', '/api/penny/browsers')).taken, false);
+});

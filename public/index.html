@@ -586,6 +586,31 @@
                   </div>
                 </div>
               </section>
+              <section class="settings-block" id="browserSection">
+                <div class="section-label">Her own browser</div>
+                <div class="settings-title">A window she can click and type in.</div>
+                <p class="setup-hint">
+                  For pages that need more than reading. It keeps its own sign-ins, so your normal browser stays as it is. She never types passwords, codes or card details, and asks you before she sends, buys, deletes or accepts anything.
+                </p>
+                <div class="setup-card">
+                  <label class="switch-row" for="browserOn">
+                    <span><strong>Let her use a browser</strong><small id="browserState">Needs web access, above.</small></span>
+                    <input id="browserOn" type="checkbox" role="switch" />
+                  </label>
+                  <label class="field"><span>Which browser</span><select id="browserWhich" class="input-lite"></select></label>
+                  <label class="field"><span>When should she ask you?</span>
+                    <select id="browserAsk" class="input-lite">
+                      <option value="counts">Once for each website, and before anything that matters</option>
+                      <option value="always">Before every click and every word she types</option>
+                    </select></label>
+                  <p class="card-note">To let her use a website where you have an account, open her window and sign in there yourself, once.</p>
+                  <div class="settings-action-row">
+                    <button id="browserOpen" class="secondary-btn" type="button">Open her window</button>
+                    <button id="browserForget" class="secondary-btn danger" type="button">Forget its sign-ins</button>
+                    <span id="browserNote" class="card-note" role="status"></span>
+                  </div>
+                </div>
+              </section>
               </div>
               <div class="settings-group" data-settings-group="cloud" id="settings-cloud" aria-label="OpenAI cloud" role="tabpanel" hidden>
               <section class="settings-block">
