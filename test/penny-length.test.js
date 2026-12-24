@@ -40,6 +40,20 @@ test('her own text is not swapped for a shorter one by accident', () => {
   assert.match(other.before('write_project_file', { path: 'n.md', content: words(90) }), /NOT saved/);
 });
 
+test('links that were asked for are not forgotten, and after a restart the count goes on', () => {
+  const texts = {};
+  const length = createLength({ asked: 'write an article with tips and links', texts });
+  length.changed('write_project_file', { path: 'a.md', content: words(50) });
+  assert.match(length.beforeAnswer(), /not one web address/);
+  assert.equal(length.beforeAnswer(), '', 'said once');
+  const again = createLength({ asked: 'a very long and detailed article with links', texts: JSON.parse(JSON.stringify(texts)) });
+  assert.match(again.changed('insert_in_project_file', { path: 'a.md', text: `${words(9)} https://example.org/x` }), /a\.md has 60 words now[\s\S]+do not think up reasons/);
+  assert.doesNotMatch(again.beforeAnswer(), /web address/);
+  assert.equal(createLength({ asked: 'write a note' }).beforeAnswer(), '');
+  assert.match(length.changed('write_project_file', { path: 'b.md', content: words(50) }), /none of your texts has a web address/);
+  assert.equal(length.changed('write_project_file', { path: 'c.md', content: words(50) }), '', 'said once');
+});
+
 test('when there is nothing more to say she may stop', () => {
   const length = createLength({ asked: 'write an essay of 1500 words' });
   length.changed('write_project_file', { path: 'essay.md', content: words(400) });

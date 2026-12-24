@@ -17,7 +17,7 @@ const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
 const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
 
 // A scripted model: each entry is what it "says" on one step.
-function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, canSeePictures, eyes, buildUserContent, sentWithPicture, jobs, window = 32768 } = {}) {
+function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, canSeePictures, eyes, buildUserContent, sentWithPicture, jobs, window = 32768, timeoutMs } = {}) {
   const requests = [];
   const ran = [];
   const events = [];
@@ -67,6 +67,7 @@ function harness(script, { execute, definitions, getThinkingFields, getThinkingC
     getThinkingFields,
     getThinkingCutoff,
     getSampling,
+    timeoutMs,
     log: () => {},
   });
   const turn = (userText, options = {}) => api.runAgentTurn({ userText, onEvent: (event) => events.push(event), ...options });
@@ -601,4 +602,12 @@ test('a text that was meant to be long is counted, and she adds to it before she
   assert.match(h.requests[1].messages.at(-1).content, /a\.md has 200 words now/);
   assert.match(h.requests[2].messages.at(-1).content, /a\.md: 200 words/);
   assert.equal(h.requests.length, 4);
+});
+
+test('the time limit is for a step that hangs, not for a job that goes on for long', async () => {
+  const slow = async (_name, args) => { await new Promise((done) => setTimeout(done, 120)); return { ok: true, label: 'read', data: { path: args.path, excerpt: args.path } }; };
+  const steps = () => [...[1, 2, 3, 4, 5].map((n) => call('read_project_file', { path: `${n}.txt` })), say('read them all.')];
+  assert.equal((await harness(steps(), { execute: slow, timeoutMs: 400 }).turn('read them')).text, 'read them all.');
+  const hangs = harness([call('read_project_file', { path: '1.txt' }), { endless: (i) => ({ content: `word${i} ` }) }], { execute: slow, timeoutMs: 40 });
+  await assert.rejects(hangs.turn('read it'), (error) => /timeout/.test(`${error.code} ${error.message}`));
 });
