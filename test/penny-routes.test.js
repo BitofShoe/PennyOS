@@ -15,6 +15,7 @@ const HOST_LMSTUDIO_ORIGINAL_ENV = Object.fromEntries(
 const HOST_LMSTUDIO_TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-route-host-lmstudio-'));
 process.env.PENNY_LMSTUDIO_SETTINGS_FILE = path.join(HOST_LMSTUDIO_TEST_DIR, 'settings.json');
 process.env.PENNY_LMSTUDIO_DISABLE_CLI_DISCOVERY = '1';
+process.env.PENNY_DATA_DIR = path.join(HOST_LMSTUDIO_TEST_DIR, 'data');
 test.after(() => {
   for (const [key, value] of Object.entries(HOST_LMSTUDIO_ORIGINAL_ENV)) {
     if (value == null) delete process.env[key];

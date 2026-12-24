@@ -9,7 +9,12 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Penny is a Windows program, so she is checked on Windows.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,10 +26,11 @@ jobs:
       - run: npm run check
       - name: Source archive self-check
         run: |
-          rm -rf /tmp/pennyos-source-archive
-          mkdir -p /tmp/pennyos-source-archive
-          git archive --format=tar HEAD | tar -x -C /tmp/pennyos-source-archive
-          cd /tmp/pennyos-source-archive
+          archive="$(cygpath -u "$RUNNER_TEMP")/pennyos-source-archive"
+          mkdir -p "$archive"
+          git archive --format=tar HEAD | tar -x -C "$archive"
+          cd "$archive"
           npm ci
-          npm run check:release
+          # Packed before the tests: they build things that do not belong in a package.
           npm pack --dry-run
+          npm run check:release

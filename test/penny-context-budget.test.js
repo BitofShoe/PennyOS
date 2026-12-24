@@ -81,6 +81,7 @@ test('huge newest message still rides (provider stays authority)', () => {
 });
 
 test('server-level gate: buildLmStudioMessages trims long chats', () => {
+  process.env.PENNY_DATA_DIR = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'penny-context-budget-'));
   const { buildLmStudioMessages } = require('../server.js');
   const big = 'w'.repeat(20000);
   const messages = [];

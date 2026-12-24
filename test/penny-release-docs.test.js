@@ -64,3 +64,10 @@ test('supported-platform contract keeps proven and external release gates distin
   assert.match(platforms, /uninstall-current-then-install-prior/i);
   assert.match(platforms, /Never overlay an older installer/i);
 });
+
+test('every required file also gets into the source archive', (t) => {
+  if (!fs.existsSync(path.join(ROOT, '.git'))) return t.skip('only in the repository itself');
+  const { REQUIRED } = require('../scripts/check-required-release-files');
+  const out = require('node:child_process').execFileSync('git', ['check-attr', '--stdin', 'export-ignore'], { cwd: ROOT, input: REQUIRED.join('\n'), encoding: 'utf8' });
+  assert.deepEqual(out.split(/\r?\n/).filter((line) => /: export-ignore: set$/.test(line)), []);
+});
