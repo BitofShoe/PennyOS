@@ -163,7 +163,8 @@ const { createPlans } = require('./lib/penny-plans');
 const { namesLater } = require('./lib/penny-when');
 const { createShelfRoutes } = require('./lib/penny-shelf-routes');
 const { createConnections } = require('./lib/penny-connections');
-const { createBrowser } = require('./lib/penny-browser');
+const { createBrowser, findBrowsers } = require('./lib/penny-browser');
+const { createEyes } = require('./lib/penny-eyes');
 const { createFileHistory, createFileHistoryRoutes } = require('./lib/penny-file-history');
 const { createBrowserRoutes, createConnectionRoutes } = require('./lib/penny-connection-routes');
 const { createSkills } = require('./lib/penny-skills');
@@ -3744,10 +3745,28 @@ const connections = createConnections({
   getAuthority: getActiveSessionAuthority,
   log: (line) => console.log(line),
 });
+// A model Penny runs herself says whether it can see. Of any other nobody knows until it is tried.
+const canSeePictures = () => {
+  if (endpointSwitch.active()?.source !== 'engine') return null;
+  const running = engineController.engine.getRunning();
+  return running?.state === 'ready' ? running.vision === true : null;
+};
+const pageCamera = createBrowser({
+  dataDir: path.join(DATA_DIR, 'penny-eyes'), filesFolder: path.join(DATA_DIR, 'penny-eyes'), headless: true, resolveFile: (file) => file,
+  ownPorts: () => browserOffLimits(),
+});
+const eyes = createEyes({
+  resolveFile: (file) => { const target = resolveProjectPath(file); projectToolsApi.assertReadableProjectFile(target); return target; },
+  explainMissing: projectToolsApi.explainMissing,
+  canSee: canSeePictures,
+  photograph: findBrowsers().length ? pageCamera.photograph : null,
+});
+const browserOffLimits = () => { const engine = Number(process.env.PENNY_LOCAL_ENGINE_PORT) || 18090; return [PORT, engine, engine + 1]; };
 const browser = createBrowser({
   dataDir: DATA_DIR,
   filesFolder: PENNY_FILES_FOLDER,
-  ownPorts: () => { const engine = Number(process.env.PENNY_LOCAL_ENGINE_PORT) || 18090; return [PORT, engine, engine + 1]; },
+  ownPorts: () => browserOffLimits(),
+  seePicture: (bytes) => (canSeePictures() === false ? null : eyes.show(bytes)),
   requestApproval: shellApprovalBridge ? (request) => shellApprovalBridge.requestApproval(request) : null,
   getAuthority: getActiveSessionAuthority,
   resolveFile: (file) => resolveProjectPath(file),
@@ -3760,7 +3779,7 @@ let saidAhead = '';
 // What a job may use while nobody is there to be asked: look things up, read, and write in
 // her own folder. No commands.
 const UNATTENDED_TOOLS = new Set(['search_web', 'read_web_page', 'list_project_files', 'read_project_file', 'search_project_text',
-  'write_project_file', 'replace_in_project_file', 'insert_in_project_file', 'search_past_chats', 'use_skill']);
+  'write_project_file', 'replace_in_project_file', 'insert_in_project_file', 'search_past_chats', 'use_skill', 'look_at_picture']);
 
 async function runPlannedJob(item, { signal }) {
   let session = null;
@@ -3802,21 +3821,26 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
-  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, fileHistory.tools],
+  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, eyes.tools, fileHistory.tools],
+  eyes,
+  sentWithPicture: (sessionId) => {
+    try { return new Set(pennySessionStore.getSession(sessionId).messages.filter((message) => message.attachment?.imageCount > 0).map((message) => String(message.content).trim())); } catch { return new Set(); }
+  },
+  canSeePictures,
   fileHistory,
   getToolCapabilityDescriptor,
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
-  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions()],
-  getThinkingFields: ({ level, working, brief, supportedLevels }) => {
+  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...eyes.definitions(), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions()],
+  getThinkingFields: ({ level, working, seeing, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
-    return thinkingRequestFields({ level: level || running.settings?.thinking || 'auto', working, brief, ownEngine, supportedLevels: supportedLevels || running.thinkingLevels || [] });
+    return thinkingRequestFields({ level: level || running.settings?.thinking || 'auto', working, seeing, brief, ownEngine, supportedLevels: supportedLevels || running.thinkingLevels || [] });
   },
-  getThinkingCutoff: ({ level, working, brief }) => {
+  getThinkingCutoff: ({ level, working, seeing, brief }) => {
     const running = endpointSwitch.active()?.source === 'engine' ? engineController.engine.getRunning() : null;
-    return thinkingCutoff({ level: level || running?.settings?.thinking || 'auto', working, brief, ownEngine: Boolean(running) });
+    return thinkingCutoff({ level: level || running?.settings?.thinking || 'auto', working, seeing, brief, ownEngine: Boolean(running) });
   },
   getSampling: ({ level, working }) => {
     if (endpointSwitch.active()?.source !== 'engine') return null;
@@ -4713,7 +4737,7 @@ if (require.main === module) {
   // The model server is a child of this process and must never outlive it.
   process.once('exit', () => engineController.engine.killNow());
   process.once('exit', killRunningCommands);
-  process.once('exit', () => { connections.stopNow(); browser.stopNow(); });
+  process.once('exit', () => { connections.stopNow(); browser.stopNow(); pageCamera.stopNow(); });
   const shutdown = () => {
     engineController.engine.killNow();
     server.close(() => {

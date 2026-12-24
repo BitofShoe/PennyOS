@@ -58,7 +58,7 @@ test('an app found on this PC is connected, looked at and used', async (t) => {
   const broken = await connections.tools.run('use_app', { app: 'lamp', action: 'smash_lamp' });
   assert.deepEqual([broken.ok, broken.data.error, asked[1].risk], [false, 'The bulb is loose.', 'dangerous']);
   const photo = await connections.tools.run('use_app', { app: 'lamp', action: 'photo' });
-  const saved = /saved as (.+?)\. You/.exec(photo.data.modelText)[1];
+  const saved = /saved as (.+?)\. look_at/.exec(photo.data.modelText)[1];
   assert.equal(fs.readFileSync(saved, 'utf8'), 'png');
   assert.ok(saved.startsWith(dir));
   assert.match((await connections.tools.run('use_app', { app: 'lamp', action: 'fly' })).data.error, /no action called "fly"/);

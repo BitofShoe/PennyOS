@@ -13,11 +13,11 @@ const say = (content, extra = {}) => ({ content, finish: 'stop', ...extra });
 const call = (name, args, extra = {}) => ({ calls: [{ name, args }], finish: 'tool_calls', ...extra });
 
 // A scripted model: each entry is what it "says" on one step.
-function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, window = 32768 } = {}) {
+function harness(script, { execute, definitions, getThinkingFields, getThinkingCutoff, getSampling, checkFileSyntax, ownTools, canSeePictures, eyes, buildUserContent, sentWithPicture, window = 32768 } = {}) {
   const requests = [];
   const ran = [];
   const events = [];
-  const queue = [...script];
+  const queue = script;
   const api = createAgentLoopApi({
     withLmStudioLaneModel: (_lane, run) => run('test-model'),
     async postJsonSse(_url, { body, onEvent, signal }) {
@@ -48,11 +48,14 @@ function harness(script, { execute, definitions, getThinkingFields, getThinkingC
     },
     checkFileSyntax,
     ownTools,
+    canSeePictures,
+    eyes,
+    sentWithPicture,
     parseToolArguments(raw) {
       try { return { ok: true, value: JSON.parse(raw || '{}') }; } catch { return { ok: false, error: 'Arguments were not valid JSON.' }; }
     },
     buildAgentPrompt: (options) => buildAgentPrompt({ ...options, voice: 'VOICE' }),
-    buildUserContent: ({ userText }) => userText,
+    buildUserContent: buildUserContent || (({ userText }) => userText),
     getToolDefinitions: () => definitions || buildAgentToolDefinitions(),
     getContextWindow: async () => window,
     bindAbortSignal: (controller, signal) => signal?.addEventListener('abort', () => controller.abort()),
@@ -418,4 +421,97 @@ test('other apps: an action called by its own name is passed on, and a refusal i
   assert.deepEqual(used, [['use_app', { app: 'lamp', action: 'set_lamp', input: { on: true } }, true]]);
   const told = h.requests[1].messages.find((message) => message.role === 'tool').content;
   assert.match(told, /^The user pressed/);
+});
+
+const PICTURE = 'data:image/png;base64,AAAA';
+const lookTool = { type: 'function', function: { name: 'look_at_picture', description: 'x', parameters: { type: 'object', properties: { path: {} } } } };
+const lookTools = () => ({
+  definitions: [...buildAgentToolDefinitions(), lookTool],
+  ownTools: [{ names: new Set(['look_at_picture']), work: true, run: async (_name, args) => ({ ok: true, label: 'looked', data: { modelText: `You looked at ${args.path}.`, pictures: [{ name: args.path, url: PICTURE }] } }) }],
+});
+const pictures = (request) => request.messages.flatMap((message) => (Array.isArray(message.content) ? message.content : [])).filter((part) => part.type === 'image_url').length;
+
+test('a picture she opens is put before her, and the older ones are put away', async () => {
+  const names = ['a.png', 'b.png', 'c.png', 'd.png'];
+  const h = harness([...names.map((path) => call('look_at_picture', { path })), say('Four nice ones.')], lookTools());
+  const result = await h.turn('look at my four pictures');
+  assert.deepEqual(h.requests.map(pictures), [0, 1, 2, 2, 2]);
+  const last = h.requests.at(-1).messages;
+  assert.match(last.at(-1).content.at(-1).text, /This is d\.png/);
+  assert.match(JSON.stringify(last), /It is put away now[^"]*This is a\.png/);
+  assert.equal(JSON.stringify(result.toolRecords).includes(PICTURE), false, 'records are saved, pictures are not');
+});
+
+test('a picture stays in view for the next messages, and only the newest two', async () => {
+  const history = [];
+  const steps = [];
+  const h = harness(steps, { ...lookTools(), buildUserContent: ({ userText, image }) => (image ? [{ type: 'image_url', image_url: { url: image } }, { type: 'text', text: userText }] : userText), sentWithPicture: () => new Set(['what is this?', 'long ago']) });
+  const go = async (text, script, image) => {
+    h.left.push(...script);
+    const { text: answer } = await h.turn(text, { sessionId: 's', messages: [...history, { role: 'user', content: text }], image });
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: answer });
+    return h.requests.at(-1);
+  };
+  history.push({ role: 'user', content: 'long ago' }, { role: 'assistant', content: 'nice' });
+  assert.match((await go('what is this?', [say('A cat.')], PICTURE)).messages[1].content, /cannot see it any more/);
+  const second = await go('what colour?', [say('Red.')]);
+  assert.equal(pictures(second), 1);
+  assert.doesNotMatch(JSON.stringify(second.messages[3]), /cannot see it any more/);
+  await go('and a.png and b.png?', [call('look_at_picture', { path: 'a.png' }), call('look_at_picture', { path: 'b.png' }), say('Two dogs.')]);
+  const last = await go('sure?', [say('Yes.')]);
+  assert.equal(pictures(last), 2);
+  assert.match(JSON.stringify(last.messages), /put away now[^"]*what is this\?/);
+});
+
+test('a chat with a new picture in every message does not pile them up', async () => {
+  const history = [];
+  const steps = [];
+  const h = harness(steps, { buildUserContent: ({ userText, image }) => (image ? [{ type: 'image_url', image_url: { url: image } }, { type: 'text', text: userText }] : userText) });
+  for (let n = 1; n <= 8; n += 1) {
+    steps.push(say(`Answer ${n}.`));
+    await h.turn(`picture ${n}`, { sessionId: 's', messages: [...history, { role: 'user', content: `picture ${n}` }], image: PICTURE });
+    history.push({ role: 'user', content: `picture ${n}` }, { role: 'assistant', content: `Answer ${n}.` });
+  }
+  // The one just sent, and the two before it.
+  assert.deepEqual(h.requests.map(pictures), [1, 2, 3, 3, 3, 3, 3, 3]);
+});
+
+test('pictures give way first when the room gets small', () => {
+  const look = (n) => ({ role: 'user', content: [{ type: 'image_url', image_url: { url: PICTURE } }, { type: 'text', text: `picture ${n}` }] });
+  const { messages, trimmed } = fitMessages([{ role: 'system', content: 's' }, { role: 'user', content: 'go' }, look(1), look(2), look(3)], 1500);
+  assert.equal(trimmed, true);
+  assert.equal(pictures({ messages }), 1);
+  assert.match(messages[2].content, /was a picture here[\s\S]*picture 1/);
+});
+
+test('a model that turns out to be blind answers without the picture and knows it', async () => {
+  const refuse = Object.assign(new Error('image input is not supported'), { upstreamStatus: 500 });
+  const h = harness([call('look_at_picture', { path: 'a.png' }), { error: refuse }, say('I cannot see pictures with this model.')], lookTools());
+  assert.match((await h.turn('what is on a.png?')).text, /cannot see/);
+  assert.equal(pictures(h.requests[2]), 0);
+  assert.match(JSON.stringify(h.requests[2].messages), /cannot see pictures\. Say that plainly/);
+});
+
+test('she knows there was a picture earlier in the chat, but only when she can look again', async () => {
+  const kept = new Set(['s']);
+  const eyes = { keep: () => {}, hasKept: (id) => kept.has(id) };
+  const h = harness([say('ok')], { ...lookTools(), eyes });
+  await h.turn('and the left one?', { sessionId: 's' });
+  assert.match(h.requests[0].messages.at(-1).content, /sent you a picture earlier/);
+  const blind = harness([say('ok')], { ...lookTools(), eyes, canSeePictures: () => false });
+  await blind.turn('and the left one?', { sessionId: 's' });
+  assert.doesNotMatch(blind.requests[0].messages.at(-1).content, /sent you a picture/);
+});
+
+test('she thinks for a moment only while a picture is what they talk about', async () => {
+  const asked = [];
+  const steps = [call('look_at_picture', { path: 'a.png' }), say('A dog.')];
+  const h = harness(steps, { ...lookTools(), getThinkingFields: ({ seeing, working }) => { asked.push([seeing, working]); return {}; } });
+  await h.turn('what is on a.png?', { sessionId: 's' });
+  const first = [{ role: 'user', content: 'what is on a.png?' }, { role: 'assistant', content: 'A dog.' }];
+  steps.push(say('Brown.'));
+  await h.turn('what colour?', { sessionId: 's', messages: first });
+  steps.push(say('Good night.'));
+  await h.turn('good night', { sessionId: 's', messages: [...first, { role: 'user', content: 'what colour?' }, { role: 'assistant', content: 'Brown.' }] });
+  assert.deepEqual(asked, [[false, false], [true, false], [true, false], [false, false]]);
 });

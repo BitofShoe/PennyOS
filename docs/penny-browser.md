@@ -7,6 +7,7 @@ inside a page and the permission rules are in `lib/penny-browser-page.js`).
   program can connect to it. The profile is Penny's own (`browser/` in the data folder); the user's browser is not touched.
 - **Three tools.** `open_page`, `look_at_page`, `use_page`. The model gets the visible words of the page with a number on
   everything that can be used, and after an action only what changed.
+- **Seeing it.** `look_at_page` with `picture` shows her how the page looks; see [penny-eyes.md](penny-eyes.md).
 - **What asks** (`weigh`): reading, links, opening menus and searching are free. Other clicks and typing ask once per website.
   Sending a form, buying, deleting, accepting, signing in and the page's own "are you sure?" ask every time, and the card
   shows what would be sent. Downloads ask too, and wait outside the user's folders until then.
