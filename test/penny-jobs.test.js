@@ -163,3 +163,23 @@ test('a file written in pieces, over a view that filled up, is read once more be
   job.after({ name: 'read_project_file', key: 'r', label: 'read t.csv', changes: false, ok: true, opened: 't.csv' });
   assert.equal(job.unfinished(), '');
 });
+
+test('what it was all about is still known after a second restart', (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'penny-jobs-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const write = { name: 'write_project_file', label: 'created a.md', changes: true };
+  const work = (asked, key) => {
+    const jobs = createJobs({ folder });
+    const job = jobs.open({ sessionId: 's', asked });
+    job.before({ ...write, key });
+    job.after({ ...write, key, ok: true });
+    job.finish('stopped');
+    return job.asked;
+  };
+  work('a very long and detailed wiki with links', '1');
+  assert.equal(work('Go on where you left off.', '2'), 'a very long and detailed wiki with links');
+  assert.equal(work('Go on where you left off.', '3'), 'a very long and detailed wiki with links');
+  const last = createJobs({ folder });
+  assert.match(last.unfinishedBusiness('s'), /They asked: "a very long and detailed wiki with links", and last: "Go on/);
+  assert.equal(last.list('s')[0].asked, 'Go on where you left off.', 'the card stays with its message');
+});

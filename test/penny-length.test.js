@@ -47,6 +47,7 @@ test('links that were asked for are not forgotten, and after a restart the count
   assert.match(length.beforeAnswer(), /not one web address/);
   assert.equal(length.beforeAnswer(), '', 'said once');
   const again = createLength({ asked: 'a very long and detailed article with links', texts: JSON.parse(JSON.stringify(texts)) });
+  assert.equal(again.beforeAnswer(), '', 'a question in between is left alone');
   assert.match(again.changed('insert_in_project_file', { path: 'a.md', text: `${words(9)} https://example.org/x` }), /a\.md has 60 words now[\s\S]+do not think up reasons/);
   assert.doesNotMatch(again.beforeAnswer(), /web address/);
   assert.equal(createLength({ asked: 'write a note' }).beforeAnswer(), '');
