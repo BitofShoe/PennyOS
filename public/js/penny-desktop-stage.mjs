@@ -13,7 +13,7 @@ function storedPreferences() {
   }
 }
 
-export function createDesktopStage({ documentRef = document, getVoicePlayback, getMotionMode }) {
+export function createDesktopStage({ documentRef = document, getVoicePlayback, getMotionMode, onKeepsake = () => {} }) {
   const el = id => documentRef.getElementById(id);
   const shell = el('shell');
   const stage = el('pennyStage');
@@ -42,6 +42,20 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
   }
 
   let view = 'chat';
+  // What the two of you have, as the server tells it, and the little tag with a thing's name.
+  let things = { plant: 3 };
+  const tag = documentRef.createElement('div');
+  tag.className = 'stage-tag';
+  tag.hidden = true;
+  stage.append(tag);
+  function name(thing) {
+    tag.hidden = !thing;
+    if (!thing) return;
+    tag.textContent = thing.text;
+    const half = Math.min(150, tag.offsetWidth / 2) + 8;
+    tag.style.left = `${Math.max(railWidth() + half, Math.min(stage.clientWidth - half, thing.left))}px`;
+    tag.style.top = `${Math.max(64, thing.top)}px`;
+  }
   const railWidth = () => (layout.clientWidth > 720 ? layout.querySelector('.penny-rail')?.offsetWidth || 0 : 0);
 
   function movableArea() {
@@ -49,16 +63,17 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
       height: Math.max(1, layout.clientHeight - chat.offsetHeight - 94) };
   }
 
-  // Keep Penny in the middle of whatever part of the room is not covered.
+  // Keep Penny in the middle of whatever part of the room is not covered: where its middle is,
+  // and how much of the width it takes.
   function freeSpot() {
     const width = Math.max(1, stage.clientWidth);
     const start = railWidth();
-    if ((!showChat && view === 'chat') || layout.clientWidth <= 720) return (start + width) / 2 / width;
+    if ((!showChat && view === 'chat') || layout.clientWidth <= 720) return { focus: (start + width) / 2 / width, free: (width - start) / width };
     const left = chat.offsetLeft;
     const right = left + chat.offsetWidth;
     const roomLeft = left - start;
     const roomRight = width - right;
-    return (roomLeft >= roomRight ? (start + left) / 2 : (right + width) / 2) / width;
+    return roomLeft >= roomRight ? { focus: (start + left) / 2 / width, free: roomLeft / width } : { focus: (right + width) / 2 / width, free: roomRight / width };
   }
 
   function updateLayout() {
@@ -72,7 +87,8 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     chatToggle.textContent = showChat ? 'Hide chat' : 'Show chat';
     chatToggle.setAttribute('aria-expanded', String(showChat));
     glass.setAttribute('aria-pressed', String(preferences.glass));
-    renderer?.resize({ chat: showChat || view !== 'chat', focus: freeSpot() });
+    renderer?.resize({ chat: showChat || view !== 'chat', ...freeSpot() });
+    renderer?.visitShelf(view === 'shelf');
   }
 
   function turn() {
@@ -102,13 +118,14 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     try {
       if (!renderer) {
         say('Opening Penny’s room…');
-        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=25')
+        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=26')
           .then(module => module.createPennyStageRenderer({ host, stage, getMotionMode,
-            onCoffeeAvailability: available => { coffee.disabled = !available; } }));
+            onCoffeeAvailability: available => { coffee.disabled = !available; }, onKeepsake, onPointAt: name }));
         renderer = await opening;
       }
       if (!active) return;
       say('');
+      renderer.keepsakes(things);
       updateLayout();
       renderer.resume();
       if (replay) replay.disabled = false;
@@ -179,10 +196,12 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
   if (!preferences.flat) void openStage(false);
   return {
     showView(next) {
+      if (next !== view) name(null);
       view = next;
       if (next !== 'chat') showChat = true;
       updateLayout();
     },
+    keepsakes(state) { if (!state) return; things = state; renderer?.keepsakes(state); },
     voice(event) { if (active) renderer?.voice(event); },
     // `request` is what you asked: "take a sip" gets the sip as well as the answer.
     reply(request = '') {

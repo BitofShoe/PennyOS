@@ -230,6 +230,7 @@
                 <button type="button" role="tab" class="settings-link" data-settings-link="voice"><strong>Voice</strong><small>How she sounds, talking to her</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="web"><strong>Web access</strong><small>Search and reading pages</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="apps"><strong>Connected apps</strong><small>Other programs she can use</small></button>
+                <button type="button" role="tab" class="settings-link" data-settings-link="phone"><strong>Phone</strong><small>Talk to her from the sofa</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="cloud"><strong>OpenAI cloud</strong><small>Paid fallback</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="tools"><strong>Terminal and tools</strong><small>Use Penny from other programs</small></button>
                 <button type="button" role="tab" class="settings-link" data-settings-link="privacy"><strong>Privacy and storage</strong><small>Chats, memory, access</small></button>
@@ -697,6 +698,25 @@
                   </div>
                 </details>
                 <p class="card-note" id="appsNote" role="status"></p>
+              </section>
+              </div>
+              <div class="settings-group" data-settings-group="phone" id="settings-phone" aria-label="Phone" role="tabpanel" hidden>
+              <section class="settings-block" id="phoneSection">
+                <div class="section-label">Phone</div>
+                <div class="settings-title">Penny on your phone.</div>
+                <label class="switch-row" for="phoneOn">
+                  <span><strong>Let my phone reach her</strong><small id="phoneState">Off. Only this PC can reach her.</small></span>
+                  <input id="phoneOn" type="checkbox" role="switch" />
+                </label>
+                <div id="phoneBody" hidden>
+                  <div id="phoneCode" class="phone-code" hidden></div>
+                  <div class="settings-action-row"><button id="phonePair" class="secondary-btn" type="button">Pair a phone</button></div>
+                  <div class="section-label">Paired phones</div>
+                  <div id="phoneDevices"></div>
+                  <p class="setup-hint">It works in your home network while PennyOS is open on this PC. A paired phone can chat with her and answer when she asks for permission, so she can run commands for whoever holds it. Lost one? Remove it here.</p>
+                  <p class="setup-hint" id="phoneAway" hidden></p>
+                </div>
+                <p class="card-note" id="phoneNote" role="status"></p>
               </section>
               </div>
               <div class="settings-group" data-settings-group="tools" id="settings-tools" aria-label="Terminal and tools" role="tabpanel" hidden>

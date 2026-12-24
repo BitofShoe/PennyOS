@@ -113,6 +113,12 @@ export function createSharedSessionClient({
     return { enabled: true, session, migrated, sourceRetained: true, reversible: true };
   }
 
+  async function revisionOf(sessionId) {
+    if (!enabled) return null;
+    const response = await apiFetch(`/api/penny/sessions/${encodeURIComponent(sessionId)}`);
+    return response.ok ? Number((await response.json()).session?.revision) : null;
+  }
+
   async function createSession({ sessionId, title = 'New chat', cwd = '' } = {}) {
     if (!enabled) return null;
     const data = await readJsonResponse(await apiFetch('/api/penny/sessions', {
@@ -191,6 +197,7 @@ export function createSharedSessionClient({
 
   return {
     bootstrap,
+    revisionOf,
     createSession,
     prepareTurn,
     acceptServerSession,

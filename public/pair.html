@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Pair with Penny</title>
+  <link rel="stylesheet" href="/penny-pair.css" />
+</head>
+<body>
+  <main>
+    <h1>Penny<span>.</span></h1>
+    <p id="pairSay" role="status">Scan the code in Settings, Phone on your PC, or type it here.</p>
+    <form id="pairForm">
+      <label for="pairCode">Code from the PC</label>
+      <input id="pairCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" />
+      <button type="submit">Pair this phone</button>
+    </form>
+  </main>
+  <script type="module" src="/js/penny-pair.mjs"></script>
+</body>
+</html>

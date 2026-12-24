@@ -1,5 +1,5 @@
-import * as T from './engine.mjs?v=25';
-import { buildCase } from './penny-stage-case.mjs?v=25';
+import * as T from './engine.mjs?v=26';
+import { buildCase } from './penny-stage-case.mjs?v=26';
 
 // Penny's service bay. The desk, fan, heatsink, CRT and console are modelled; this
 // file opens the back wall onto the board outside, fills the bay in around her, and
@@ -257,7 +257,9 @@ export function furnishBay(root, { keep = [] } = {}) {
   for (const node of [...root.children]) {
     const name = node.name.replaceAll('_', ' ');
     if (/^GPU wall • (ceramic wall|anodized chassis|painted housing|satin copper|muted display blue)/.test(name)) { node.visible = false; node.removeFromParent(); }
-    else if (/^GPU • (VRAM bus|heatsink|CRT)/.test(name)) node.position.x -= .30;
+    // Her shelf stands where the heatsink was.
+    else if (/^GPU • (VRAM bus|heatsink)/.test(name)) { node.visible = false; node.removeFromParent(); }
+    else if (/^GPU • CRT/.test(name)) node.position.x -= .30;
     else if (/^GPU • (fan|rotor|mounting screw|screw slot|copper rotor)/.test(name) || name === 'CoolingRotor') node.position.x += .235;
   }
 
@@ -286,21 +288,7 @@ export function furnishBay(root, { keep = [] } = {}) {
   const outside = vista(pulse);
   root.add(outside);
 
-  // sill: her coin stack and a plant that likes warm air
-  const coin = new T.CylinderGeometry(.024, .024, .007, 22);
-  [[0, 0], [.004, .003], [-.003, 0], [.005, -.002], [0, .002], [-.002, 0]].forEach(([dx, dz], i) => add(coin, copper, -.505 + dx, low + .009 + i * .0074, -.610 + dz));
-  add(new T.CylinderGeometry(.024, .024, .007, 22).rotateX(1.24).rotateZ(.2), copper, -.452, low + .027, -.602);
-  add(new T.CylinderGeometry(.034, .026, .054, 18), material(0xd9d2cb, .6, 0), .385, low + .032, -.615);
-  add(new T.CylinderGeometry(.031, .031, .006, 18), material(0x2a1c1c, .95, 0), .385, low + .058, -.615);
-  const leaf = material(0x4fae72, .62, 0, { side: T.DoubleSide });
-  const blade = new T.SphereGeometry(1, 10, 8);
-  const random = seeded(19);
-  for (let i = 0; i < 17; i++) {
-    const turn = i * 2.4; const lean = .22 + (i / 17) * .95; const long = .044 + random() * .026;
-    const mesh = add(blade, leaf, .385 + Math.cos(turn) * Math.sin(lean) * long * .8, low + .062 + Math.cos(lean) * long * .8, -.615 + Math.sin(turn) * Math.sin(lean) * long * .8);
-    mesh.scale.set(.0125, long * .62, .0045);
-    mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(Math.cos(turn) * Math.sin(lean), Math.cos(lean), Math.sin(turn) * Math.sin(lean)));
-  }
+  // The coins, the diary and the plant on the sill are kept by penny-stage-keepsakes.mjs.
 
   // drive rack on the left: its lamps show real activity
   const lamps = [];

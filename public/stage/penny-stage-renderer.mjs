@@ -1,17 +1,18 @@
-import * as T from './engine.mjs?v=25';
+import * as T from './engine.mjs?v=26';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=25';
-import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=25';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=25';
-import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=25';
-import { furnishBay } from './penny-stage-room.mjs?v=25';
-import { createMarks } from './penny-stage-marks.mjs?v=25';
-import { createGlasses } from './penny-stage-glasses.mjs?v=25';
-import { createHeadphones } from './penny-stage-headphones.mjs?v=25';
-import { SPOTS, wayBetween } from './penny-stage-route.mjs?v=25';
-import { createHands } from './penny-stage-hands.mjs?v=25';
-import { createProps } from './penny-stage-props.mjs?v=25';
-import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=25';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=26';
+import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=26';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=26';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=26';
+import { furnishBay } from './penny-stage-room.mjs?v=26';
+import { SHELF, createKeepsakes } from './penny-stage-keepsakes.mjs?v=26';
+import { createMarks } from './penny-stage-marks.mjs?v=26';
+import { createGlasses } from './penny-stage-glasses.mjs?v=26';
+import { createHeadphones } from './penny-stage-headphones.mjs?v=26';
+import { SPOTS, wayBetween } from './penny-stage-route.mjs?v=26';
+import { createHands } from './penny-stage-hands.mjs?v=26';
+import { createProps } from './penny-stage-props.mjs?v=26';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=26';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
@@ -35,7 +36,7 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const smoothPulse = (time, every, long) => { const t = time % every; return t > long ? 0 : Math.min(1, Math.sin(t / long * Math.PI) * 1.7); };
 const turnBetween = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-export async function createPennyStageRenderer({ host, stage, getMotionMode, onCoffeeAvailability }) {
+export async function createPennyStageRenderer({ host, stage, getMotionMode, onCoffeeAvailability, onKeepsake = null, onPointAt = null }) {
   stage.dataset.ready = 'loading';
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const scene = new T.Scene();
@@ -52,11 +53,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
   let lighting;
   try {
-    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=25');
+    const gltf = await new T.GLTFLoader().loadAsync('/stage/penny-demo.glb?v=26');
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=25', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=26', root);
 
     let head;
     let patch;
@@ -93,6 +94,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     const face = createLiveFace(patch);
     const marks = createMarks(scene);
     const room = furnishBay(root, { keep: [rotor, mug].filter(Boolean) });
+    const keepsakes = createKeepsakes(root, { pulse: room.pulse });
     const props = createProps(root, { bones: palm, pulse: room.pulse });
 
     const hands = createHands(outlined.find(mesh => /body/i.test(mesh.name)));
@@ -151,6 +153,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     let height = 1;
     let compact = false;
     let near = 0;
+    // 1 when the picture is close on the shelf with the things you two have
+    let wantShelf = 0;
+    let freeWidth = 1;
+    let atShelf = 0;
+    let pointedAt = '';
     let chatShown = true;
     let shift = 0;
     let push = 0;
@@ -545,11 +552,20 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       drop = instant ? low : drop + (low - drop) * ease(1.7, dt);
       const lookY = (compact && chatShown && camera.aspect < .8 ? .378 : .490) - drop * .052;
       camera.position.set(x + .03 + idleX, .74 + idleY - drop * .045, (compact ? 1.98 : 2.05) - push - drop * (near ? .02 : .13) - near * .50);
-      camera.lookAt(x + (chatShown || compact ? 0 : .10), lookY + push * .35 + near * .115, -.02);
+      atShelf = instant ? wantShelf : atShelf + (wantShelf - atShelf) * ease(3.2, dt);
+      if (atShelf < .002) { camera.lookAt(x + (chatShown || compact ? 0 : .10), lookY + push * .35 + near * .115, -.02); return; }
+      // Straight on to the shelf, with the shelf in the part of the picture the page leaves free.
+      const t = atShelf * atShelf * (3 - 2 * atShelf);
+      const away = .11 + Math.max(.56, .52 / (camera.aspect * freeWidth)) / (2 * Math.tan(camera.fov * Math.PI / 360));
+      const over = shift * 2 * away * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
+      const middle = x + (chatShown || compact ? 0 : .10);
+      camera.position.lerp(shelfFrom.set(SHELF.x + over + idleX, SHELF.y + .10 + idleY, SHELF.z + away), t);
+      camera.lookAt(middle + (SHELF.x + over - middle) * t, (lookY + push * .35 + near * .115) * (1 - t) + SHELF.y * t, -.02 + (SHELF.z + .02) * t);
     }
 
     // `close` is for a small window, where she should fill the view.
-    function resize({ chat, focus = .5, close = false }) {
+    function resize({ chat, focus = .5, free = 1, close = false }) {
+      freeWidth = clamp(free, .15, 1);
       near = close ? 1 : 0;
       width = Math.max(1, host.clientWidth);
       height = Math.max(1, host.clientHeight);
@@ -596,6 +612,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     const rigRest = rig.position.clone();
     const rigTurn = rig.quaternion.clone();
     const cupAt = new T.Vector3();
+    const shelfFrom = new T.Vector3();
 
     function draw(now) {
       // Every second, third, fourth refresh of the screen, whichever comes to about 80 to 90
@@ -655,6 +672,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       parallax.x += (pointer.px - parallax.x) * ease(2, dt);
       parallax.y += (pointer.py - parallax.y) * ease(2, dt);
       aim(dt);
+      keepsakes.update(seconds, motionMode() !== 'full');
       const available = canTakeCoffee();
       if (available !== coffeeOffered) { coffeeOffered = available; onCoffeeAvailability?.(available); }
       if (dt) pace(dt);
@@ -705,9 +723,21 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       pointer.px = clamp(x, -1, 1);
       pointer.py = clamp(y, -1, 1);
       pointer.at = seconds;
+      if (!onKeepsake) return;
+      const thing = event.target === renderer.domElement ? keepsakes.find(x, y, camera) : null;
+      const key = thing ? `${thing.kind} ${thing.id || ''}` : '';
+      if (key === pointedAt) return;
+      pointedAt = key;
+      host.style.cursor = thing ? 'pointer' : '';
+      onPointAt?.(thing && { ...thing, left: (thing.at.x + 1) / 2 * box.width, top: (1 - thing.at.y) / 2 * box.height });
     }
     function onPoke(event) {
       onPointer(event);
+      if (onKeepsake) {
+        const box = host.getBoundingClientRect();
+        const thing = keepsakes.find((event.clientX - box.left) / box.width * 2 - 1, 1 - (event.clientY - box.top) / box.height * 2, camera);
+        if (thing) { onKeepsake(thing); return; }
+      }
       const onHer = Math.abs(pointer.x) < .34 && pointer.y < .42 && pointer.y > -1.15;
       if (!onHer || logicalReaction !== 'idle' || talking || trip || motionMode() === 'off') return;
       pokes = seconds - pokedAt < 7 ? pokes + 1 : 0;
@@ -727,6 +757,9 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     stage.dataset.ready = 'ready';
     return {
       react, voice: onVoice, resize,
+      keepsakes(state) { if (keepsakes.show(state)) dirty = true; },
+      // Close on the shelf with your things, or back to her.
+      visitShelf(on) { wantShelf = on ? 1 : 0; if (motionMode() === 'off') { aim(0, true); dirty = true; } },
       coffee() { if (canTakeCoffee()) perform('coffee', .4); },
       listen() {
         const fresh = !inCompany();

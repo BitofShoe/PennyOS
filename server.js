@@ -157,12 +157,15 @@ const { createFolderRoutes } = require('./lib/penny-folder-routes');
 const { createHearing, createHearingRoutes } = require('./lib/penny-hearing');
 const { createPocketVoiceEngine } = require('./lib/penny-pocket-voice');
 const { buildAgentToolDefinitions } = require('./lib/penny-agent-tools');
+const { createDiary } = require('./lib/penny-diary');
+const { createRoom } = require('./lib/penny-room');
 const { createGifts } = require('./lib/penny-gifts');
 const { createJobRoutes, createJobs } = require('./lib/penny-jobs');
 const { createLookingAhead } = require('./lib/penny-looking-ahead');
 const { createPlans } = require('./lib/penny-plans');
 const { namesLater } = require('./lib/penny-when');
 const { createShelfRoutes } = require('./lib/penny-shelf-routes');
+const { createPhone, createPhoneRoutes } = require('./lib/penny-phone');
 const { createConnections } = require('./lib/penny-connections');
 const { createBrowser, findBrowsers } = require('./lib/penny-browser');
 const { createEyes } = require('./lib/penny-eyes');
@@ -1711,7 +1714,7 @@ const {
   clearActiveSessionAuthority,
 } = require('./lib/penny-authority-context');
 
-const jobs = createJobs({ folder: path.join(DATA_DIR, 'penny-jobs'), log: (line) => console.log(line) });
+const jobs = createJobs({ folder: path.join(DATA_DIR, 'penny-jobs'), onDone: () => { const at = getActiveSessionAuthority(); room.finished({ folder: at?.cwd && !at.ownFolder ? at.cwd : '' }); }, log: (line) => console.log(line) });
 const fileHistory = createFileHistory({ folder: path.join(DATA_DIR, 'file-history'), log: (line) => console.log(line) });
 const projectToolsApi = createProjectToolsApi({
   aroundWrite: fileHistory.around,
@@ -3701,6 +3704,7 @@ const memoryTools = createMemoryTools({
   saveFacts: (sessionId, memory) => saveStoredMemory(sessionId, memory),
   forgetPastChats: (topic) => {
     memoryReview.forget(topic);
+    diary.forget(topic);
     return forgetPastChatsApi(topic);
   },
 });
@@ -3747,6 +3751,48 @@ const gifts = createGifts({
   tryOut: (html, options) => tryOutGift(html, options),
   isBusy: () => userTurns > 0,
   voice: PENNY_IN_SHORT,
+  log: (line) => console.log(line),
+});
+// What happened between two moments, for her diary. A chat that was deleted is not in it.
+function happenedBetween(from, to) {
+  const said = [];
+  for (const { id, updatedAt } of pennySessionStore.listSessions({ limit: 100, includeArchived: true })) {
+    if (Date.parse(updatedAt) < from) continue;
+    for (const message of pennySessionStore.getSession(id).messages) {
+      const at = Date.parse(message.createdAt);
+      const text = at >= from && at < to ? stripReplyMoodTags(String(message.content)).trim() : '';
+      if (text) said.push({ at, who: message.role === 'user' ? 'them' : 'you', text });
+    }
+  }
+  const did = fileHistory.list({ limit: 200 }).filter((set) => !set.undone && set.at >= from && set.at < to)
+    .map((set) => ({ at: set.at, text: `Changed ${set.files.map((file) => path.basename(file.path)).slice(0, 6).join(', ')}${set.asked ? `, because they asked: "${set.asked.replace(/\s+/g, ' ').slice(0, 160)}"` : ''}` }));
+  for (const gift of gifts.list()) if (gift.at >= from && gift.at < to) did.push({ at: gift.at, text: `Made them a present, a ${gift.kind === 'revenge' ? 'teasing one' : gift.kind}, called "${gift.title}"${gift.opened ? '; they opened it' : '; they have not opened it yet'}` });
+  return { said: said.sort((a, b) => a.at - b.at), did: did.sort((a, b) => a.at - b.at) };
+}
+const diary = createDiary({
+  folder: path.join(DATA_DIR, 'penny-diary'),
+  ask: (request) => askQuietly(request),
+  happenings: happenedBetween,
+  about() { const { memory } = getStoredMemory('default'); return { name: memory.userName, facts: (memory.memories || []).map((item) => item.text) }; },
+  canWrite: ownModelIsUp,
+  isBusy: () => userTurns > 0 || gifts.making(),
+  enabled: () => plans.preferences().diary,
+  voice: PENNY_IN_SHORT,
+  log: (line) => console.log(line),
+});
+const room = createRoom({
+  folder: path.join(DATA_DIR, 'penny-room'),
+  gifts, diary,
+  // The first time, she looks back at the chats and files that are still there.
+  past() {
+    const chats = pennySessionStore.listSessions({ limit: 100, includeArchived: true }).map(({ id }) => pennySessionStore.getSession(id));
+    const work = fileHistory.list({ limit: 1000 });
+    return {
+      days: chats.flatMap((chat) => chat.messages.filter((message) => message.role === 'user').map((message) => Date.parse(message.createdAt))),
+      jobs: work.length,
+      folders: work.map((set) => ({ at: set.at, path: chats.find((chat) => chat.id === set.sessionId)?.authority?.cwd })).filter((row) => row.path),
+    };
+  },
   log: (line) => console.log(line),
 });
 // She looks at a gift before she hands it over: errors in it count, and so does how it looks.
@@ -3852,8 +3898,9 @@ const agentLoopApi = createAgentLoopApi({
   },
   checkFileSyntax: checkFileSyntaxTool,
   runMemoryTool: memoryTools.run,
-  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, eyes.tools, fileHistory.tools, jobs.tools],
+  ownTools: [plans.tools, skills.tools, gifts.tools, connections.tools, browser.tools, eyes.tools, fileHistory.tools, jobs.tools, diary.tools],
   jobs,
+  onTheirMind: (userText) => diary.mentioned(userText),
   eyes,
   sentWithPicture: (sessionId) => {
     try { return new Set(pennySessionStore.getSession(sessionId).messages.filter((message) => message.attachment?.imageCount > 0).map((message) => String(message.content).trim())); } catch { return new Set(); }
@@ -3864,7 +3911,7 @@ const agentLoopApi = createAgentLoopApi({
   parseToolArguments,
   buildAgentPrompt: buildAgentTurnPrompt,
   buildUserContent: buildAgentUserContent,
-  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...eyes.definitions(), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions(), ...jobs.definitions()],
+  getToolDefinitions: () => [...buildAgentToolDefinitions({ webSearch: webSearchIsOn(), shell: SHELL_TOOLS_ENABLED }), ...eyes.definitions(), ...connections.definitions(), ...browser.definitions(), ...fileHistory.definitions(), ...jobs.definitions(), ...diary.definitions()],
   getThinkingFields: ({ level, working, seeing, brief, supportedLevels }) => {
     const ownEngine = endpointSwitch.active()?.source === 'engine';
     const running = ownEngine ? engineController.engine.getRunning() : {};
@@ -4097,6 +4144,9 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
     plans.userTurnStarted();
     chatAhead.turnStarted();
     gifts.userTurnStarted();
+    diary.userTurnStarted();
+    // A coding tool asking her something on the side is not a day together.
+    if (laneSelection?.reason !== 'stateless-read-only-consult') room.talked();
   }
   const result = await inOwnFolder(() => agentLoopApi.runAgentTurn({
     userText, sessionId, messages, memories, image, file, abortSignal, laneRuntime, latencyBudget, onEvent, thinkingLevel, showThinking,
@@ -4110,6 +4160,7 @@ async function runAgentLocalTurn({ userText, sessionId = '', messages, memories,
     plans.userTurnEnded();
     chatAhead.turnEnded(sessionId, { base: LMSTUDIO_BASE, apiKey: LMSTUDIO_API_KEY, compactAfterTurns: 8 });
     gifts.userTurnEnded();
+    diary.userTurnEnded();
   });
   const usedTools = result.toolRecords.length > 0;
   if (!unattended) skills.sawWork({ userText, toolRecords: result.toolRecords, answer: result.text });
@@ -4607,7 +4658,7 @@ const routeHandlers = createPennyRouteHandlers({
   }),
   handleJobRoutes: createJobRoutes({ jobs, sendJson }),
   handleShelfRoutes: createShelfRoutes({
-    plans, skills, gifts, sendJson,
+    plans, skills, gifts, diary, room, sendJson,
     parseJsonBody: async (req) => JSON.parse(await safeReadBody(req) || '{}'),
     startChat: (nudge) => pennySessionStore.createSession({ title: nudge.what.slice(0, 80), source: 'penny', messages: [{ role: 'assistant', content: nudge.say }] }).id,
   }),
@@ -4672,7 +4723,20 @@ const openAiFacade = createPennyOpenAiFacade({
   logReceipt: (receipt) => console.log(JSON.stringify(receipt)),
 });
 
-const server = http.createServer(async (req, res) => {
+// A second door for phones that were paired. Off until it is switched on in Settings.
+const phone = createPhone({
+  folder: path.join(DATA_DIR, 'penny-phone'),
+  port: Number(process.env.PENNY_PHONE_PORT) || undefined,
+  publicDir: PUBLIC_DIR,
+  handle: answerRequest,
+  sendJson,
+  log: (line) => console.log(line),
+});
+const handlePhoneRoutes = createPhoneRoutes({ phone, sendJson, parseJsonBody: async (req) => JSON.parse(await safeReadBody(req) || '{}') });
+
+const server = http.createServer(answerRequest);
+
+async function answerRequest(req, res) {
   runtimeLifecycle.touch();
   let url;
   try {
@@ -4685,8 +4749,12 @@ const server = http.createServer(async (req, res) => {
     req.pennyProtocolContext = createProtocolRequestContext(req);
     applyProtocolResponseHeaders(res, req.pennyProtocolContext);
   }
-  if (await openAiFacade.handleRoute({ req, res, url })) return;
-  if (apiSecurity.handleApiSecurity({ req, res, url })) return;
+  // `pennyPhone` is only ever set by the phone's own door, which has checked the phone already.
+  if (!req.pennyPhone) {
+    if (await openAiFacade.handleRoute({ req, res, url })) return;
+    if (apiSecurity.handleApiSecurity({ req, res, url })) return;
+    if (await handlePhoneRoutes({ req, res, url })) return;
+  }
   if (await handleLocalEngineRoute({ req, res, url })) return;
   if (await handleFolderRoute({ req, res, url })) return;
   if (await routeHandlers.handleApiRoute({ req, res, url })) return;
@@ -4704,8 +4772,8 @@ const server = http.createServer(async (req, res) => {
     res.end('Forbidden');
     return;
   }
-  serveFile(res, filePath, { headers: apiSecurity.staticSecurityHeaders(req) });
-});
+  serveFile(res, filePath, { headers: req.pennyPhone ? phone.pageHeaders : apiSecurity.staticSecurityHeaders(req) });
+}
 server.requestTimeout = PENNY_HTTP_REQUEST_TIMEOUT_MS;
 server.timeout = PENNY_HTTP_REQUEST_TIMEOUT_MS;
 server.headersTimeout = Math.min(60000, PENNY_HTTP_REQUEST_TIMEOUT_MS);
@@ -4774,6 +4842,7 @@ if (require.main === module) {
   process.once('exit', killRunningCommands);
   process.once('exit', () => { connections.stopNow(); browser.stopNow(); pageCamera.stopNow(); });
   const shutdown = () => {
+    phone.close();
     engineController.engine.killNow();
     server.close(() => {
       runtimeLifecycle.cleanup();
@@ -4783,6 +4852,7 @@ if (require.main === module) {
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
   startServer();
+  void phone.start();
   // What the app was closed in the middle of is not started again by itself; she asks.
   for (const { sessionId, asked } of jobs.recover()) {
     try { if (!pennySessionStore.getSession(sessionId)) continue; } catch { continue; }
@@ -4791,6 +4861,7 @@ if (require.main === module) {
   }
   plans.start();
   gifts.start();
+  diary.start();
   if (process.env.PENNY_LOCAL_ENGINE_AUTOSTART !== '0') {
     setInterval(() => engineController.restIfQuiet().then((rested) => rested || engineController.refitIfQuiet()).catch(() => {}), 30_000).unref();
     engineController.boot().catch((error) => console.log(`[penny:engine] start-up skipped: ${error.message}`));

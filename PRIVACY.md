@@ -37,6 +37,10 @@ Penny's web tools are off by default. You can opt in from Settings -> Web access
 
 The README uses remote badge images for GitHub display. The local Penny browser UI itself does not fetch third-party fonts, CDN assets, or telemetry.
 
+## Phone
+
+Off by default. When it is on, phones that were paired with a code on this PC can reach Penny from your home network, or from your own Tailscale devices. Nothing goes over the internet or through a server of someone else. The PC keeps the name of each phone, when it was last there and a fingerprint of its pass. See [docs/penny-phone.md](./docs/penny-phone.md).
+
 ## LAN Mode
 
 `PENNY_LAN_SHARE=1` exposes Penny on your local network. Use a long `PENNY_API_TOKEN`, enter it only on devices you control, and turn LAN mode off when you no longer need it.

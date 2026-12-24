@@ -418,6 +418,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hair-1); }
 .gift-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px 10px 18px; font: 600 1rem/1.3 var(--body); }
 .gift-dialog iframe { width: 100%; height: 100%; border: 0; }
 .shelf-list details { padding-left: 16px; }
+.diary-tools { display: flex; gap: 8px; }
+.diary-book { overflow-y: auto; margin: 0 14px 14px; padding: 30px 34px 34px 62px; border-radius: 12px; color: #33202b;
+  background: linear-gradient(90deg, transparent 43px, #e58aa8 43px 44px, transparent 44px), repeating-linear-gradient(#fff6ea 0 31px, #ead9cc 31px 32px); background-attachment: local; font: 1.08rem/32px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive; }
+.diary-book:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+.diary-book h3 { margin: 0; color: #a8396f; font: 700 1.12rem/32px "Segoe Print", "Bradley Hand", cursive; }
+.diary-book article { margin-bottom: 32px; }
+.diary-book p { margin: 0 0 32px; overflow-wrap: anywhere; }
+.diary-book footer { display: flex; justify-content: space-between; margin-top: -32px; color: #7d5a68; font: .84rem/32px var(--body); }
+.diary-tear { padding: 0 4px; border: 0; background: none; color: #8f2f58; font: inherit; text-decoration: underline; cursor: pointer; }
+.diary-note { color: #7d3a55; }
+.stage-tag { position: absolute; z-index: 3; max-width: 300px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 10px; background: #111a24f2; color: var(--text); font: 500 .84rem/1.4 var(--body); text-align: center; pointer-events: none; transform: translate(-50%, calc(-100% - 8px)); }
+@media (max-width: 720px) { .diary-book { margin: 0 8px 8px; padding: 26px 16px 26px 34px; background: linear-gradient(90deg, transparent 23px, #e58aa8 23px 24px, transparent 24px), repeating-linear-gradient(#fff6ea 0 31px, #ead9cc 31px 32px); } }
 
 /* Connected apps */
 .app-card[data-state="ready"] .app-line { color: var(--copper); }
@@ -448,3 +460,30 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--hair-1); }
 .msg-changes span { min-width: 0; overflow-wrap: anywhere; }
 .msg-changes button { flex: none; white-space: nowrap; }
 .shelf-list .msg-changes { flex: 1; width: auto; justify-content: space-between; margin: 0; padding: 0; border: 0; color: var(--text); font-size: .92rem; }
+
+/* Settings, Phone */
+#phoneBody { display: grid; gap: 12px; }
+#phoneBody[hidden] { display: none; }
+.phone-code { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: center; padding: 14px; border: 1px solid var(--line-soft); border-radius: 14px; }
+.phone-code[hidden] { display: none; }
+.phone-code svg { flex: 0 0 auto; width: 208px; max-width: 100%; border-radius: 10px; background: #fff; }
+.phone-code svg path { fill: #0b1118; }
+
+.phone-code > div { flex: 1 1 200px; min-width: 0; }
+.phone-code p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.phone-letters { display: inline-block; margin-top: 8px; font: 700 1.35rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: .1em; }
+.phone-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.phone-row strong, .phone-row small { display: block; }
+.phone-row small { color: var(--muted); }
+
+/* The page on the phone itself. How this PC is set up stays on this PC. */
+[data-phone="1"] :is(.tab[data-panel="settings"], #folderChip, #modelChip, #folderBtn, #emojiBtn, .penny-stage-panel-controls, #openConnectionSettings) { display: none; }
+[data-phone="1"] :is(input, textarea, select) { font-size: 16px; }
+[data-phone="1"] .penny-rail, [data-phone="1"][data-penny-stage="open"] .penny-rail, [data-phone="1"] [data-penny-stage="open"] .penny-rail { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+[data-phone="1"] .composer-wrap { padding: 6px 10px 10px; gap: 6px; }
+[data-phone="1"] .composer-frame { min-height: 0; padding: 0; }
+[data-phone="1"] .composer-frame .composer { min-height: 48px; height: auto !important; field-sizing: content; max-height: 30dvh; padding: 12px 14px; font-size: 16px; }
+[data-phone="1"] .composer-tools { flex-wrap: nowrap; }
+[data-phone="1"] .approval-dock .settings-action-row { display: grid; }
+[data-phone="1"] .approval-dock button { min-height: 48px; }
+[data-phone="1"] .approval-dock code { max-height: 28dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

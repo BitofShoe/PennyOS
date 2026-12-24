@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=25';
+import * as T from './engine.mjs?v=26';
 
 // The little drawn marks from her sprites: a heart, stars, a drop of sweat, "!", "Zzz".
 // They pop up beside her head for a moment and drift off.

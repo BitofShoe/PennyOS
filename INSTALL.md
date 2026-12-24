@@ -180,7 +180,9 @@ The same choices are available under Settings -> Web access. `model` lets Penny 
 
 ## LAN / Phone Access
 
-Penny is localhost-only by default. To share on the local network:
+Use **Settings, Phone**: switch it on and scan the code. See [docs/penny-phone.md](./docs/penny-phone.md). It works in the installed app and when started from source.
+
+For scripts and other computers there is also the older token mode, only when started from source:
 
 ```powershell
 $env:PENNY_LAN_SHARE="1"

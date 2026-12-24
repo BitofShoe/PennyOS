@@ -122,6 +122,7 @@ import {
 import { createAppsPanel, createBrowserPanel } from './penny-apps-panel.mjs';
 import { changeCard, createChanges } from './penny-changes.mjs';
 import { createJobsUi, jobCard } from './penny-jobs.mjs';
+import { createPhonePage, createPhonePanel, isPhone } from './penny-phone.mjs';
 import { createEnginePanel } from './penny-engine-panel.mjs';
 import {
   createApprovalDock,
@@ -350,6 +351,8 @@ async function apiFetch(url, options = {}) {
   const send = () => fetch(url, { ...options, headers: apiHeaders(options.headers || {}) });
   const response = await send();
   if (response.status !== 401 || getApiAccessToken() || options.signal?.aborted) return response;
+  // On the phone a refusal means it was removed on the PC. The page it gets now says so.
+  if (isPhone()) { window.location.reload(); return response; }
   renewingPass ||= fetch('/', { cache: 'no-store' }).then(page => page.ok, () => false).finally(() => { setTimeout(() => { renewingPass = null; }, 3000); });
   return await renewingPass ? send() : response;
 }
@@ -393,6 +396,7 @@ const runtimeVoice = createRuntimeVoiceController({
 const desktopStage = createDesktopStage({
   getVoicePlayback: () => runtimeVoice.getLayeredMotionPlaybackBridge(),
   getMotionMode: () => avatarMotionMode,
+  onKeepsake: (thing) => { if (!shelf?.openThing(thing)) switchPanel('shelf'); },
 });
 
 function removeTrailingStreamingAssistantDraft() {
@@ -404,6 +408,7 @@ function removeTrailingStreamingAssistantDraft() {
 
 function cancelActiveChatRequest({ removeStreamingDraft = false, clearLoading = true } = {}) {
   const canceledRequestId = chatRequestGuard.cancel();
+  if (canceledRequestId !== null) phonePage?.stop();
   approvalDock?.clear();
   runtimeVoice.stop();
   pennyPerformance.cancel();
@@ -2099,6 +2104,7 @@ async function sendMessage(request) {
     attachmentUi.clearPendingAttachments();
   }
   state.loading = true; state.presence = 'thinking'; renderMessages({ forceStickToLatest: true }); updateTheme(); saveState();
+  let turnId = '';
   try {
     const body = { sessionId: state.memory.sessionId, messages: serializeMessagesForApi(), memories: buildChatMemoryPayload(state.memory), stream: true, thinking: thinkingPreference.level(), showThinking: thinkingPreference.shown(), capabilities: { shellApproval: true } };
     if (imageData.length) body.images = imageData;
@@ -2106,6 +2112,8 @@ async function sendMessage(request) {
     const sharedTurn = state.sharedSessionReady
       ? sharedSessionClient.prepareTurn({ sessionId: state.memory.sessionId, revision: state.sharedSessionRevision, body })
       : null;
+    if (sharedTurn) phonePage?.started(state.memory.sessionId, sharedTurn.turnId);
+    turnId = sharedTurn?.turnId || '';
     const res = await apiFetch(sharedTurn?.endpoint || '/api/penny/chat?stream=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(sharedTurn?.headers || {}) },
@@ -2272,6 +2280,12 @@ async function sendMessage(request) {
       state.presence = state.messages.length ? 'present' : 'idle';
       return;
     }
+    if (phonePage && turnId && await phonePage.catchUp({ sessionId: state.memory.sessionId, turnId, active: () => chatRequestGuard.isActive(requestId) })) {
+      pennyPerformance.cancel();
+      runtimeVoice.follow(requestId, null, { done: true });
+      return;
+    }
+    if (!chatRequestGuard.isActive(requestId)) return;
     pennyPerformance.fail(requestId);
     runtimeVoice.follow(requestId, null, { done: true });
     const modelSummary = summarizeShellModelConnection(state.backendStatus);
@@ -2668,11 +2682,14 @@ const thinkingControl = createThinkingControl({
   levelUses: () => enginePanel?.summary()?.thinkingUses ?? null,
   onChange: () => renderMessages(),
 });
+const phonePanel = createPhonePanel({ apiFetch });
+const phonePage = createPhonePage({ apiFetch, approvalDock, reload: () => initializeSharedSessions() });
 const settingsNav = createSettingsNav({
   onSection: (key) => {
     enginePanel?.setVisible(state.panel === 'settings' && key === 'models');
     appsPanel?.setVisible(state.panel === 'settings' && key === 'apps');
     browserPanel?.setVisible(state.panel === 'settings' && key === 'web');
+    if (key === 'phone') void phonePanel?.refresh();
   },
 });
 const voicePicker = createVoicePicker({
@@ -2722,6 +2739,7 @@ micButton?.addEventListener('click', () => hearing.press());
 shelf = createShelf({
   apiFetch,
   changes: fileChanges,
+  onRoom: (room) => desktopStage?.keepsakes(room),
   openChat: openSavedChat,
   onError: (error) => setComposerNotice(error?.message || 'That did not work.', 'warn', 'shelf'),
   onNudges: () => miniLink?.publish(),
@@ -2779,7 +2797,34 @@ els.railVoice?.addEventListener('click', () => {
   renderRailVoice();
 });
 
-void initializeSharedSessions();
+// Opened on the phone while she is still at it: her answer comes when it is ready.
+async function waitForRunningAnswer() {
+  const sessionId = state.memory.sessionId;
+  const turnId = !state.loading && await phonePage.running(sessionId);
+  if (!turnId || state.loading) return;
+  const { requestId } = chatRequestGuard.start();
+  const active = () => chatRequestGuard.isActive(requestId);
+  const draft = { id: createMessageId('assistant'), role: 'assistant', content: '', streaming: true, toolsUsed: [], mood: 'thinking' };
+  setWaiting(draft, { stage: 'accepted' });
+  state.messages.push(draft);
+  state.loading = true; state.presence = 'thinking'; renderMessages({ forceStickToLatest: true }); updateTheme();
+  phonePage.started(sessionId, turnId);
+  const there = await phonePage.catchUp({ sessionId, turnId, active });
+  if (!chatRequestGuard.finish(requestId)) return;
+  if (!there) await initializeSharedSessions();
+  approvalDock?.clear();
+  state.loading = false; state.presence = 'present'; renderMessages(); updateTheme(); saveState();
+}
+// The same chat may have gone on somewhere else: on the phone, here, or in the terminal.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || state.loading || !state.sharedSessionReady) return;
+  const id = state.memory.sessionId;
+  const newer = await sharedSessionClient.revisionOf(id).catch(() => null);
+  if (newer === null || state.loading || state.memory.sessionId !== id || newer === state.sharedSessionRevision) return;
+  await initializeSharedSessions();
+  if (phonePage) void waitForRunningAnswer();
+});
+void initializeSharedSessions().then(() => { if (phonePage) return waitForRunningAnswer(); return null; });
 void chatHistory?.refresh();
 applyDebugSpriteOverrides();
 renderMessages();

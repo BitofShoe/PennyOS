@@ -1,4 +1,4 @@
-import * as T from './engine.mjs?v=25';
+import * as T from './engine.mjs?v=26';
 
 // The thin glasses her sprites put on when she is thinking something through. They slide
 // down from her fringe and go back up when she is done.

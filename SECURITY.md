@@ -8,6 +8,7 @@ Penny is a local companion app. It is not designed to be hosted on the public in
 
 - Server bind host: `127.0.0.1`
 - LAN sharing: off
+- Phone access: off; when on, a separate port for paired phones only, home network only, without access to settings ([docs/penny-phone.md](./docs/penny-phone.md))
 - API token: required for LAN mode and sensitive local mutations
 - Host and Origin validation: enabled for `/api/*`
 - JSON content type required for API mutations
