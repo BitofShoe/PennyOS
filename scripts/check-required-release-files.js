@@ -50,6 +50,7 @@ const REQUIRED = [
   'fixtures/penny-client-v1/capabilities.json',
   'fixtures/penny-client-v1/compatibility-goldens.json',
   'fixtures/penny-client-v1/current-route-inventory.json',
+  'docs/penny-start-here.md',
   'docs/penny-client-protocol-v1.md',
   'docs/penny-runtime-host-v1.md',
   'docs/penny-acp-compatibility.md',

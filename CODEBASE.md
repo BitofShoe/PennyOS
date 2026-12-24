@@ -1,5 +1,7 @@
 # Codebase Guide
 
+> New here? Read [docs/penny-start-here.md](./docs/penny-start-here.md) first. This guide dates from August 2026 and does not cover the agent loop, the built-in engine, the 3D room and what came after.
+
 This file is the practical map of the repo: what is source, what is support material, what is generated junk, and where to touch things for common changes.
 
 ## Repo purpose

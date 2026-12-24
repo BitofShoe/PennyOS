@@ -1,5 +1,7 @@
 # Architecture
 
+> New here? Read [docs/penny-start-here.md](./docs/penny-start-here.md) first. This page dates from August 2026 and describes the older turn path in detail.
+
 This file describes how Penny currently works in this repo.
 
 If code, tests, or runtime artifacts disagree with this doc, trust those first and then update the doc.

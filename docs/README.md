@@ -10,6 +10,7 @@ Curated public/source-review bundles intentionally include only the current publ
 
 If you are a new agent or contributor, use this order:
 
+0. [penny-start-here.md](./penny-start-here.md): the current map, on one page
 1. [../README.md](../README.md)
 2. [../CODEBASE.md](../CODEBASE.md)
 3. [../ARCHITECTURE.md](../ARCHITECTURE.md)

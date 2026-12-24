@@ -44,3 +44,4 @@ docs/penny-runtime-host-v1.md -export-ignore
 docs/penny-sbom.cdx.json -export-ignore
 docs/penny-supported-platforms.md -export-ignore
 docs/penny-third-party-license-review.json -export-ignore
+docs/penny-start-here.md -export-ignore
