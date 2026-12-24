@@ -569,7 +569,7 @@ test('a job bigger than her view goes on from what she wrote down', async (t) =>
   steps.push(call('read_project_file', { path: '1.txt' }), call('keep_notes', { todo: ['[x] read them', '[x] add them up'] }), say('It is 21.'));
   const h = harness(steps, {
     jobs, ownTools: [jobs.tools], definitions: [...buildAgentToolDefinitions(), ...jobs.definitions()], window: 32768,
-    execute: async (_name, args) => ({ ok: true, label: `read ${args.path}`, data: { path: args.path, startLine: 1, endLine: 1, totalLines: 1, excerpt: `text of ${args.path} ${'lorem ipsum '.repeat(1100)}` } }),
+    execute: async (_name, args) => ({ ok: true, label: `read ${args.path}`, data: { path: args.path, startLine: 1, endLine: 1, totalLines: 1, excerpt: `text of ${args.path} ${'lorem ipsum '.repeat(1400)}` } }),
   });
   const result = await h.turn('Add up the numbers in my files.', { sessionId: 's' });
   assert.equal(result.text, 'It is 21.');
@@ -584,6 +584,21 @@ test('a job bigger than her view goes on from what she wrote down', async (t) =>
   assert.match(all, /Add up the numbers in my files/);
   assert.equal(after.filter((message) => message.role === 'tool').length, 1, 'only the newest result is still there');
   assert.equal(after.some((message, index) => index && message.role === 'user' && after[index - 1].role === 'user'), false);
+  assert.match(JSON.stringify(h.requests[asking + 2].messages.at(-1)), /opened this 2 times and written nothing/);
+  const room = h.requests.filter((request) => request.tool_choice !== 'none').map((request) => request.max_tokens);
+  assert.equal(room[0], Math.floor(32768 / 3), 'plenty of room at first');
+  assert.ok(room.every((tokens) => tokens >= Math.floor(32768 / 5)), 'and always enough to write something');
   assert.ok(h.events.some((event) => event.type === 'job' && event.job.todo.length === 2));
   assert.equal(jobs.list('s')[0].state, 'done');
+});
+
+test('a text that was meant to be long is counted, and she adds to it before she is done', async () => {
+  const many = (count) => 'word '.repeat(count);
+  const h = harness([call('write_project_file', { path: 'wiki/a.md', content: many(200) }), say('all done!'),
+    call('insert_in_project_file', { path: 'wiki/a.md', text: many(600), position: 'end' }), say('now it is long.')],
+  { execute: (_name, args) => ({ ok: true, data: { path: args.path } }) });
+  assert.equal((await h.turn('write me a very long and detailed article')).text, 'now it is long.');
+  assert.match(h.requests[1].messages.at(-1).content, /a\.md has 200 words now/);
+  assert.match(h.requests[2].messages.at(-1).content, /a\.md: 200 words/);
+  assert.equal(h.requests.length, 4);
 });

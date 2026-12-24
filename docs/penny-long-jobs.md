@@ -34,6 +34,8 @@ This covers the same call, letter for letter. For a step that is worded differen
 
 Before she says a long job is finished, the app looks at three facts: open points on her list, files in a folder she went through that she never opened, and files she wrote piece by piece and never read in one go. If there are any she is told, and goes on or says plainly what is missing. "I'll keep going with the rest" without doing it counts as not finished too.
 
+When they ask for something long and in depth, or name a number of words, the app counts the words of the texts she writes and tells her when they come out short. She then adds sections while the sources are in view, as long as there is something true to add. Rewriting her own text from memory into a shorter one is held back once. `lib/penny-length.js`.
+
 A step in which she writes the same thing over and over is stopped after a while, and she makes it again.
 
 ## Where
