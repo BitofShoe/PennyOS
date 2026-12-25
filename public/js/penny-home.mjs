@@ -1,5 +1,7 @@
 // Navigation around the room: settings sections, chat history, the folder Penny
 // works in, command approvals and the voice picker.
+import { stickerElement } from './penny-stickers.mjs';
+
 const byId = (id) => document.getElementById(id);
 
 function make(tag, className = '', text = '') {
@@ -238,7 +240,7 @@ export function createFolderControl({ apiFetch, getSession, setRevision, recentF
   return { set(next) { authority = next || null; render(); }, get: () => authority };
 }
 
-export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {} }) {
+export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {}, sticking = () => false }) {
   const dock = byId('approvalDock');
   if (!dock) return null;
   let open = null;
@@ -270,7 +272,9 @@ export function createApprovalDock({ apiFetch, sessionId, onAsk = () => {} }) {
     const actions = make('div', 'settings-action-row');
     actions.append(...nodes);
     dock.dataset.risk = request.risk || 'plain';
-    dock.replaceChildren(make('strong', '', request.title || 'Penny wants to run a command'), make('code', '', request.command || ''),
+    const sticker = sticking() ? stickerElement(document, 'ask') : null;
+    dock.classList.toggle('with-sticker', Boolean(sticker));
+    dock.replaceChildren(...(sticker ? [sticker] : []), make('strong', '', request.title || 'Penny wants to run a command'), make('code', '', request.command || ''),
       make('p', '', [request.reason, request.cwd ? `In ${request.cwd}` : ''].filter(Boolean).join('. ')), actions);
     dock.hidden = false;
     open = { request, answer: (decision) => answer(decision, nodes) };

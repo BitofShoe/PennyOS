@@ -67,6 +67,7 @@ import {
   updateThinkingText,
   updateWaitingLine,
 } from './penny-transcript-ui.mjs';
+import { createLiveSticker, createPeek, createStickerPreference, liveSticker, restStickers, toastSticker } from './penny-stickers.mjs';
 import { createThinkingControl, createThinkingPreference, waitingLabel } from './penny-thinking-ui.mjs';
 import {
   createAmbientChromeRuntime,
@@ -358,6 +359,9 @@ async function apiFetch(url, options = {}) {
 }
 
 const thinkingPreference = createThinkingPreference();
+const stickerPreference = createStickerPreference();
+const liveStickers = createLiveSticker();
+const liveStickerFor = (message) => (message && stickerPreference.on() ? liveStickers.pick(liveSticker(message)) : null);
 const sharedSessionClient = createSharedSessionClient({ apiFetch, storageRef: localStorage, locationRef: window.location });
 
 function renderApiTokenControls() {
@@ -1075,6 +1079,8 @@ function renderMessages({ forceStickToLatest = false } = {}) {
     escapeHtmlFn: escapeHtml,
     forceStickToLatest,
     showThinking: thinkingPreference.shown(),
+    liveStickerFor,
+    restStickersFor: (messages) => (stickerPreference.on() ? restStickers(messages) : []),
     changeCardFor: (doc, set) => changeCard(doc, set, fileChanges.move),
     jobCardFor: (doc, job) => jobCard(doc, job, state.loading ? {} : jobsUi),
   });
@@ -1089,14 +1095,14 @@ let waitingTimer = 0;
 function setWaiting(message, status) {
   const label = waitingLabel(status);
   if (message.waiting?.label !== label) {
-    message.waiting = { label, since: Date.now() };
+    message.waiting = { label, since: Date.now(), stage: status?.stage || '' };
     miniLink?.publish();
     void shellCall('shell_busy', { label });
   }
   window.clearInterval(waitingTimer);
   waitingTimer = window.setInterval(() => {
     if (!message.streaming) { window.clearInterval(waitingTimer); return; }
-    updateWaitingLine(els.chat, message.waiting);
+    updateWaitingLine(els.chat, message.waiting, liveStickerFor(message));
   }, 1000);
 }
 
@@ -1105,6 +1111,7 @@ function updateStreamingAssistantBubble(text = '') {
   updateStreamingAssistantBubbleUi({
     chatEl: els.chat,
     waiting: state.messages.at(-1)?.waiting,
+    sticker: text ? null : liveStickerFor(state.messages.at(-1)),
     text,
     chatWrapEl: els.chatWrap || els.chat?.parentElement,
     stripDraftMoodFn: stripDraftMood,
@@ -2095,6 +2102,7 @@ async function sendMessage(request) {
   if (fileData) msgObj.file = { name: fileData.name, size: fileData.size, lineCount: fileData.lineCount, type: fileData.type };
   state.messages.push(msgObj);
   const assistantDraft = { id: createMessageId('assistant'), role: 'assistant', content: '', streaming: true, toolsUsed: [], mood: 'thinking' };
+  liveStickers.clear();
   setWaiting(assistantDraft, { stage: 'accepted' });
   state.messages.push(assistantDraft);
   if (fromMini) request.accepted?.();
@@ -2172,7 +2180,7 @@ async function sendMessage(request) {
             renderMessages();
           } else if (last?.streaming && !last.content) {
             setWaiting(last, data);
-            updateWaitingLine(els.chat, last.waiting);
+            updateWaitingLine(els.chat, last.waiting, liveStickerFor(last));
           }
           state.presence = data?.label || state.presence;
           updateTheme();
@@ -2206,7 +2214,7 @@ async function sendMessage(request) {
             const known = steps.findLast?.((step) => step.key === key && step.state === 'running');
             const text = data?.label || `using ${data?.name || 'a tool'}`;
             if (known) Object.assign(known, { text, state: data?.ok === false ? 'failed' : 'done' });
-            else steps.push({ kind: 'tool', key, text, state: data?.state === 'running' ? 'running' : (data?.ok === false ? 'failed' : 'done') });
+            else steps.push({ kind: 'tool', key, name: String(data?.name || ''), text, state: data?.state === 'running' ? 'running' : (data?.ok === false ? 'failed' : 'done') });
           }
           state.presence = data?.state === 'running' ? 'tooling' : state.presence;
           renderMessages();
@@ -2253,7 +2261,7 @@ async function sendMessage(request) {
     });
     desktopStage?.reply(userText);
     miniLink?.act(userText);
-    void shellCall('shell_notify', { title: 'Penny', body: notificationText(parsed.text) });
+    void shellCall('shell_notify', { title: 'Penny', body: notificationText(parsed.text), sticker: toastSticker('reply', parsed.mood) });
     const shouldSpeakAfterReply = state.memory.voiceOn === true && runtimeVoice.isEnabled();
     state.presence = 'present';
     state.turns = finalData.meta?.turns || state.turns + 1;
@@ -2298,14 +2306,15 @@ async function sendMessage(request) {
     const last = state.messages[state.messages.length - 1];
     if (last?.role === 'assistant' && last.streaming) {
       last.content = failure;
+      last.broke = true;
       settleSteps(last);
       delete last.toolStatus;
       delete last.streaming;
     } else {
-      state.messages.push({ id: createMessageId('assistant'), role: 'assistant', content: failure });
+      state.messages.push({ id: createMessageId('assistant'), role: 'assistant', content: failure, broke: true });
     }
     state.presence = 'error';
-    void shellCall('shell_notify', { title: 'Penny could not finish', body: notificationText(failure) });
+    void shellCall('shell_notify', { title: 'Penny could not finish', body: notificationText(failure), sticker: toastSticker('broke') });
   } finally {
     if (!chatRequestGuard.finish(requestId)) return;
     void shellCall('shell_busy', { label: '' });
@@ -2665,12 +2674,13 @@ const folderControl = createFolderControl({
 });
 const approvalDock = createApprovalDock({
   apiFetch,
+  sticking: () => stickerPreference.on(),
   sessionId: () => state.memory.sessionId,
   onAsk: (request) => {
     miniLink?.publish();
     if (!request) return;
     switchPanel('chat'); state.presence = 'waiting for you'; updateTheme();
-    void shellCall('shell_notify', { title: 'Penny needs your OK', body: `To run: ${request.command || 'a command'}` });
+    void shellCall('shell_notify', { title: 'Penny needs your OK', body: `To run: ${request.command || 'a command'}`, sticker: toastSticker('ask') });
   },
 });
 const appsPanel = createAppsPanel({ apiFetch });
@@ -2682,6 +2692,13 @@ const thinkingControl = createThinkingControl({
   levelUses: () => enginePanel?.summary()?.thinkingUses ?? null,
   onChange: () => renderMessages(),
 });
+const stickerBox = document.getElementById('stickersOn');
+if (stickerBox) {
+  stickerBox.checked = stickerPreference.on();
+  stickerBox.addEventListener('change', () => { stickerPreference.set(stickerBox.checked); renderMessages(); });
+}
+createPeek({ host: document.getElementById('composerDropZone'), allowed: () => stickerPreference.on() && !state.loading && state.messages.length > 0
+  && state.panel === 'chat' && !document.hidden && els.shell?.dataset.pennyStage !== 'open' });
 const phonePanel = createPhonePanel({ apiFetch });
 const phonePage = createPhonePage({ apiFetch, approvalDock, reload: () => initializeSharedSessions() });
 const settingsNav = createSettingsNav({
@@ -2744,7 +2761,7 @@ shelf = createShelf({
   onError: (error) => setComposerNotice(error?.message || 'That did not work.', 'warn', 'shelf'),
   onNudges: () => miniLink?.publish(),
   onNew(nudge) {
-    void shellCall('shell_notify', { title: nudgeHeading(nudge), body: notificationText(nudge.say) });
+    void shellCall('shell_notify', { title: nudgeHeading(nudge), body: notificationText(nudge.say), sticker: toastSticker(nudge.kind) });
     pennyPerformance.attention();
     const quiet = !state.loading && ['off', 'listening'].includes(miniHearing) && els.shell?.dataset.pennySpeaking !== '1';
     if (quiet && state.memory.voiceOn === true && runtimeVoice.isEnabled()) void runtimeVoice.speak(nudge.say);

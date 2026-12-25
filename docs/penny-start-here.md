@@ -49,6 +49,7 @@ A 3D companion for one person that lives in a Windows app, runs on local models 
 | Memory of the person | `lib/penny-memory*.js`, `lib/penny-shared-facts.js`, `lib/penny-past-chats.js` |
 | Reminders, skills, gifts, diary | `lib/penny-plans.js`, `lib/penny-skills.js`, `lib/penny-gifts.js`, `lib/penny-diary.js` |
 | The 3D room and her body | `public/stage/`: `engine.mjs`, then `penny-stage-*.mjs`; what the room shows of the two: `lib/penny-room.js` |
+| Her stickers in the chat and in Windows notifications | `public/js/penny-stickers.mjs` (which one fits when), pictures in `public/sprites/stickers/`, `sticker_url` in `src-tauri/src/desktop.rs` |
 | Voice out, voice in | `lib/penny-pocket-voice.js`, `lib/penny-hearing.js`, `public/js/penny-listening.mjs` |
 | The phone | `lib/penny-phone.js`, `lib/penny-qr.js`, `public/js/penny-phone.mjs` |
 | The Windows program and the `penny` command | `src-tauri/`, `src-cli/` |

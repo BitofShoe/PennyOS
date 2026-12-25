@@ -1,4 +1,5 @@
 import { escapeHtml, stripDraftMood } from './penny-expression-runtime.mjs';
+import { stickerElement } from './penny-stickers.mjs';
 import { thoughtLabel, waitingText } from './penny-thinking-ui.mjs';
 
 /**
@@ -273,10 +274,22 @@ function waitingHtml(waiting, escapeHtmlFn) {
 }
 
 // Moves the seconds along without rebuilding the conversation.
-export function updateWaitingLine(chatEl, waiting) {
+export function updateWaitingLine(chatEl, waiting, sticker = undefined) {
   const line = chatEl?.querySelector('.turn-waiting-text');
   if (line) line.textContent = waitingText(waiting);
+  if (line && sticker !== undefined) putLiveSticker(line.parentElement, sticker);
   return Boolean(line);
+}
+
+// Her sticker in the waiting line. The one that is there stays, so it does not start over.
+function putLiveSticker(line, wanted) {
+  if (!line) return;
+  const there = line.querySelector('.sticker');
+  if ((there?.dataset.sticker || '') === (wanted?.name || '')) return;
+  there?.remove();
+  const next = wanted && stickerElement(line.ownerDocument, wanted.name, { still: !wanted.fresh });
+  if (next) line.prepend(next);
+  line.classList.toggle('with-sticker', Boolean(next));
 }
 
 export function updateThinkingText(chatEl, text = '') {
@@ -364,6 +377,8 @@ export function renderTranscriptMessages({
   showThinking = false,
   changeCardFor = null,
   jobCardFor = null,
+  liveStickerFor = null,
+  restStickersFor = null,
 } = {}) {
   if (!chatEl) return [];
   const scrollHost = chatWrapEl || chatEl.parentElement;
@@ -373,6 +388,9 @@ export function renderTranscriptMessages({
   // Only a message that was not on screen before fades in; a redraw is not news.
   const seen = chatEl.pennySeenRows || new Set();
   chatEl.pennySeenRows = new Set(rows.map((row) => row.decorKey));
+  const resting = restStickersFor?.(messages) || [];
+  const stuck = chatEl.pennySeenStickers || new Map();
+  chatEl.pennySeenStickers = new Map(rows.map((row, at) => [row.decorKey, resting[at] || '']));
 
   chatEl.innerHTML = '';
   if (introEl) introEl.hidden = true;
@@ -437,6 +455,7 @@ export function renderTranscriptMessages({
         ? renderTranscriptContentHtml(row.content, { escapeHtmlFn, streaming: row.streaming })
         : (row.streaming ? waitingHtml(row.waiting, escapeHtmlFn) : ''));
     item.appendChild(bubble);
+    if (row.streaming && !row.content && liveStickerFor) putLiveSticker(bubble.querySelector('.turn-waiting'), liveStickerFor(row));
 
     if (row.toolMeta) {
       const meta = chatEl.ownerDocument.createElement('div');
@@ -448,6 +467,12 @@ export function renderTranscriptMessages({
     if (row.job && jobCardFor) item.appendChild(jobCardFor(chatEl.ownerDocument, row.job));
     if (row.changes && changeCardFor) item.appendChild(changeCardFor(chatEl.ownerDocument, row.changes));
 
+    if (resting[index]) {
+      // It pops in once, when it is news.
+      const known = !stuck.has(row.decorKey) || stuck.get(row.decorKey) === resting[index];
+      const sticker = stickerElement(chatEl.ownerDocument, resting[index], { still: known });
+      if (sticker) { sticker.classList.add('msg-sticker'); item.appendChild(sticker); }
+    }
     appendMessageDecor?.(item, row.decorSeed ?? index, row.role, row);
     chatEl.appendChild(item);
   }
@@ -464,6 +489,7 @@ export function updateStreamingAssistantBubble({
   stripDraftMoodFn = stripDraftMood,
   escapeHtmlFn = escapeHtml,
   waiting = null,
+  sticker = null,
 } = {}) {
   if (!chatEl) return false;
   const scrollHost = chatWrapEl || chatEl.parentElement;
@@ -479,6 +505,7 @@ export function updateStreamingAssistantBubble({
   bubble.innerHTML = visible
     ? renderTranscriptContentHtml(visible, { escapeHtmlFn, streaming: true })
     : waitingHtml(waiting, escapeHtmlFn);
+  if (!visible && sticker) putLiveSticker(bubble.querySelector('.turn-waiting'), sticker);
   restoreTranscriptScrollState(scrollHost, scrollState);
   return true;
 }

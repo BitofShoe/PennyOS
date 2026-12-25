@@ -46,6 +46,8 @@ const REQUIRED = [
   'lib/penny-runtime-manifest.js',
   'lib/penny-runtime-routes.js',
   'public/js/penny-shared-session-client.mjs',
+  'public/js/penny-stickers.mjs',
+  'public/sprites/stickers/toast/peace.png',
   'schemas/penny.client.v1/index.json',
   'fixtures/penny-client-v1/capabilities.json',
   'fixtures/penny-client-v1/compatibility-goldens.json',

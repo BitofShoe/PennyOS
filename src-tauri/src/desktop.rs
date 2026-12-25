@@ -3,13 +3,14 @@
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
     thread,
     time::Duration,
 };
 
 use tauri::{
+    path::BaseDirectory,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -18,6 +19,7 @@ use tauri::{
 
 pub const APP_ID: &str = "com.bitofshoe.pennyos";
 const TRAY_ID: &str = "penny";
+const STICKERS: &str = "penny-runtime/public/sprites/stickers/toast";
 const MINI_WIDTH: f64 = 380.0;
 const MINI_HEIGHT: f64 = 640.0;
 const MINI_MARGIN: f64 = 12.0;
@@ -381,7 +383,7 @@ pub fn shell_set(app: AppHandle, patch: ShellPatch) -> ShellSettings {
 
 /// Says so in Windows when a reply is ready, unless one of her windows has the focus.
 #[tauri::command]
-pub fn shell_notify(app: AppHandle, title: String, body: String) -> bool {
+pub fn shell_notify(app: AppHandle, title: String, body: String, sticker: Option<String>) -> bool {
     if !app.state::<Shell>().settings().notify {
         return false;
     }
@@ -394,7 +396,24 @@ pub fn shell_notify(app: AppHandle, title: String, body: String) -> bool {
         return false;
     }
     let clip = |text: String, most: usize| text.chars().take(most).collect::<String>();
-    toast::show(&app, &clip(title, 80), &clip(body, 220))
+    let picture = app
+        .path()
+        .resolve(STICKERS, BaseDirectory::Resource)
+        .ok()
+        .and_then(|folder| sticker_url(&folder, &sticker?));
+    toast::show(&app, &clip(title, 80), &clip(body, 220), picture.as_deref())
+}
+
+/// The address of one of her own pictures; anything that is not one gives none.
+fn sticker_url(folder: &Path, name: &str) -> Option<String> {
+    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase()) {
+        return None;
+    }
+    let file = folder.join(format!("{name}.png"));
+    if !file.is_file() {
+        return None;
+    }
+    tauri::Url::from_file_path(file).ok().map(String::from)
 }
 
 #[tauri::command]
@@ -456,6 +475,13 @@ pub mod toast {
             .replace('"', "&quot;")
     }
 
+    /// Penny herself, beside the words.
+    fn image(picture: Option<&str>) -> String {
+        picture.map_or_else(String::new, |url| {
+            format!("<image placement=\"appLogoOverride\" alt=\"\" src=\"{}\"/>", escape(url))
+        })
+    }
+
     /// Windows only shows notifications from an app it knows by name.
     pub fn register() {
         let key = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{APP_ID}"));
@@ -472,13 +498,14 @@ pub mod toast {
         }
     }
 
-    pub fn show(app: &AppHandle, title: &str, body: &str) -> bool {
+    pub fn show(app: &AppHandle, title: &str, body: &str, picture: Option<&str>) -> bool {
         let attempt = || -> windows::core::Result<()> {
             let xml = XmlDocument::new()?;
             xml.LoadXml(&HSTRING::from(format!(
-                "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+                "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{}</binding></visual></toast>",
                 escape(title),
-                escape(body)
+                escape(body),
+                image(picture)
             )))?;
             let toast = ToastNotification::CreateToastNotification(&xml)?;
             // A newer notification replaces the last one instead of piling up.
@@ -514,6 +541,27 @@ pub mod toast {
     #[cfg(test)]
     mod tests {
         #[test]
+        fn her_picture_goes_into_the_notification_only_when_there_is_one() {
+            assert_eq!(super::image(None), "");
+            assert_eq!(
+                super::image(Some("file:///C:/a%20b/x&y.png")),
+                "<image placement=\"appLogoOverride\" alt=\"\" src=\"file:///C:/a%20b/x&amp;y.png\"/>"
+            );
+        }
+
+        #[test]
+        fn only_her_own_pictures_can_be_named() {
+            let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../public/sprites/stickers/toast");
+            let folder = folder.canonicalize().unwrap();
+            let url = crate::desktop::sticker_url(&folder, "peace").unwrap();
+            assert!(url.starts_with("file:///") && url.ends_with("/toast/peace.png"), "{url}");
+            for name in ["", "../peace", "nobody", "peace.png", "C:peace"] {
+                assert_eq!(crate::desktop::sticker_url(&folder, name), None);
+            }
+        }
+
+        #[test]
         fn reply_text_cannot_break_out_of_the_notification() {
             assert_eq!(super::escape("a <b> & \"c\"\u{7}"), "a &lt;b&gt; &amp; &quot;c&quot;");
         }
@@ -523,7 +571,7 @@ pub mod toast {
 #[cfg(not(windows))]
 pub mod toast {
     pub fn register() {}
-    pub fn show(_app: &super::AppHandle, _title: &str, _body: &str) -> bool {
+    pub fn show(_app: &super::AppHandle, _title: &str, _body: &str, _picture: Option<&str>) -> bool {
         false
     }
 }

@@ -1,6 +1,7 @@
 // What Penny brings up by herself (the bubble next to her) and where her things are kept:
 // reminders and jobs, gifts, skills.
 import { changeCard } from './penny-changes.mjs';
+import { createStickerPreference, stickerElement } from './penny-stickers.mjs';
 
 const SHELF = '/api/penny/shelf';
 const LOOK_MS = 5000;
@@ -76,6 +77,8 @@ export function createShelf({ apiFetch, onNew = () => {}, openChat = () => {}, o
     for (const [choice, label] of NUDGE_ANSWERS[nudge.kind] || NUDGE_ANSWERS.missed) {
       buttons.append(button(label, buttons.children.length ? 'secondary-btn tiny' : 'secondary-btn tiny primary', trying(() => answer(nudge.id, choice))));
     }
+    const sticker = nudge.kind === 'gift' && createStickerPreference().on() ? stickerElement(doc, 'gift') : null;
+    if (sticker) bubble.append(sticker);
     bubble.append(make('p', 'nudge-kicker', nudgeHeading(nudge)), make('p', 'nudge-say', nudge.say));
     if (nudge.kind === 'job') bubble.append(make('p', 'nudge-more', nudge.what));
     bubble.append(buttons);
