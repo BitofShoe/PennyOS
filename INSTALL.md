@@ -7,7 +7,7 @@
 - LM Studio running a local OpenAI-compatible server, a configured llama.cpp/generic OpenAI-compatible endpoint, or an explicit OpenAI Platform API key configured in PennyOS Settings
 
 The default LM Studio base URL is `http://127.0.0.1:1234/v1`.
-Penny pins Node 24.x for the source/dev release-supported test/runtime surface; use Node 24 even if older versions appear to run part of the app. A built Tauri desktop package bundles Penny's Node sidecar and server resource tree, so an installed app should not need Node, npm, Rust, Cargo, or a repo checkout on the end user's `PATH`. It still needs Windows WebView2 and either an already-running local/OpenAI-compatible model endpoint or an OpenAI Platform API key for model-backed chat.
+Penny pins Node 24.x for the source/dev release-supported test/runtime surface; use Node 24 even if older versions appear to run part of the app. A built Tauri desktop package bundles Penny's Node sidecar and server resource tree, so an installed app should not need Node, npm, Rust, Cargo, or a repo checkout on the end user's `PATH`. It still needs Windows WebView2 and a model: Penny starts model files on the PC herself with the llama.cpp engine that LM Studio or llama.cpp brings along (Settings, then Models). An already-running OpenAI-compatible endpoint or an OpenAI Platform API key works too.
 This is an MIT-licensed open-source technical preview for a local/private runtime, not software intended for public internet exposure.
 
 ## Setup
@@ -75,7 +75,7 @@ For this WSL/Windows shared checkout, run this if one side suddenly reports a mi
 npm run tauri:repair:native:shared
 ```
 
-The Tauri package does not bundle LM Studio, llama.cpp, models, embeddings, or OpenAI credentials. The end user still needs an already-running LM Studio, llama.cpp, other OpenAI-compatible local endpoint, or an explicit OpenAI Platform API key for model-backed chat. Once that endpoint is installed and serving the configured loopback URL, or OpenAI cloud mode is configured, Penny's package path is intended to be close to plug-and-play: it starts Penny's local UI/server sidecar, preserves local model state with `PENNY_SKIP_LMSTUDIO_PREP=1`, and reports endpoint/provider readiness honestly instead of trying to manage model downloads. The official Tauri prerequisite docs are here: [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Tauri's sidecar model is documented here: [Tauri sidecars](https://v2.tauri.app/develop/sidecar/).
+The Tauri package does not bundle LM Studio, llama.cpp, models, embeddings, or OpenAI credentials. The end user needs an engine and a model file. If LM Studio or a `llama-server` from llama.cpp is on the PC, Penny finds it and runs the model files herself: Settings, then Models, then Start. An already-running OpenAI-compatible endpoint or an OpenAI Platform API key works as well. Penny never downloads a model by herself. The official Tauri prerequisite docs are here: [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Tauri's sidecar model is documented here: [Tauri sidecars](https://v2.tauri.app/develop/sidecar/).
 
 Useful overrides:
 

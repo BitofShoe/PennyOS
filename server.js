@@ -4116,6 +4116,7 @@ function buildAgentTurnPrompt({ memories, userText = '', latencyBudget = null, r
     access,
     moodInstructions: buildMoodTagInstructions({ opening: 'End your final reply' }),
     skills: hasTools ? skills.promptBlock() : '',
+    skillForThis: hasTools ? skills.fitting(userText) : '',
     namesLater: namesLater(userText),
     planned: memories?.unattended === true ? '' : plans.promptBlock(),
     unattended: memories?.unattended === true,

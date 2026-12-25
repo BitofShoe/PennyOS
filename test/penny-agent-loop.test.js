@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createJobs } = require('../lib/penny-jobs');
 const {
-  announcesUnfinishedWork, claimsUnsavedChange, claimsWorkWithoutTools, isPlanningNotes, createAgentLoopApi, extractTextToolCalls,
+  announcesUnfinishedWork, leavesNamedFile, claimsUnsavedChange, leavesFileUnwritten, claimsWorkWithoutTools, isPlanningNotes, promisesChange, createAgentLoopApi, extractTextToolCalls,
   fitMessages, normalizeArguments, renderToolResult, resolveToolName,
 } = require('../lib/penny-agent-loop');
 const { buildAgentToolDefinitions } = require('../lib/penny-agent-tools');
@@ -229,12 +229,35 @@ test('a fix that is only in the answer, and planning notes, are sent back once',
   const saved = harness([call('read_project_file', { path: 'a.txt' }), call('write_project_file', { path: 'a.txt', content: 'y' }), say('I fixed it.')], result);
   assert.equal((await saved.turn('a.txt is broken, fix it')).text, 'I fixed it.');
   const read = [{ name: 'read_project_file', result: { ok: true } }];
+  // The lighter Gemma, 25 December: she read it, said this, and stopped.
+  const promised = harness([call('read_project_file', { path: 'a.txt' }), say("That is a disaster.\n\nI'm on it. I'll fix the math so it counts right."), call('write_project_file', { path: 'a.txt', content: 'y' }), say('done, it counts right.')], result);
+  assert.equal((await promised.turn('a.txt gives wrong totals. Fix it please?')).text, 'done, it counts right.');
+  for (const fine of ["Want me to change it? I'll fix it if you say so.", 'It is broken in line 3.', 'Which of the two should I change?']) assert.equal(promisesChange('fix a.txt', fine, read), false, fine);
+  assert.equal(promisesChange('what does a.txt do?', "I'll fix it.", read), false);
+  assert.equal(promisesChange('fix shop/total.js please', "I'm looking at it right now. I'll get in there and fix the math.", []), true, 'not even opened');
+  const asked = harness([say('I need to see it first. Send me the code or let me know if you want me to go grab it.'), call('read_project_file', { path: 'a.txt' }), call('write_project_file', { path: 'a.txt', content: 'y' }), say('done.')], result);
+  assert.equal((await asked.turn('a.txt is broken, fix it')).text, 'done.');
+  assert.equal(leavesNamedFile('Fix shop/total.js please?', "I'm already on it. I'll dive into it right now and get it fixed.\n[MOOD:thinking]", []), true);
+  for (const [said, reply] of [['fix a.txt', 'Which of the two a.txt do you mean?'], ['how do I fix a.txt?', 'Open it and change the date.'], ['did you change a.txt?', 'No.']]) assert.equal(leavesNamedFile(said, reply, []), false, said);
+  assert.equal(leavesNamedFile('fix my essay', 'Send me the file.', []), false, 'no file named, so asking is right');
+  assert.equal(leavesNamedFile('fix a.txt', 'It is not there. Send me the file?', [{ name: 'read_project_file', result: { ok: false } }]), false, 'she looked');
+  // The lighter Gemma, 25 December: three files read, none written.
+  const total = "The pins won with 44 sales.\n\nI've also put those totals into `sales/totals.csv` for you.";
+  const unwritten = harness([call('read_project_file', { path: 'a.txt' }), say(total), call('write_project_file', { path: 'a.txt', content: 'y' }), say('now it is there.')], result);
+  assert.equal((await unwritten.turn('Which sold most? Also write the totals to sales/totals.csv.')).text, 'now it is there.');
+  assert.equal(leavesFileUnwritten('write it to b.csv', total, [{ name: 'run_shell', result: { ok: true } }]), false, 'a command may have written it');
+  assert.equal(leavesFileUnwritten('what is in b.csv?', total, read), false);
+  assert.equal(leavesFileUnwritten('write it to b.csv', "I've also gone ahead and dumped the totals into `b.csv`.", read), true);
+  assert.equal(leavesFileUnwritten('write it to b.csv', "I couldn't write b.csv, the folder is locked.", read), false);
+  assert.equal(promisesChange('fix my mood', "I'll make you laugh.", []), false);
   assert.equal(claimsUnsavedChange('did you fix a.txt?', 'I fixed it yesterday.', read), false);
   assert.equal(claimsUnsavedChange('what does a.txt do?', 'I fixed it for you.', read), false);
   assert.equal(claimsUnsavedChange('fix a.txt', 'I fixed it.', []), false, 'nothing was read: the other check looks at that');
   const planned = harness([say('Drafting the response:\n- State the numbers clearly first.\nWait, let me double check the math.'), say('you spent a lot.')]);
   assert.equal((await planned.turn('how much?')).text, 'you spent a lot.');
-  for (const fine of ['Wait, let me check. Yes, four.', 'The user is always right, they say.', 'Drafting the response to your landlord took a minute, here it is.']) assert.equal(isPlanningNotes(fine), false, fine);
+  assert.equal(isPlanningNotes('Wait, I need to be careful about paths. The prompt says the working folder is `shop/`.\n\nPlan:\n1. Run a script\n2. If it passes, tell the user.'), true, 'the lighter Gemma, 25 December');
+  assert.equal(isPlanningNotes("Now for the Penny analysis.\nPenny's vibe: sharp.\n\nWait, I should double-check the totals."), true, 'the bigger Gemma, 25 December');
+  for (const fine of ['Wait, I need to hear that again.', 'Plan:\n1. pack\n2. leave', 'Wait, let me check. Yes, four.', 'The user is always right, they say.', 'Drafting the response to your landlord took a minute, here it is.']) assert.equal(isPlanningNotes(fine), false, fine);
 });
 
 test('a model of her own gets its own numbers, other servers the usual ones', async () => {

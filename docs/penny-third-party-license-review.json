@@ -1,6 +1,6 @@
 {
   "schema": "penny.third-party-license-review.v1",
-  "product": "pennyos@0.1.4",
+  "product": "pennyos@2.0.0",
   "generatedFrom": [
     "package-lock.json",
     "src-cli/Cargo.lock",

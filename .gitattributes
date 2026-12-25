@@ -40,6 +40,7 @@ docs/penny-openai-facade.md -export-ignore
 docs/penny-performance-budgets.json -export-ignore
 docs/penny-protocol-compatibility-policy.md -export-ignore
 docs/penny-release-notes-0.1.4.md -export-ignore
+docs/penny-release-notes-2.0.0.md -export-ignore
 docs/penny-runtime-host-v1.md -export-ignore
 docs/penny-sbom.cdx.json -export-ignore
 docs/penny-supported-platforms.md -export-ignore

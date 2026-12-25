@@ -420,7 +420,7 @@ try {
     }
   }
   if ($proof.integrations.statusCode -ne 200 -or $proof.integrations.schema -ne 'penny.integrations.v1') { throw 'Installed integrations route returned an invalid response.' }
-  if (-not $proof.integrations.cliAvailable -or $proof.integrations.cliVersion -ne '0.1.4' -or -not $proof.integrations.cliOnPath) { throw 'Installed Settings did not discover the bundled CLI and PATH registration.' }
+  if (-not $proof.integrations.cliAvailable -or $proof.integrations.cliVersion -ne '2.0.0' -or -not $proof.integrations.cliOnPath) { throw 'Installed Settings did not discover the bundled CLI and PATH registration.' }
   if (-not $proof.integrations.adapters['native-cli'] -or -not $proof.integrations.adapters['acp'] -or -not $proof.integrations.adapters['mcp']) { throw 'Installed Settings did not expose the expected adapter availability.' }
   if ($proof.integrations.setupSecretsIncluded -or -not $proof.integrations.pathPlan.confirmationTokenRedacted) { throw 'Installed integrations receipt exposed setup secrets.' }
 

@@ -47,6 +47,12 @@ test('renderTranscriptContentHtml turns completed reply paragraphs and common Ma
   assert.match(html, /<ul class="bubble-list"><li>one<\/li><li>two<\/li><\/ul>/);
 });
 
+test('stars in a sum stay stars, and italics stay italics', async () => {
+  const { renderTranscriptContentHtml } = await helpersPromise;
+  assert.match(renderTranscriptContentHtml('For the items (10*2 and 5*4) it is 40, and 2 * 3 * 4 is 24.'), /10\*2 and 5\*4\) it is 40, and 2 \* 3 \* 4 is 24/);
+  assert.match(renderTranscriptContentHtml('That is *so* good, *really good*. (*sighs*)'), /<em>so<\/em> good, <em>really good<\/em>\. \(<em>sighs<\/em>\)/);
+});
+
 test('renderTranscriptContentHtml keeps Markdown rendering escaped', async () => {
   const { renderTranscriptContentHtml } = await helpersPromise;
   const html = renderTranscriptContentHtml('**<img src=x onerror=alert(1)>**');

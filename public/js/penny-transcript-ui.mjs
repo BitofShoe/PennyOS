@@ -70,7 +70,8 @@ function renderInlineTranscriptText(text = '', escapeHtmlFn = escapeHtml) {
       return escapeHtmlFn(part)
         .replace(/\*\*([^*\n][\s\S]*?)\*\*/g, '<strong>$1</strong>')
         .replace(/__([^_\n][\s\S]*?)__/g, '<strong>$1</strong>')
-        .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+        // "10*2 and 5*4" is a sum, not italics.
+        .replace(/(^|[^*\p{L}\p{N}])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![*\p{L}\p{N}])/gu, '$1<em>$2</em>');
     })
     .join('');
 }

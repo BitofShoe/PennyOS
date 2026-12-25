@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { buildEngineArguments, createLocalEngineApi, explainFailure, matchesCompanion, normalizeSettings } = require('../lib/penny-local-engine');
+const { buildEngineArguments, companionsFor, createLocalEngineApi, explainFailure, matchesCompanion, normalizeSettings } = require('../lib/penny-local-engine');
 const { createEndpointSwitch } = require('../lib/penny-endpoint-switch');
 const { createEngineController } = require('../lib/penny-local-engine-routes');
 
@@ -142,6 +142,46 @@ test('companion files match their own model only', () => {
   const draft = { label: 'gemma-4-12B-it-assistant-MTP-Q8_0' };
   assert.equal(matchesCompanion({ label: 'gemma-4-12b-it-UD-Q8_K_XL' }, draft), true);
   assert.equal(matchesCompanion({ label: 'gemma-4-31b-it-Q4' }, draft), false);
+});
+
+test('two helpers with the same file name each go to the version they were made for', () => {
+  const file = (folder, label, bytes) => ({ folder, label, bytes, path: `m/${folder}/${label}.gguf` });
+  const plainHelper = file('gemma-4-12b-it-GGUF', 'mtp-gemma-4-12b-it', 465);
+  const qatHelper = file('gemma-4-12B-it-qat-GGUF', 'mtp-gemma-4-12B-it', 254);
+  const plain = file('gemma-4-12b-it-GGUF', 'gemma-4-12b-it-UD-Q8_K_XL', 13637);
+  const qat = file('gemma-4-12B-it-qat-GGUF', 'gemma-4-12B-it-qat-UD-Q4_K_XL', 6716);
+  for (const drafts of [[plainHelper, qatHelper], [qatHelper, plainHelper]]) {
+    assert.deepEqual(companionsFor(plain, drafts).map((item) => [item.folder, item.sameKind]), [['gemma-4-12b-it-GGUF', true], ['gemma-4-12B-it-qat-GGUF', false]]);
+    assert.deepEqual(companionsFor(qat, drafts).map((item) => [item.folder, item.sameKind]), [['gemma-4-12B-it-qat-GGUF', true], ['gemma-4-12b-it-GGUF', false]]);
+  }
+});
+
+test('a helper made for the model is used by itself, a doubtful one is not', () => {
+  const helper = (extra) => ({ id: 'h', path: 'h.gguf', draftKind: 'draft-mtp', sameKind: true, ...extra });
+  const args = (companions, settings, model = {}) => buildEngineArguments({ model: { path: 'm.gguf', id: 'm', companions, ...model }, settings: normalizeSettings(settings), port: 9 }).join(' ');
+  assert.match(args([helper()]), /--spec-type draft-mtp --spec-draft-model h\.gguf --spec-draft-n-max 2/);
+  assert.doesNotMatch(args([helper({ sameKind: false })]), /--spec-type/, 'made for the other version');
+  assert.doesNotMatch(args([helper({ draftKind: 'draft-dflash' })]), /--spec-type/, 'a kind that was never measured');
+  assert.doesNotMatch(args([helper()], { speculation: 'off' }), /--spec-type/);
+  assert.match(args([helper()], {}, { draftLayers: 1 }), /--spec-type draft-mtp --spec-draft-n-max 1( |$)/, 'its own layers come first');
+});
+
+test('a broken helper file does not cost her the model', { skip: process.platform !== 'win32' }, async (t) => {
+  const box = sandbox(t);
+  const stopped = [];
+  const engine = box.api({ onStopped: (role, service) => stopped.push(service.state) });
+  await engine.start('one-8b-it-q4');
+  assert.match(box.spawned[0].args.join(' '), /--spec-draft-model/);
+  box.spawned[0].child.exitCode = 1;
+  box.spawned[0].child.emit('exit', 1);
+  assert.equal(engine.getRunning().state, 'loading');
+  for (let wait = 0; wait < 60 && box.spawned.length < 2; wait += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.doesNotMatch(box.spawned[1].args.join(' '), /--spec-type/);
+  assert.deepEqual(stopped, []);
+  box.spawned[1].child.exitCode = 1;
+  box.spawned[1].child.emit('exit', 1);
+  assert.deepEqual(stopped, ['failed'], 'the second failure is a real one');
+  assert.equal(box.spawned.length, 2);
 });
 
 test('thinking modes and failure messages are plain', () => {

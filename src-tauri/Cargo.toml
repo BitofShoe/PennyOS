@@ -1,6 +1,6 @@
 [package]
 name = "pennyos"
-version = "0.1.4"
+version = "2.0.0"
 description = "PennyOS desktop wrapper"
 authors = ["BitofShoe"]
 edition = "2021"

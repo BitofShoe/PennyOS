@@ -147,7 +147,7 @@ export function createEnginePanel({ apiFetch, onModelChanged = () => {} }) {
         node('details', { class: 'settings-details' }, node('summary', { text: 'Speed and more' }), node('div', { class: 'settings-details-body' },
           choice({ label: 'Drafting ahead', value: draft.speculation, options: drafting, onChange: (value) => set('speculation', value, { again: true }),
             hint: model.draftLayers || model.companions.length
-              ? 'Guesses a few words ahead and checks them together. The answer stays the same; it mostly helps code and file edits.'
+              ? 'Guesses a few words ahead and checks them together. Only words she would have written anyway are kept. Automatic uses the drafter made for this model.'
               : 'This model has no built-in drafter, and no matching helper model is in your folders.' }),
           draft.speculation === 'companion' && choice({ label: 'Helper model', value: draft.draftModel, onChange: (value) => set('draftModel', value),
             options: [['', 'Best match'], ...model.companions.map((item) => [item.id, `${item.label} (${gb(item.bytes / 1048576)})`])] }),

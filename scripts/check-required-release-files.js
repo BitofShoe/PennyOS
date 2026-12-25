@@ -140,6 +140,7 @@ const REQUIRED = [
   'docs/penny-cli-interaction-visual-language.md',
   'docs/penny-interface-copy-contribution-guide.md',
   'docs/penny-release-notes-0.1.4.md',
+  'docs/penny-release-notes-2.0.0.md',
   'docs/penny-performance-budgets.json',
   'docs/penny-supported-platforms.md',
   'scripts/qa-penny-phase10-performance.js',

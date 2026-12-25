@@ -31,6 +31,6 @@ test('she sees what is in her working folder', () => {
   assert.equal(namesIn('x', { fsModule }), 'notes/, a - do this.md, b.md');
   assert.equal(namesIn('x', { fsModule, most: 1 }), 'notes/ and 2 more');
   assert.equal(namesIn('C:/not/here'), '');
-  assert.match(buildAgentPrompt({ inFolder: 'notes/' }).notes, /working folder right now: notes\/\./);
-  assert.doesNotMatch(buildAgentPrompt({}).notes, /working folder right now/);
+  assert.match(buildAgentPrompt({ inFolder: 'notes/' }).notes, /working folder contains: notes\/\. Every path starts at the working folder, in commands too: a file in notes\/ is notes\/name/);
+  assert.doesNotMatch(buildAgentPrompt({}).notes, /working folder contains/);
 });

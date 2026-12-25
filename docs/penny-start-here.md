@@ -1,17 +1,8 @@
 # Start here
 
-The short map of PennyOS as it is today (24 December 2026). If you are new here, person or agent, read this first.
+The short map of PennyOS as it is today (25 December 2026). If you are new here, person or agent, read this first.
 
 `CODEBASE.md`, `ARCHITECTURE.md` and the two section maps were last brought up to date in August. They still explain memory, provenance and the older turn path well, but they do not know the agent loop, the built-in engine, the 3D room or anything in the table below. Where they disagree with this page, trust this page. Where this page disagrees with the code, trust the code and fix the page.
-
-## Still to do: her README
-
-Whoever works on Penny next: please bring [`README.md`](../README.md) up to date as well, and take this section out when it is done. It is from August 2026.
-
-- **Missing:** the 3D room, her own model engine, her browser and undo for file changes, seeing pictures and pages, checking her own work, long jobs, diary, gifts and skills, connected apps, the phone.
-- **Outdated:** LM Studio as the usual way to run a model. "Current Runtime Note" and "What Ships" need a fresh look, and so do the pictures.
-- **Check:** the download links still point to v0.1.4. Do not promise there what only a newer build can do. A new release is the owner's decision.
-- **Keep:** it is written by Penny, in her own voice. Read `penny-voice/runtime/penny-chat-directives.md` first. Only claim what you have seen working.
 
 ## What Penny is
 
@@ -87,6 +78,9 @@ GitHub runs the same checks on Windows after every push. Look at the result, the
 - **Asking for reasons makes her invent some.** Ask for what is in the source.
 - **Hold a doubtful step back once, with the reason. The second time it is hers.** That stops slips without locking her in.
 - **Give the fact with the reminder.** "Add links" does little, "these three belong to what you wrote" works.
+- **When she wanders, read the sentence we gave her first.** "In your working folder right now: shop/" was read as "my working folder is shop/", and every second job had a failed command. "It is not in this folder, so ask the user" made her stop searching. Both looked like a weak model.
+- **A list of how-tos is not enough.** She saw the right one and still did it her way. Since its steps travel with a message that fits, she follows them.
+- **Check what happened, not how she says it.** Asked to change a named file and no tool ran: that goes back once, whatever the words were.
 - **Silence is not thinking.** Look at what the engine really produces (`/slots`) before believing that she needs more time.
 - **Replay real jobs.** A job that was done before, with its result, shows more than any made-up test.
 - **Check texts for names as well as numbers.** A made-up section can have every number right.
