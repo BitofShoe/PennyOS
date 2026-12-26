@@ -79,11 +79,13 @@ const HAIR_SWAY = `${CHEEK_PUFF}
 uniform vec3 pennyTip, pennyCrown;
 uniform float pennyTime;
 vec3 pennySway(vec3 p, float hair) {
-  float tip = hair * smoothstep(.735, .47, p.y) * smoothstep(.12, .02, p.z);
+  float tip = hair * (1.0 - smoothstep(.47, .735, p.y)) * (1.0 - smoothstep(.02, .12, p.z));
   float crown = hair * smoothstep(.905, 1.0, p.y);
   float side = hair * smoothstep(.13, .25, abs(p.x)) * smoothstep(.62, .75, p.y);
   vec3 drift = vec3(sin(pennyTime * 1.25 + p.y * 9.0 + p.x * 6.0), .25 * sin(pennyTime * 1.7 + p.x * 13.0), cos(pennyTime * 1.05 + p.x * 11.0));
-  return tip * (pennyTip + drift * .0046) + crown * (pennyCrown + drift * vec3(.0046, .002, .0036)) + side * (pennyTip * .30 + drift * .0018);
+  // The two long locks settle at different rates. Keep the roots and pin fixed.
+  float wave = sin(16.0 * p.y + 5.0 * p.x + pennyTime * 2.25);
+  return tip * (pennyTip * (.94 + .13 * wave) + drift * .0062) + crown * (pennyCrown + drift * vec3(.0056, .003, .0046)) + side * (pennyTip * .36 + drift * .0032);
 }`;
 
 const REAR_PART = `
@@ -125,7 +127,7 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         float lock = fract(around * 3.6 + .16 * sin(pennyRest.y * 17.0 + around * 5.0));
         float locks = 1.10 - .36 * smoothstep(.13, .0, min(lock, 1.0 - lock)) - .14 * smoothstep(.95, .2, lock);
         value = mix(value, locks, rear);
-        vec3 roots = vec3(.93, .136, .030), ends = vec3(.420, .024, .168);
+        vec3 roots = vec3(.98, .149, .025), ends = vec3(.40, .016, .158);
         vec3 dyed = mix(roots, ends, tips) * value;
         if (!gl_FrontFacing) diffuseColor.rgb = mix(vec3(.030, .022, .028), dyed * .55, pennyHair);
         else diffuseColor.rgb = mix(diffuseColor.rgb, dyed, pennyHair * mix(.84, 1.0, rear));
@@ -142,8 +144,12 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         float muddy = smoothstep(.006, .022, paint.r - paint.b) * smoothstep(.40, .28, paint.r) * (1.0 - pennyTrim);
         float lining = under * max(smoothstep(1.9, 3.2, pulled) * smoothstep(.050, .066, abs(pennyRest.x)), gl_FrontFacing ? muddy : 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.030, .028, .036) * (1.0 + .16 * sin(pennyRest.y * 260.0)), lining);
+        // Keep the ivory jacket distinct from skin, with cool violet shade
+        // in dark fabric and a sharper highlight on the gloves.
+        float ivory = smoothstep(.22, .58, paint.g);
+        diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.68, .72, 1.05), vec3(1.04, 1.14, 1.29), ivory), pennyCloth);
         roughnessFactor = mix(.79, .93, pennyCloth);
-        roughnessFactor = mix(roughnessFactor, .55, pennyLeather);
+        roughnessFactor = mix(roughnessFactor, .43, pennyLeather);
         roughnessFactor = mix(roughnessFactor, .62, pennySkin);
         roughnessFactor = mix(roughnessFactor, .58, pennyHair);
         roughnessFactor = mix(roughnessFactor, .30, pennyTrim);
@@ -165,16 +171,19 @@ float strand(float a) { return sin(a * 23.0) * .5 + sin(a * 41.0 + 1.7) * .3 + s
         float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
         float rim = pow(1.0 - facing, 3.0) * smoothstep(-.15, .65, normal.x + normal.y * .35);
         // A drawn highlight ring that follows the head, broken up strand by strand.
-        float crownBand = pennyRest.y - .905 + .022 * strand(around * 1.3) + .020 * abs(sin(around * 9.0));
-        float ring = smoothstep(.017, .003, abs(crownBand)) * smoothstep(.15, .5, normal.y + .35) * mix(1.0, .45, rear);
+        float crownBand = pennyRest.y - .889 + .013 * strand(around * 1.3) + .015 * abs(sin(around * 9.0)) + .009 * normal.x;
+        float ring = (1.0 - smoothstep(.003, .016, abs(crownBand))) * smoothstep(.15, .5, normal.y + .35) * mix(1.0, .45, rear);
+        float streak = (1.0 - smoothstep(.001, .005, abs(crownBand + .018))) * smoothstep(.05, .54, strand(around * 1.3));
         float lowBand = pennyRest.y - .665 + .020 * strand(around * 1.7 + 2.0);
         ring += .22 * (1.0 - rear) * smoothstep(.013, .004, abs(lowBand)) * smoothstep(.0, .4, normal.y + normal.x * .3 + .25);
-        outgoingLight += pennyHair * (ring * vec3(.27, .150, .085) + rim * vec3(.105, .110, .165));
-        outgoingLight += (1.0 - pennyHair) * rim * vec3(.040, .062, .095);
+        float edge = pow(1.0 - facing, 2.1) * smoothstep(.08, .65, normal.x + normal.y * .4);
+        outgoingLight += pennyHair * ((ring + streak * .65) * vec3(.55, .265, .10) + edge * vec3(.14, .145, .32));
+        outgoingLight += (1.0 - pennyHair) * rim * vec3(.055, .090, .165);
+        outgoingLight += pennyCloth * vec3(.035, .044, .078) * pow(1.0 - facing, 2.0);
         #include <opaque_fragment>
       `);
   };
-  material.customProgramCacheKey = () => isCrown ? 'penny-stage-crown-v049' : 'penny-stage-body-v049';
+  material.customProgramCacheKey = () => isCrown ? 'penny-stage-crown-27' : 'penny-stage-body-27';
   material.needsUpdate = true;
 }
 
@@ -189,19 +198,23 @@ export function cleanSkin(patch) {
   // outline so the two meet in a soft line.
   const edge = y => (y < .670 ? .037 + (y - .660) * 1.65 : y < .690 ? .0535 + (y - .670) * 1.02 : y < .715 ? .074 + (y - .690) * 1.04 : .100);
   const inside = [];
+  const finish = new Float32Array(at.count * 4);
   for (let i = 0; i < at.count; i++) {
     const x = at.getX(i), y = at.getY(i), z = at.getZ(i);
     const room = Math.min(edge(y) - Math.abs(x), (.800 - y) * 1.2, (y - .662) * 1.2);
     inside.push(room > -.008);
-    const deep = .0006 + .0055 * Math.pow(Math.min(1, Math.max(0, 1 - room / .009)), 2);
+    // Continue the skin under the fringe. Fade into the roots on an arc
+    // instead of exposing the triangles at the edge of the old face paint.
+    const temple = Math.abs(x);
+    const lift = Math.min(1, Math.max(0, (y - .777) / .012)) * Math.min(1, Math.max(0, (.095 - temple) / .012));
+    const deep = .0006 + .0055 * Math.pow(Math.min(1, Math.max(0, 1 - room / .009)), 2) - .0034 * lift;
+    const root = (y - .796 + .012 * Math.pow(temple / .093, 4)) / .007;
+    finish[i * 4] = Math.min(1, Math.max(0, root, y > .742 ? (temple - .090) / .004 : 0));
     at.setXYZ(i, x - out.getX(i) * deep, y - out.getY(i) * deep, z - out.getZ(i) * deep);
   }
   const faces = [];
   for (let i = 0; i < shape.index.count; i += 3) { const t = [0, 1, 2].map(k => shape.index.getX(i + k)); if (t.every(k => inside[k])) faces.push(...t); }
   shape.setIndex(faces);
-  const finish = new Float32Array(at.count * 4);
-  // behind the locks at her temples it is hair
-  for (let i = 0; i < at.count; i++) finish[i * 4] = Math.min(1, Math.max(0, (Math.abs(at.getX(i)) - .090) / .004)) * (at.getY(i) > .742 ? 1 : 0);
   shape.setAttribute('_penny_finish', new T.BufferAttribute(finish, 4));
   skin.material = new T.MeshStandardMaterial({ color: new T.Color(.82, .385, .225), roughness: .62 });
   finishPennySurface(skin.material, false);

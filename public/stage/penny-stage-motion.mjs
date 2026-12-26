@@ -44,6 +44,7 @@ export async function loadMotion(url, root) {
 // Whatever she can do with her upper body she can also do sitting down: the legs and
 // hips come from a seated take, the rest from the standing one.
 export const SEATABLE = ['idle', 'idle-shift', 'idle-look', 'idle-look-2', 'idle-sway', 'idle-groove', 'idle-bored', 'idle-stretch', 'talk-1', 'talk-2', 'talk-3', 'talk-4', 'talk-5', 'talk-6',
+  'talk-weigh', 'talk-offer', 'talk-heart', 'happy-pump', 'wave-small', 'listen-open',
   'shrug', 'listen', 'listen-2', 'happy', 'excited', 'excited-2', 'surprised', 'flirty', 'smug', 'annoyed', 'annoyed-2', 'thinking', 'thinking-2', 'scratch', 'wave', 'verified', 'blocked', 'laugh',
   'facepalm', 'point', 'clap', 'salute', 'guns', 'steeple', 'idle-cross'];
 // Sitting tips her hips back; her back stays as straight as it was standing.

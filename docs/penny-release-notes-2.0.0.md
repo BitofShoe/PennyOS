@@ -5,6 +5,7 @@ The first release since 0.1.4 in August, and nearly a new Penny. She has a body 
 ## New since 0.1.4
 
 - **A 3D room.** Penny in 3D, with moods, gestures and a desk to walk around. The flat portrait is still there as a setting.
+- **More expression.** Penny shifts her weight, weighs up ideas with her hands and follows the rhythm of longer replies. Try “nod”, “shake your head”, “wink at me”, “giggle” or “facepalm”.
 - **Her own engine.** She finds the model files on the PC, starts llama.cpp herself and shares the graphics card with games. LM Studio no longer has to be running; its engine and model folder are used directly.
 - **Real work with real tools.** Files, folders and the terminal, asking before risky commands. Every file change can be taken back.
 - **Her own browser window**, where she reads, clicks and types. Sending, buying and signing in ask every time.

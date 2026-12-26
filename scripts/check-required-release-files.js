@@ -84,6 +84,8 @@ const REQUIRED = [
   'public/js/penny-pair.mjs',
   'public/js/penny-phone.mjs',
   'public/stage/penny-stage-keepsakes.mjs',
+  'public/stage/penny-stage-performance.mjs',
+  'public/stage/penny-motion.bin',
   'lib/penny-compaction-ahead.js',
   'lib/penny-file-history.js',
   'lib/penny-browser-page.js',

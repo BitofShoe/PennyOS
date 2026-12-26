@@ -15,6 +15,12 @@ const PLANT = new T.Vector3(.385, .475, -.60);
 
 const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
+// Lift furniture props clear of the desk, then land with zero velocity.
+// A linear clock on the arc used to stop the wrists in a single frame.
+export function carryArc(progress) {
+  const s = Math.sin(Math.PI * clamp(progress, 0, 1));
+  return s * s;
+}
 const window01 = (t, a, b, c, d) => smooth((t - a) / (b - a)) * (1 - smooth((t - c) / (d - c)));
 // a little past the mark and back: things land with some life in them
 const settle = x => { const t = clamp(x, 0, 1) - 1; return 1 + 2.1 * t * t * t + 1.1 * t * t; };
@@ -347,14 +353,14 @@ export function createProps(root, { bones, pulse }) {
   const tilt = new T.Quaternion();
   const lean = new T.Euler();
   function carry(item, name, arc) {
-    const t = settle(at[name]);
-    const plain = clamp(at[name], 0, 1);
+    const t = settle(smooth(at[name]));
+    const lift = carryArc(at[name]);
     item.position.lerpVectors(REST[name].p, USE[name].p, t);
     // Up and round the front, never through her arm.
-    item.position.y += Math.sin(plain * Math.PI) * arc;
-    item.position.z += Math.sin(plain * Math.PI) * .15;
+    item.position.y += lift * arc;
+    item.position.z += lift * .15;
     item.quaternion.slerpQuaternions(REST[name].q, USE[name].q, smooth(at[name]));
-    if (at[name] >= 1) item.position.y += Math.sin(pulse.time.value * 1.6) * .0008;
+    item.position.y += smooth((at[name] - .82) / .18) * Math.sin(pulse.time.value * 1.6) * .0008;
     // she steers with her whole body
     if (name === 'handheld') {
       const clock = pulse.time.value;
@@ -374,7 +380,7 @@ export function createProps(root, { bones, pulse }) {
     want(next) { Object.assign(wanted, next); },
     // What is in her hands right now, for the renderer to put them there.
     inHands(typing) {
-      if (at.laptop > .3) return { kind: 'type', prop: laptop, weight: smooth((at.laptop - .35) / .5), lifted: 1 - smooth(at.lid * 1.3 - .3), busy: typing ? 1 : 0, spec: KEYS };
+      if (at.laptop > .3) return { kind: 'type', prop: laptop, weight: smooth((at.laptop - .39) / .5), lifted: 1 - smooth(at.lid * 1.3 - .3), busy: smooth((at.lid - .45) / .55), spec: KEYS };
       if (at.handheld > .3) return { kind: 'grip', prop: handheld, weight: smooth((at.handheld - .40) / .5), spec: GRIP };
       return null;
     },

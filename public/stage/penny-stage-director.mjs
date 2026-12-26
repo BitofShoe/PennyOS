@@ -48,7 +48,7 @@ export function workKind(kind, spent, { compact = false } = {}) {
 
 // Sitting around, on her own or with you.
 export const SEATED_IDLE = ['sit-lean', 'sit-chat-2', 'sit-swing', 'sit-chin', 'seat-idle-look', 'seat-idle-shift'];
-export const SEATED_LISTEN = ['sit-lean', 'seat-listen', 'sit-chin', 'seat-listen-2'];
+export const SEATED_LISTEN = ['sit-lean', 'seat-listen', 'sit-chin', 'seat-listen-2', 'seat-listen-open'];
 const SEATED_TALK = ['sit-chat', 'sit-chat-2'];
 
 // Where a clip happens and whether she sits, kneels or stands for it.
@@ -74,8 +74,8 @@ export function planSteps(name, { posture = 'stand', spot = 'home' } = {}) {
 
 export const MOOD_CLIPS = Object.freeze({
   calm: ['idle-hip', 'idle-shift', 'idle-look'],
-  happy: ['happy', 'excited-2', 'guns'],
-  excited: ['excited', 'excited-3', 'excited-2'],
+  happy: ['happy', 'happy-pump', 'excited-2', 'guns'],
+  excited: ['excited', 'excited-3', 'excited-2', 'happy-pump'],
   surprised: ['surprised'],
   flirty: ['flirty', 'guns'],
   smug: ['smug', 'steeple', 'guns'],
@@ -84,19 +84,19 @@ export const MOOD_CLIPS = Object.freeze({
 });
 
 export const TALK_POOLS = Object.freeze({
-  calm: ['talk-1', 'talk-2', 'talk-3', 'talk-4', 'talk-6', 'idle-hip'],
-  happy: ['talk-5', 'talk-1', 'guns', 'talk-4', 'talk-2', 'talk-6'],
-  excited: ['talk-5', 'talk-4', 'talk-1', 'talk-6'],
+  calm: ['talk-1', 'talk-2', 'talk-3', 'talk-4', 'talk-6', 'talk-weigh', 'talk-offer', 'talk-heart'],
+  happy: ['talk-5', 'talk-1', 'guns', 'talk-4', 'talk-2', 'talk-6', 'talk-heart', 'talk-offer'],
+  excited: ['talk-5', 'talk-4', 'talk-1', 'talk-6', 'happy-pump'],
   surprised: ['talk-5', 'talk-3', 'talk-1'],
-  flirty: ['idle-hip', 'talk-3', 'idle-behind', 'talk-6', 'idle-sway'],
-  smug: ['smug', 'talk-3', 'steeple', 'shrug', 'talk-6', 'idle-hip'],
+  flirty: ['talk-heart', 'talk-3', 'wave-small', 'talk-6', 'idle-sway'],
+  smug: ['smug', 'talk-3', 'steeple', 'shrug', 'talk-6', 'talk-offer'],
   annoyed: ['annoyed-2', 'talk-4', 'idle-cross', 'annoyed', 'talk-3'],
-  thinking: ['talk-3', 'thinking-2', 'talk-6'],
+  thinking: ['talk-3', 'thinking-2', 'talk-6', 'talk-weigh'],
 });
 
 export const REACTION_POOLS = Object.freeze({
   'attention-nod': ['listen', 'listen-2'],
-  'attention-tilt': ['listen-2', 'listen'],
+  'attention-tilt': ['listen-2', 'listen-open', 'listen'],
   thinking: ['thinking', 'thinking-2', 'scratch'],
   working: ['working'],
   verified: ['verified'],
@@ -105,6 +105,11 @@ export const REACTION_POOLS = Object.freeze({
 // Things you can simply ask her to do. This only adds a performance on top of her
 // answer: it never replaces the reply or decides what a message means.
 const ACTS = [
+  ['yes', /^(?:please |can you )?(?:nod|give me a nod)(?: your head| yes| at me)?[?!. ]*$/],
+  ['no', /^(?:please |can you )?shake your head(?: no)?[?!. ]*$/],
+  ['wink', /^(?:please |can you )?wink(?: at me| for me)?[?!. ]*$/],
+  ['laugh', /^(?:please |can you )?(?:laugh|giggle)(?: for me)?[?!. ]*$/],
+  ['facepalm', /^(?:please |can you )?(?:do a )?facepalm[?!. ]*$/],
   ['coffee', /\b(?:(?:take|have|get|grab|try)\s+(?:a|another|some|your)\s+(?:little\s+|quick\s+|big\s+)?(?:sip|drink|coffee)|sip\s+(?:your|some|that|the)\b|drink\s+(?:your|some|that|the)\s+(?:coffee|mug|cup)|coffee\s+break)/],
   ['dance', /\b(?:do|show)\s+(?:me\s+)?(?:a|your)\s+(?:little\s+)?dance|\bdance\s+(?:for|with)\s+me|^(?:please\s+)?dance(?:\s+(?:for\s+me|please|penny|now|again))*[\s!.~]*$|\b(?:can|could|will|would)\s+you\s+dance\b/],
   ['cooler', /\b(?:wave\s+at|say\s+(?:hi|hello)\s+to|check\s+on)\s+(?:the|your)\s+(?:cooler|pump|little\s+screen)\b/],
@@ -126,7 +131,7 @@ const ACTS = [
   ['clap', /^(?:please\s+)?clap\b[^?]{0,16}$|\bgive\s+(?:me|us)\s+a\s+(?:round\s+of\s+applause|clap)\b/],
   ['console', /\b(?:go|walk|head)\s+(?:over\s+)?to\s+(?:your|the)\s+(?:console|computer|workstation|station|other\s+desk)\b/],
 ];
-const ACT_CLIPS = { dance: ['idle-party', 'idle-party-2'], stretch: ['idle-stretch'], jump: ['excited-3'], sit: ['sit-chat-2', 'sit-lean'], stand: ['idle-shift'], laptop: ['type'] };
+const ACT_CLIPS = { wave: ['wave', 'wave-small'], yes: ['listen'], no: ['idle-shift'], wink: ['flirty'], dance: ['idle-party', 'idle-party-2'], stretch: ['idle-stretch'], jump: ['excited-3'], sit: ['sit-chat-2', 'sit-lean'], stand: ['idle-shift'], laptop: ['type'] };
 export function requestedAct(text) {
   const line = String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!line || line.length > 160 || /\b(?:don't|do not|stop|never)\b/.test(line)) return '';
@@ -135,7 +140,7 @@ export function requestedAct(text) {
 export const actClips = act => ACT_CLIPS[act] || [act];
 
 const ONCE = new Set(['verified', 'blocked']);
-const LISTEN = ['listen', 'listen-2', 'idle-look'];
+const LISTEN = ['listen', 'listen-2', 'listen-open', 'idle-look'];
 
 // Faces that belong to an activity rather than to a mood.
 export const REACTION_FACES = Object.freeze({ thinking: 'thinking', working: 'focus', verified: 'proud', blocked: 'stuck' });
@@ -150,13 +155,34 @@ export function settledMood(mood, seconds) {
 
 // Short facial beats that ride on a body clip: [name, starts at, lasts].
 export const CLIP_BEATS = Object.freeze({
+  'wave-small': [['soften', .35, .88], ['wink', 1.32, .72], ['grin', 2.25, .9]],
+  'happy-pump': [['beam', .18, .8], ['laugh', 1.05, 1.23], ['proudSmile', 2.33, 1]],
+  'listen-open': [['curious', .63, 1.52], ['soften', 2.82, 1.45]],
+  'talk-heart': [['soften', .43, 1.35], ['brow', 2.9, .94]],
+  'talk-offer': [['brow', .43, 1.05], ['soften', 2.77, 1.18]],
+  'talk-weigh': [['glance', .58, .86], ['curious', 1.78, .95], ['brow', 3.33, 1.08]],
+  surprised: [['gasp', .01, .67], ['unsure', 1.45, 1.38]],
+  'annoyed-2': [['dubious', .52, 1.4], ['hmph', 2.28, 1.25]],
+  thinking: [['search', .66, 1.6], ['squint', 3.28, 1.25]],
+  'thinking-2': [['squint', .48, 1.14], ['search', 2.35, 1.8]],
+  scratch: [['unsure', .42, 1.65], ['brow', 2.5, 1.16]],
+  blocked: [['wince', .23, .85], ['unsure', 1.55, 1.6]],
+  verified: [['relief', .38, .82], ['proudSmile', 1.4, 1.7]],
+  'idle-bored': [['heavy', 1.67, 2.05], ['glance', 4.45, 1.1]],
+  wave: [['soften', .3, 1.6], ['grin', 2.1, .87]],
+  salute: [['proudSmile', .36, 1.85]],
+  shrug: [['dubious', .58, 1.4]],
+  'type-2': [['scan', 1.08, 1.35], ['squint', 4.5, 1.2]],
+  type: [['scan', 2.15, 1.4], ['brow', 5.28, 1.26]],
+  holo: [['search', 1.2, 1.48], ['scan', 4.37, 1.24]],
+  'holo-2': [['squint', .97, 1.22], ['search', 3.15, 1.32]],
   'idle-stretch': [['yawn', 1.0, 2.3]],
   'idle-dance': [['content', 1.4, 2.6], ['content', 5.2, 1.7]],
   'idle-dance-2': [['content', 2.2, 3.0]],
   'idle-party': [['content', 1.2, 1.8], ['content', 4.6, 2.2]],
   'idle-party-2': [['content', 2.0, 1.6], ['content', 5.0, 2.0]],
   'idle-groove': [['content', 2.6, 1.8]],
-  laugh: [['laugh', .3, 3.8]],
+  laugh: [['grin', .12, .53], ['laugh', .65, 1.51], ['grin', 2.16, .47], ['laugh', 2.63, 1.07], ['soften', 3.7, .75]],
   happy: [['laugh', .5, 1.7]],
   flirty: [['wink', 1.15, .95]],
   facepalm: [['shut', .8, 1.9]],
@@ -201,7 +227,7 @@ export function createDirector({ random = Math.random } = {}) {
       if (seated && !subtle) {
         linger.pool = null;
         spell = { seated: true, until: seconds + 14 + random() * 14 };
-        if (talking) return random() < .4 ? pick(SEATED_TALK) : pick(TALK_POOLS[mood] || TALK_POOLS.calm);
+        if (talking) return random() < .20 ? pick(SEATED_TALK) : pick(TALK_POOLS[mood] || TALK_POOLS.calm);
         return pick(listening ? SEATED_LISTEN : SEATED_IDLE);
       }
       if (talking) return pick(TALK_POOLS[mood] || TALK_POOLS.calm);

@@ -1,5 +1,7 @@
 # PennyOS stage assets
 
+The four relaxed standing takes and the six additional performances (`talk-weigh`, `talk-offer`, `talk-heart`, `happy-pump`, `wave-small` and `listen-open`) use new arm and wrist keys on Penny's existing body and finger tracks. The renderer adds timed head and spine gestures in `penny-stage-performance.mjs`. The seated variants share their lower body with `sit-chat`.
+
 `penny-demo.glb` is Penny’s original rig, room, and animation authored in the Pen AI workspace. The bundled rendering library is Three.js 0.180.0 under the [MIT license](THREE-LICENSE.txt).
 
 The CRT, processor and blossom pin are modeled from Penny's original `public/sprites/decor` artwork. The mouth shapes reference the original sprite face controls.

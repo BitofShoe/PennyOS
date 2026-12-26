@@ -118,7 +118,7 @@ export function createDesktopStage({ documentRef = document, getVoicePlayback, g
     try {
       if (!renderer) {
         say('Opening Penny’s room…');
-        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=26')
+        if (!opening) opening = import('/stage/penny-stage-renderer.mjs?v=27')
           .then(module => module.createPennyStageRenderer({ host, stage, getMotionMode,
             onCoffeeAvailability: available => { coffee.disabled = !available; }, onKeepsake, onPointAt: name }));
         renderer = await opening;

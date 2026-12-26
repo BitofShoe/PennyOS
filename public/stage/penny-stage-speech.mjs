@@ -1,5 +1,5 @@
 const REST = Object.freeze([0, 0, 0]);
-const BEATS = [[-.022, .026, -.036], [.030, -.033, .046], [-.030, -.021, .022], [.024, .028, -.046]];
+const BEATS = [[-.060, .066, -.087], [.095, -.076, .084], [-.052, -.094, .052], [.082, .052, -.103], [-.046, .093, .074], [.115, -.018, -.035]];
 
 function eased(value) {
   const x = Math.max(0, Math.min(1, value));
@@ -18,12 +18,17 @@ export function speechPhrases(timeline) {
 }
 
 export function speechHeadPose(timeMs, phrases) {
-  const sections = phrases.length ? phrases : [{ startMs: 40, endMs: 1180 }];
-  const index = sections.findIndex(({ startMs, endMs }) => timeMs >= startMs - 120 && timeMs <= endMs + 310);
-  if (index < 0) return REST;
-  const { startMs, endMs } = sections[index];
-  const opening = eased((timeMs - startMs + 120) / 370);
-  const close = 1 - eased((timeMs - endMs + 55) / 365);
-  const stress = 1 - .62 * eased((timeMs - startMs - 270) / 650);
-  return BEATS[index % BEATS.length].map(axis => axis * opening * close * stress);
+  // A long unbroken phrase still has changes of emphasis. Keep them on the
+  // audio clock so that pausing or seeking doesn't advance the performance.
+  const index = phrases.length ? phrases.findIndex(({ startMs, endMs }) => timeMs >= startMs - 90 && timeMs < endMs + 210) : 0;
+  if (index < 0 || timeMs < 0) return REST;
+  const elapsed = timeMs - (phrases[index]?.startMs ?? 40);
+  const left = (phrases[index]?.endMs ?? Infinity) - timeMs;
+  const envelope = eased((elapsed + 90) / 370) * eased((left + 210) / 370);
+  const beat = Math.max(0, elapsed - 290) / 1160;
+  const i = Math.floor(beat);
+  const a = BEATS[(index + i) % BEATS.length];
+  const b = BEATS[(index + i + 1) % BEATS.length];
+  const move = eased((beat - i - .27) / .73);
+  return a.map((axis, j) => (axis + (b[j] - axis) * move) * envelope);
 }

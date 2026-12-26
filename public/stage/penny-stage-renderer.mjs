@@ -1,9 +1,10 @@
 import * as T from './engine.mjs?v=26';
 import { poseAtNativeVisemeAudioTime } from '../js/penny-viseme-timeline.mjs';
-import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=26';
-import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=26';
-import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=26';
-import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=26';
+import { speechHeadPose, speechPhrases } from './penny-stage-speech.mjs?v=27';
+import { actingPose, createUpperBody } from './penny-stage-performance.mjs?v=27';
+import { cleanSkin, finishPennySurface, hairMotion, inkOutline, lightPennyStage } from './penny-stage-lighting.mjs?v=27';
+import { createLiveFace, speechMouth } from './penny-stage-face.mjs?v=27';
+import { loadMotion, SEATABLE } from './penny-stage-motion.mjs?v=27';
 import { furnishBay } from './penny-stage-room.mjs?v=26';
 import { SHELF, createKeepsakes } from './penny-stage-keepsakes.mjs?v=26';
 import { createMarks } from './penny-stage-marks.mjs?v=26';
@@ -11,8 +12,8 @@ import { createGlasses } from './penny-stage-glasses.mjs?v=26';
 import { createHeadphones } from './penny-stage-headphones.mjs?v=26';
 import { SPOTS, wayBetween } from './penny-stage-route.mjs?v=26';
 import { createHands } from './penny-stage-hands.mjs?v=26';
-import { createProps } from './penny-stage-props.mjs?v=26';
-import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=26';
+import { createProps } from './penny-stage-props.mjs?v=27';
+import { CHANGES, CLIP_BEATS, REACTION_FACES, actClips, clipNeeds, createDirector, planSteps, requestedAct, settledMood, workKind } from './penny-stage-director.mjs?v=27';
 
 const SIGNALS = { working: 0x9a5cf0, verified: 0x35dcae, blocked: 0xf58b42, thinking: 0x6a78e4 };
 const REST_SIGNAL = 0x2a93b4;
@@ -57,7 +58,8 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     const root = gltf.scene;
     scene.add(root);
     lighting = lightPennyStage(scene, renderer);
-    const motion = await loadMotion('/stage/penny-motion.bin?v=26', root);
+    const motion = await loadMotion('/stage/penny-motion.bin?v=27', root);
+    const upperBody = createUpperBody(root);
 
     let head;
     let patch;
@@ -77,6 +79,18 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       if (node.isBone && /mixamorigrighthandmiddle1$/i.test(node.name.replace(/[:_]/g, ''))) palm.knuckle = node;
       if (node.isBone && /mixamorighead$/i.test(node.name.replace(/[:_]/g, ''))) head = node;
       if (!node.isMesh) return;
+      // Pick out the raised fittings already modeled on the clip and jacket.
+      const finish = node.material?.name || '';
+      if (/temple clip ridge/.test(finish)) {
+        node.material.color.setHex(0xffb353);
+        node.material.metalness = .53;
+        node.material.roughness = .26;
+      }
+      if (/brushed metal|pewter fasteners/.test(finish)) {
+        node.material.color.setHex(0xc8d6e9);
+        node.material.metalness = .65;
+        node.material.roughness = .32;
+      }
       node.frustumCulled = !node.isSkinnedMesh;
       if (name.includes('live face')) { patch = node; return; }
       const body = name.includes('skinned body');
@@ -192,7 +206,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       head.parent.getWorldQuaternion(neckQ).premultiply(frameQ);
       wantQ.copy(neckQ).multiply(head.quaternion);
       if (!steady.ready || dt > .25) { steady.q.copy(wantQ); steady.spin.set(0, 0, 0); steady.ready = true; }
-      const pull = currentName === 'coffee' ? 30 : 17;
+      const pull = currentName === 'coffee' ? 30 : 15;
       const steps = Math.max(1, Math.ceil(dt * 160));
       const step = dt / steps;
       for (let i = 0; i < steps; i++) {
@@ -281,7 +295,12 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       // Whatever mix of poses is on screen right now is what the new clip grows out of.
       for (const layer of layers) layer.from = layer.weight;
       blendAt = layers.length ? 0 : 1;
-      blendFor = Math.max(.01, layers.length && fade > .36 ? Math.max(fade, Math.min(.95, .40 + .30 * distanceTo(next.getClip()))) : fade);
+      const distance = layers.length ? distanceTo(next.getClip()) : 0;
+      // A reaction can start in the face immediately. Give raised arms time
+      // to travel, without slowing the approach to a prop or a foot plant.
+      const quick = fade >= FAST && fade < .34 && !loops && !changing();
+      const travel = fade > .36 ? Math.min(.95, .40 + .30 * distance) : quick ? Math.min(.58, .24 + .18 * distance) : 0;
+      blendFor = Math.max(.01, fade, layers.length ? travel : 0);
       layers.push({ action: next, from: 0, weight: layers.length ? 0 : 1 });
       if (currentName === 'coffee' && name !== 'coffee') cupAction.stop();
       if (name === 'coffee') cupAction.reset().setEffectiveTimeScale(1).play();
@@ -431,6 +450,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       logicalReaction = next.reaction;
       stage.dataset.signal = logicalReaction;
       talking = next.speaking;
+      if (talking && !spoke) speechAt = seconds;
       if (next.mood !== mood) { mood = next.mood; moodAt = seconds; }
       if (logicalReaction !== previous) { reactionAt = seconds; playedReaction = ''; }
       if (logicalReaction !== previous || talking !== spoke) director.settle(seconds);
@@ -486,6 +506,16 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
     }
 
     // ---- face, head and eyes ----
+    const gestures = { surprised: 'surprised', excited: 'delight', happy: 'delight', flirty: 'shy',
+      annoyed: 'no', stuck: 'no', proud: 'yes', thinking: 'consider', smug: 'question' };
+    let gesture = '';
+    let gestureAt = -10;
+    let listenCount = 0;
+    let speechAt = 0;
+    function gestureNow(kind) {
+      gesture = kind;
+      gestureAt = seconds;
+    }
     function animateFace(dt) {
       const audible = voice && !voice.audio.paused && !voice.audio.ended && !voice.audio.muted && voice.audio.volume !== 0;
       const time = audible ? voice.audio.currentTime : 0;
@@ -493,11 +523,23 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       if (stage.dataset.viseme !== viseme) stage.dataset.viseme = viseme;
 
       const settled = settledMood(mood, seconds - moodAt);
-      const shown = REACTION_FACES[logicalReaction] || (listening() && settled === 'calm' ? 'calm' : settled);
-      if (face.current !== shown) { face.mood(shown); face.blink(); marks.pop(logicalReaction === 'idle' ? settled : logicalReaction); }
+      const shown = REACTION_FACES[logicalReaction] || settled;
+      const full = motionMode() === 'full';
+      if (face.current !== shown) {
+        face.mood(shown);
+        if (full && gestures[shown]) gestureNow(gestures[shown]);
+        marks.pop(logicalReaction === 'idle' ? settled : logicalReaction);
+      }
       if (stage.dataset.face !== shown) stage.dataset.face = shown;
       for (const beat of beats) {
-        if (!beat.done && current.time >= beat.start) { beat.done = true; if (!audible) { face.beat(beat.beat, beat.length); marks.pop(beat.beat); } }
+        if (!beat.done && current.time >= beat.start) {
+          beat.done = true;
+          // The voice owns the mouth. The eyes can still react mid-sentence.
+          if (!audible || (full && !['sip', 'yawn', 'shut', 'laugh', 'content', 'hmph'].includes(beat.beat))) {
+            face.beat(beat.beat, beat.length);
+            marks.pop(beat.beat);
+          }
+        }
       }
 
       // Her eyes find the pointer, or the chat while you type.
@@ -507,9 +549,14 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       if (watching) { lookX = clamp(pointer.x * .62, -.42, .42); lookY = clamp(pointer.y * .55, -.26, .26); }
       else if (listening()) { lookX = side * .34; lookY = -.10; }
       face.look(lookX, lookY);
-      face.update(dt, { mouth: audible ? speechMouth(viseme, settled, voice.timeline ? 1 : clamp(.6 + voice.energy * 2, .6, 1)) : null, listening: listening() || talking });
+      face.update(dt, { mouth: audible ? speechMouth(viseme, settled, voice.timeline ? 1 : clamp(.6 + voice.energy * 2, .6, 1)) : null, listening: listening() || talking, energy: audible ? voice.energy : 0 });
 
-      const angle = audible ? speechHeadPose(time * 1000, voice.phrases) : [0, 0, 0];
+      const angle = audible ? speechHeadPose(time * 1000, voice.phrases) : talking && full ? speechHeadPose((seconds - speechAt) * 1000, []) : [0, 0, 0];
+      const free = !trip && /^(idle|listen|talk|sit-(chat|lean|chin|swing)|thinking|happy|excited|surprised|annoyed|smug|flirty|wave|laugh|shrug|verified|blocked|steeple|guns|scratch|clap)/.test(plain(currentName));
+      const pose = actingPose(full && free ? gesture : '', seconds - gestureAt, side);
+      const breath = .013 * Math.sin(seconds * 1.58) + .005 * Math.sin(seconds * 2.7);
+      upperBody.apply(dt, free && full, breath + pose[3] + angle[0] * .4,
+        pose[1] * .30 + angle[1] * .43, pose[2] * .20 + angle[2] * .26);
       const freedom = currentName === 'coffee' ? 0 : /^(idle|listen|talk|smug|sit-)/.test(plain(currentName)) ? 1 : .5;
       // Deep in it, she still looks up at you now and then.
       const peek = /^(type|game)/.test(currentName) && !audible ? smoothPulse(seconds, 7.5, 1.9) : 0;
@@ -520,10 +567,10 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       const share = freedom * (audible ? .45 : 1);
       const sway = freedom * .016;
       angles.set(
-        angle[0] * freedom * 1.25 - lookY * .22 * freedom - peek * .24 + bearing[0] * share + sway * Math.sin(seconds * .83 + .4),
-        angle[1] * freedom * 1.25 + lookX * .42 * freedom + glance + bearing[1] * share * (watching ? .35 : 1) + sway * 1.4 * Math.sin(seconds * .57),
-        angle[2] * freedom * 1.15 + bearing[2] * share + sway * Math.sin(seconds * .71 + 2));
-      overlayTurn.slerp(wantedTurn.setFromEuler(angles), ease(audible ? 10 : 5, dt));
+        pose[0] + angle[0] * freedom - lookY * .22 * freedom - peek * .24 + bearing[0] * share + sway * Math.sin(seconds * .83 + .4),
+        pose[1] + angle[1] * freedom + lookX * .42 * freedom + glance + bearing[1] * share * (watching ? .35 : 1) + sway * 1.4 * Math.sin(seconds * .57),
+        pose[2] + angle[2] * freedom + bearing[2] * share + sway * Math.sin(seconds * .71 + 2));
+      overlayTurn.slerp(wantedTurn.setFromEuler(angles), ease(audible || seconds - gestureAt < 2.7 ? 12 : 6, dt));
       animatedHead.copy(head.quaternion);
       head.quaternion.multiply(overlayTurn);
       steadyHead(dt);
@@ -598,6 +645,7 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
 
     function restoreHead() {
       hands.restore();
+      upperBody.restore();
       if (!headOverlay) return;
       head.quaternion.copy(animatedHead);
       headOverlay = false;
@@ -705,6 +753,8 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       follow = 0;
       face.update(0, { still: true });
       steady.ready = false;
+      upperBody.reset();
+      overlayTurn.identity();
       headphones.update(0);
       glasses.put(face.current === 'thinking');
       aim(0, true);
@@ -763,6 +813,11 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
       coffee() { if (canTakeCoffee()) perform('coffee', .4); },
       listen() {
         const fresh = !inCompany();
+        if (!listening() && motionMode() === 'full' && !talking && logicalReaction === 'idle' && !trip && !holdingCup()) {
+          const question = ++listenCount % 2 === 0;
+          gestureNow(question ? 'question' : 'listen');
+          if (face.current === 'calm') face.beat(question ? 'curious' : 'soften', 1.48);
+        }
         typingUntil = seconds + 2.6;
         companyUntil = Math.max(companyUntil, seconds + 40);
         // She comes over and sits down with you when you start to write.
@@ -778,13 +833,17 @@ export async function createPennyStageRenderer({ host, stage, getMotionMode, onC
         if (act === 'stand') { companyUntil = -1; director.linger(['idle-shift', 'idle-hip', 'idle-look'], seconds + 20); if (posture === 'sit' && !changing()) { queue = [{ clip: name }]; run({ clip: 'sit-up' }); } else perform(name, .4); return true; }
         asked = dress(name);
         perform(name, .4);
+        if (act === 'yes' || act === 'no') gestureNow(act);
+        if (act === 'laugh') gestureNow('delight');
         return true;
       },
-      wave() { if (logicalReaction === 'idle' && !trip) perform('wave', .4); },
+      wave() { if (logicalReaction === 'idle' && !trip) perform(director.pick(['wave', 'wave-small']), .4); },
       replayMood(currentMood) {
         if (logicalReaction !== 'idle') return;
+        if (mood === currentMood && seconds - moodAt < .12 && currentMood !== 'calm') return;
         mood = currentMood;
         moodAt = seconds;
+        if (gestures[mood]) gestureNow(gestures[mood]);
         companyUntil = seconds + COMPANY;
         dirty = true;
         perform(director.moodClip(currentMood));
